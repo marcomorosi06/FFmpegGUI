@@ -134,6 +134,9 @@ class AppContainer(
     /** Copies of finished exports in the phone's shared folders; the folder, or null. */
     val publicCopies: (String) -> String? = { path -> PublicCopies.save(appContext, java.io.File(path)) }
 
+    /** Copies of the subtitles written beside an export, next to its video's copy (that folder, or null); the folder, or null. */
+    val subtitleCopies: (String, String?) -> String? = { path, videoFolder -> PublicCopies.saveSubtitles(appContext, java.io.File(path), videoFolder) }
+
     /** The export's progress outside the app: a Live Update on Android 16 (when the settings allow), a progress notification before. */
     val exportNotifier: ExportNotifier by lazy {
         AndroidExportNotifier(appContext, isAppVisible) { settingsRepository.current.liveUpdates }

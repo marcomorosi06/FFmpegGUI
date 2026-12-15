@@ -33,6 +33,15 @@ sealed class ConversionState {
         val tookMs: Long = 0L,
         val copiedTo: String? = null,
         val encoder: VideoEncoderUse = VideoEncoderUse.NONE,
+        /** The subtitles written beside the video (a .srt file), when asked; null otherwise. */
+        val subtitles: SubtitlesFile? = null,
     ) : ConversionState()
+
+    /**
+     * The .srt file of an export: [path] in the app's storage, beside the video
+     * (null when it could not be written), and [copiedTo], the shared folder its
+     * copy went to (null when none was made).
+     */
+    data class SubtitlesFile(val path: String?, val copiedTo: String? = null)
     data class Error(val message: String, val logs: List<String>) : ConversionState()
 }

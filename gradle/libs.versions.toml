@@ -22,11 +22,14 @@ datastore = "1.1.7"
 # Compose 1.12.x.
 composeBom = "2026.09.00"
 # Material 3 Expressive (MotionScheme, MaterialShapes, connected button groups,
-# floating toolbars, loading and wavy progress indicators) is public only on the
-# 1.5.0 line, which has no stable release yet: the BOM would pick 1.4.0, so the
-# version is pinned. Built on Compose 1.12 and graphics-shapes 1.0.1. Move to
-# 1.5.0 stable when it is published.
-material3 = "1.5.0-beta01"
+# floating toolbars, loading and wavy progress indicators) is public from the
+# 1.5.0 line on. The BOM above (Compose 1.12) would pick 1.4.0, so the version is
+# pinned: 1.5.0 is the first stable release of that line, built on Compose 1.12
+# and graphics-shapes 1.0.1. A newer BOM would bring Compose 1.13, which needs
+# compileSdk 37.1 (see docs/ARCHITECTURE.md, "Upgrading the toolchain"): keep
+# the pin until that move. LoadingIndicator, ContainedLoadingIndicator and
+# MaterialShapes are still experimental in 1.5.0: their opt-ins stay.
+material3 = "1.5.0"
 # MaterialShapes and their morphs are RoundedPolygons from here.
 graphicsShapes = "1.0.1"
 # Last published release of the extended icon set; it is no longer versioned with Compose.

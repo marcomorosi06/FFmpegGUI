@@ -111,6 +111,8 @@ object ProjectJson {
         put("subtitleUri", s.subtitleUri?.toString())
         put("subtitleName", s.subtitleName)
         put("subtitleStyle", ModelJson.write(s.subtitleStyle))
+        put("subtitleFileAllTexts", s.subtitleFileAllTexts)
+        put("subtitleSidecar", s.subtitleSidecar)
         // The words heard in each file: their times on one line, their text in one string.
         putList("spokenWords", s.spokenWords.entries.toList()) { (sourceId, words) ->
             Json.Obj(mapOf("source" to Json.of(sourceId)) + ModelJson.writeWords(words).fields)
@@ -195,6 +197,8 @@ object ProjectJson {
             subtitleUri = o.stringOrNull("subtitleUri")?.let(Uri::parse),
             subtitleName = o.string("subtitleName", d.subtitleName),
             subtitleStyle = o.obj("subtitleStyle")?.let(ModelJson::subtitleStyle) ?: d.subtitleStyle,
+            subtitleFileAllTexts = o.bool("subtitleFileAllTexts", d.subtitleFileAllTexts),
+            subtitleSidecar = o.bool("subtitleSidecar", d.subtitleSidecar),
             spokenWords = o.list("spokenWords", emptyList<Pair<String, List<com.cuscus.ffmpeggui.core.subtitles.SpokenWord>>>()) { item ->
                 val entry = item as? Json.Obj ?: return@list null
                 val sourceId = entry.stringOrNull("source") ?: return@list null

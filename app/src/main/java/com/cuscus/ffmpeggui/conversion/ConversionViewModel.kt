@@ -93,6 +93,7 @@ import com.cuscus.ffmpeggui.core.model.MediaInfo
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.Resolution
 import com.cuscus.ffmpeggui.core.model.SplitMode
+import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.preview.SubtitleCue
 import com.cuscus.ffmpeggui.core.preview.SubtitleParser
@@ -114,6 +115,7 @@ import com.cuscus.ffmpeggui.core.subtitles.LyricsText
 import com.cuscus.ffmpeggui.core.output.OutputPlanner
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleLayout
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleStyle
+import com.cuscus.ffmpeggui.core.subtitles.SubtitleTexts
 import com.cuscus.ffmpeggui.core.subtitles.onTimeline
 import com.cuscus.ffmpeggui.cutout.CutoutEngine
 import com.cuscus.ffmpeggui.respanned
@@ -182,6 +184,8 @@ class ConversionViewModel(
     private val saveCopies: () -> Boolean = { false },
     /** Makes that copy; the folder it went to, or null. */
     private val publicCopies: (String) -> String? = { null },
+    /** Copies the .srt file of an export beside its video's copy (the folder that went to, or null); the folder, or null. */
+    private val subtitleCopies: (String, String?) -> String? = { _, _ -> null },
     /**
      * The phone's video encoder MP4 and MKV pictures go to first: the one the test in
      * the settings found working, when the chip is turned on; null for the processor.
@@ -2817,19 +2821,35 @@ class ConversionViewModel(
     }
 
     /**
-     * The spoken subtitles as a SubRip file, timed like the exported video (its
-     * cuts and speed), with the lines the style makes; null when there are none.
+     * The subtitles of the project as a SubRip file, timed like the exported
+     * video (its cuts and speed): the spoken subtitles, with the lines the
+     * style makes, and the ones made into texts (with the other texts too when
+     * [ConversionSettings.subtitleFileAllTexts]); null when there are none.
+     * Reads the project only: call it off the main thread, it can be long.
      */
-    fun spokenSubtitlesSrt(): String? {
-        val settings = _settings.value
-        if (!settings.hasSpokenSubtitles) return null
-        val footage = settings.footage()
-        val request = settings.toRequest(_selectedFormat.value ?: OutputFormat.MP4, _inputFileName.value, footage)
-        val words = request.timedWords()
-        val blocks = SubtitleLayout.ofWords(words, settings.subtitleStyle, request.subtitleFrameRatio)
-        if (blocks.isEmpty()) return null
-        return SrtSubtitles.write(blocks, settings.wholeEffects.effectiveSpeed)
+    fun subtitlesSrt(): String? = subtitlesSrtOf(_settings.value, _selectedFormat.value ?: OutputFormat.MP4)
+
+    /** [subtitlesSrt] of [settings], exported as [format]. */
+    private fun subtitlesSrtOf(settings: ConversionSettings, format: OutputFormat): String? {
+        val spoken = if (settings.hasSpokenSubtitles) {
+            val request = settings.toRequest(format, _inputFileName.value, settings.footage())
+            val blocks = SubtitleLayout.ofWords(request.timedWords(), settings.subtitleStyle, request.subtitleFrameRatio)
+            SrtSubtitles.cuesOf(blocks, settings.wholeEffects.effectiveSpeed)
+        } else {
+            emptyList()
+        }
+        val texts = SubtitleTexts.cues(settings.textOverlays, settings.subtitleFileAllTexts, settings.playingClips, settings.wholeEffects, settings.trimStartMs)
+        return SrtSubtitles.writeCues(spoken + texts).takeIf { it.isNotEmpty() }
     }
+
+    /** Whether the .srt file takes the video's other texts too, not only the subtitles. */
+    fun setSubtitleFileAllTexts(v: Boolean) = mutate { it.copy(subtitleFileAllTexts = v) }
+
+    /** Whether a video export writes its subtitles as a .srt file beside it. */
+    fun setSubtitleSidecar(v: Boolean) = mutate { it.copy(subtitleSidecar = v) }
+
+    /** The name the .srt file is offered under: the opened file's, as a SubRip file. */
+    fun subtitlesFileName(): String = SubtitleTexts.fileName(_inputFileName.value)
 
     /**
      * Fills the lyrics tag with what is sung, as plain lines or [synced] LRC
@@ -3122,27 +3142,8 @@ class ConversionViewModel(
         val words = request.timedWords()
         val style = settings.subtitleStyle
         val blocks = SubtitleLayout.ofWords(words, style, request.subtitleFrameRatio)
-        val speed = settings.wholeEffects.effectiveSpeed.takeIf { it > 0f } ?: 1f
-        val texts = blocks.flatMap { block ->
-            val lineHeight = (style.size * block.scale).coerceAtMost(0.9f)
-            val count = block.lines.size
-            block.lines.mapIndexed { index, line ->
-                // drawtext places the top of the text in the free space: y = (h - th) * Y.
-                val bottom = style.y - (count - 1 - index) * lineHeight
-                TextOverlay(
-                    id = newId(),
-                    text = line.joinToString(" ") { it.text },
-                    x = style.x,
-                    y = ((bottom - lineHeight) / (1f - lineHeight)).coerceIn(0f, 1f),
-                    size = lineHeight * SubtitleLayout.EM_PER_SIZE,
-                    color = style.textColor,
-                    isBold = style.bold,
-                    startMs = (block.startMs / speed).toLong(),
-                    endMs = (block.endMs / speed).toLong(),
-                    font = style.font,
-                )
-            }
-        }
+        // Marked as lines of the subtitles: they still go into their .srt file.
+        val texts = SubtitleTexts.fromBlocks(blocks, style, settings.wholeEffects.effectiveSpeed, ::newId)
         if (texts.isEmpty()) return
         mutate { it.copy(textOverlays = it.textOverlays + texts, spokenWords = emptyMap()) }
     }
@@ -3245,14 +3246,17 @@ class ConversionViewModel(
         } finally {
             drawing?.let(scratch::discard)
         }
+        // Already on the IO dispatcher: the copies run here, before the screen says done.
+        val copiedTo = if (outcome is ConversionOutcome.Success && saveCopies()) publicCopies(outcome.outputPath) else null
+        val subtitles = if (outcome is ConversionOutcome.Success) subtitlesBeside(outcome.outputPath, initial, format, copiedTo) else null
         _conversionState.value = when (outcome) {
             is ConversionOutcome.Success -> ConversionState.Success(
                 outcome.outputPath,
                 tookMs = ((_conversionState.value as? ConversionState.Processing)?.startedAtMs ?: 0L)
                     .takeIf { it > 0L }?.let { SystemClock.elapsedRealtime() - it } ?: 0L,
-                // Already on the IO dispatcher: the copy runs here, before the screen says done.
-                copiedTo = if (saveCopies()) publicCopies(outcome.outputPath) else null,
+                copiedTo = copiedTo,
                 encoder = outcome.encoder,
+                subtitles = subtitles,
             )
             is ConversionOutcome.Failure -> ConversionState.Error(messages.failure(outcome), logs.snapshot())
             ConversionOutcome.Cancelled -> ConversionState.Idle
@@ -3265,6 +3269,43 @@ class ConversionViewModel(
                 ConversionOutcome.Cancelled -> ExportResult.Cancelled
             },
         )
+    }
+
+    /**
+     * The subtitles of [settings] as a .srt file beside the video [outputPath],
+     * exported as [format] and named like it (issue #37), when the project asks
+     * for one ([ConversionSettings.subtitleSidecar]) and the export is one video
+     * file; copied beside the video's copy [videoCopiedTo] when copies are kept.
+     * Null when none is asked or there are no subtitles; a [ConversionState.SubtitlesFile]
+     * with no path when it could not be written (the video stays: it is done).
+     */
+    private fun subtitlesBeside(outputPath: String, settings: ConversionSettings, format: OutputFormat, videoCopiedTo: String?): ConversionState.SubtitlesFile? {
+        if (!settings.subtitleSidecar || format.category != FormatCategory.VIDEO) return null
+        val video = java.io.File(outputPath)
+        // Parts packed into a zip: one file of subtitles would match none of them.
+        val folder = video.parentFile
+        if (!video.isFile || folder == null || video.extension.equals("zip", ignoreCase = true)) return null
+        val text = try {
+            subtitlesSrtOf(settings, format)
+        } catch (e: Exception) {
+            android.util.Log.w("ConversionViewModel", "Subtitles beside the export failed", e)
+            return ConversionState.SubtitlesFile(path = null)
+        } ?: return null
+        val target = java.io.File(folder, video.nameWithoutExtension + ".srt")
+        // Written whole first, then put in place: never half a file beside the video.
+        val part = java.io.File(folder, target.name + ".part")
+        val written = try {
+            part.writeText(text, Charsets.UTF_8)
+            part.renameTo(target)
+        } catch (e: java.io.IOException) {
+            false
+        }
+        if (!written) {
+            part.delete()
+            return ConversionState.SubtitlesFile(path = null)
+        }
+        val copied = if (saveCopies()) subtitleCopies(target.path, videoCopiedTo) else null
+        return ConversionState.SubtitlesFile(target.path, copied)
     }
 
     /**
@@ -4410,6 +4451,7 @@ class ConversionViewModel(
                     exportNotifier = container.exportNotifier,
                     saveCopies = { container.settingsRepository.current.saveCopies },
                     publicCopies = container.publicCopies,
+                    subtitleCopies = container.subtitleCopies,
                     hardwareEncoder = {
                         if (container.settingsRepository.current.hardwareVideo) container.hardwareCalibration.knownEncoder() else null
                     },

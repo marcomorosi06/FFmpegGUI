@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.cuscus.ffmpeggui.core.subtitles.SubtitleTexts
 import com.cuscus.ffmpeggui.core.model.FrameExtractionMode
 import com.cuscus.ffmpeggui.conversion.ConversionViewModel
 import com.cuscus.ffmpeggui.conversion.CutoutStatus
@@ -1092,7 +1093,14 @@ class MainActivity : ComponentActivity() {
                                         onClearSpoken = vm::clearSpokenSubtitles,
                                         onToTexts = vm::spokenSubtitlesToTexts,
                                         onEditLine = vm::editSpokenLine,
-                                        srt = vm::spokenSubtitlesSrt,
+                                        srt = vm::subtitlesSrt,
+                                        srtName = vm.subtitlesFileName(),
+                                        speechTexts = s.textOverlays.count { SubtitleTexts.wanted(it, allTexts = false) },
+                                        otherTexts = s.textOverlays.count { !it.fromSpeech && SubtitleTexts.wanted(it, allTexts = true) },
+                                        allTexts = s.subtitleFileAllTexts,
+                                        onAllTexts = vm::setSubtitleFileAllTexts,
+                                        sidecar = s.subtitleSidecar,
+                                        onSidecar = vm::setSubtitleSidecar,
                                         onOpenSmartFeatures = { com.cuscus.ffmpeggui.settings.SmartPageRequest.next = com.cuscus.ffmpeggui.settings.SmartPage.SPEECH; navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
                                         onLyrics = vm::lyricsFromSpeech,
                                         singingModelReady = instrumentsModel is SpeechModelStore.State.Ready,

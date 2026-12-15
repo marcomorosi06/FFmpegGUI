@@ -131,7 +131,8 @@ Error Prone annotations 2.15.0 (used by Guava)
 AndroidX and Jetpack Compose ... Apache-2.0        androidx/LICENSE.txt
   activity 1.13.0, annotation, appcompat 1.7.0, arch core, autofill,
   cardview, collection, compose (animation, foundation, runtime, ui)
-  1.12.1, compose material3 1.5.0-beta01, compose material icons 1.7.8,
+  1.12.1, compose material ripple 1.12.1, compose material3 1.5.0
+  (with material3-ripple 1.5.0), compose material icons 1.7.8,
   concurrent-futures, constraintlayout 2.0.1 (with constraintlayout-solver),
   coordinatorlayout, core 1.18.0, core-splashscreen 1.2.0, core-viewtree,
   cursoradapter, customview, datastore 1.1.7, documentfile, drawerlayout,

@@ -6,6 +6,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.cuscus.ffmpeggui.core.preview.EQ_CONTRAST_MAX
 import com.cuscus.ffmpeggui.core.preview.EQ_CONTRAST_MIN
+import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
 import android.net.Uri
 import androidx.annotation.StringRes
@@ -2358,6 +2359,9 @@ internal fun ExportDialog(
     footageHdr: VideoHdr? = VideoHdr.NONE,
     keepHdr: Boolean = true,
     onKeepHdr: (Boolean) -> Unit = {},
+    /** Whether a video's subtitles are also written as a .srt file beside it; null when it has none to write. */
+    subtitleSidecar: Boolean? = null,
+    onSubtitleSidecar: (Boolean) -> Unit = {},
 ) {
     val audioOnly = format.isAudioOnly
     val gifMode = format == OutputFormat.GIF
@@ -2421,6 +2425,16 @@ internal fun ExportDialog(
                     PanelHint(stringResource(if (footageHdr == null) R.string.export_hdr_mixed else R.string.export_hdr_to_sdr))
                 }
             }
+        }
+        if (subtitleSidecar != null && format.category == FormatCategory.VIDEO) {
+            // The subtitles drawn on the picture, and as a file for players and video sites (issue #37).
+            SwitchCard(
+                icon = Icons.Rounded.ClosedCaption,
+                title = stringResource(R.string.export_subtitle_sidecar),
+                subtitle = stringResource(if (subtitleSidecar) R.string.export_subtitle_sidecar_on else R.string.export_subtitle_sidecar_off),
+                checked = subtitleSidecar,
+                onCheckedChange = onSubtitleSidecar,
+            )
         }
         if (gifMode) {
             GifSettingsContent(gif = gif, videoWidth = gifVideoWidth, onGif = onGif, enabled = !isManualMode)

@@ -84,6 +84,12 @@ data class TextOverlay(
      * (see [laidStretch]); 1 keeps it.
      */
     val stretch: Float = 1f,
+    /**
+     * A line of the subtitles made from what is said, turned into a text
+     * ("Make them texts"): it goes into their SubRip file with them (see
+     * core.subtitles.SubtitleTexts), corrected or moved as it may be since.
+     */
+    val fromSpeech: Boolean = false,
 ) {
     /** [stretch] as it is drawn: within ImagePlacement.MIN_STRETCH..MAX_STRETCH, 1 when it hardly changes it. */
     val laidStretch: Float get() = ImagePlacement.saneStretch(stretch)

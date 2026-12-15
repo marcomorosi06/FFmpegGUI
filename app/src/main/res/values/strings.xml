@@ -1090,6 +1090,9 @@
     <string name="export_keep_hdr">Keep HDR</string>
     <string name="export_keep_hdr_on">The video stays HDR as it was filmed: brighter on HDR screens, as the phone shows it.</string>
     <string name="export_keep_hdr_off">Converted to SDR: the same on every screen, its colours tone mapped.</string>
+    <string name="export_subtitle_sidecar">Subtitles as a .srt file</string>
+    <string name="export_subtitle_sidecar_on">Saved beside the video with the same name, for players and video sites.</string>
+    <string name="export_subtitle_sidecar_off">Only in the picture. Turn on to save them beside the video too.</string>
     <string name="export_hdr_mixed">HDR and SDR clips together: the HDR ones are converted to SDR so that they match.</string>
     <string name="export_hdr_to_sdr">This format holds no HDR: the HDR footage is converted to SDR, its colours tone mapped.</string>
     <string name="hdr_title">HDR look</string>
@@ -1599,6 +1602,9 @@
     <string name="about_licence_apache">Apache License 2.0</string>
     <string name="about_close">Close</string>
     <string name="done_copied">A copy is in %1$s</string>
+    <string name="done_subtitles">Subtitles too: %1$s</string>
+    <string name="done_subtitles_failed">The video is done, but its subtitles could not be saved beside it. Save them from the subtitles panel.</string>
+    <string name="done_subtitles_share">Share the subtitles</string>
 
     <!-- Recent projects -->
     <string name="projects_continue">Continue editing</string>
@@ -1884,6 +1890,21 @@
     <string name="subtitle_lines_empty">No lines yet: generate the subtitles first.</string>
     <string name="subtitle_lines_hint">Tap a line to correct it.</string>
     <string name="subtitle_save_srt">Save .srt</string>
+    <string name="subtitle_file_title">Subtitles file</string>
+    <string name="subtitle_file_hint">A .srt file timed like the exported video, for players and video sites.</string>
+    <string name="subtitle_file_saved">Subtitles saved</string>
+    <string name="subtitle_file_failed">The subtitles could not be saved</string>
+    <string name="subtitle_file_nothing">No subtitles to save yet</string>
+    <string name="subtitle_file_all_texts">Other texts too</string>
+    <plurals name="subtitle_file_all_texts_on">
+        <item quantity="one">%d text that is not a subtitle goes into the file too.</item>
+        <item quantity="other">%d texts that are not subtitles go into the file too.</item>
+    </plurals>
+    <plurals name="subtitle_file_all_texts_off">
+        <item quantity="one">Only the subtitles: %d other text, such as a title, is left out.</item>
+        <item quantity="other">Only the subtitles: %d other texts, such as titles, are left out.</item>
+    </plurals>
+    <string name="subtitle_lines_texts">The subtitles are texts on the video now: correct them on the timeline. The .srt file still takes them.</string>
     <plurals name="subtitle_file_lines">
         <item quantity="one">%d line, from the file.</item>
         <item quantity="other">%d lines, from the file.</item>
@@ -2120,7 +2141,7 @@
     <string name="about_licence_u2net">U2-NetP, by Xuebin Qin et al. (the fast cut-out model, downloaded by you)</string>
     <string name="about_licence_rembg">rembg, by Daniel Gatis (the cut-out model\'s ONNX file)</string>
     <string name="speech_to_texts">Make them texts</string>
-    <string name="speech_to_texts_hint">Every line becomes an ordinary text on the timeline, to move, resize and edit on its own. The word highlight and the outline stay with subtitles only.</string>
+    <string name="speech_to_texts_hint">Every line becomes an ordinary text on the timeline, to move, resize and edit on its own. The word highlight and the outline stay with subtitles only; the .srt file still takes the lines.</string>
     <string name="font_sans">Sans</string>
     <string name="font_serif">Serif</string>
     <string name="font_mono">Mono</string>

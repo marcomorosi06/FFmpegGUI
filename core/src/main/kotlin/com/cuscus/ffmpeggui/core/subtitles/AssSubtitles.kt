@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.subtitles
 
+import com.cuscus.ffmpeggui.core.preview.SubtitleCue
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -125,17 +126,53 @@ object AssSubtitles {
     }
 }
 
-/** Writes [SubtitleBlock]s as a SubRip (.srt) file, for other apps and players. */
+/**
+ * Writes subtitles as a SubRip (.srt) file, for other apps and players: UTF-8
+ * text, cues numbered from 1, LF line ends.
+ */
 object SrtSubtitles {
 
     /** The blocks with their times divided by [speed] (the speed of the whole video). */
-    fun write(blocks: List<SubtitleBlock>, speed: Float = 1f): String = buildString {
-        val factor = if (speed > 0f) speed else 1f
-        blocks.forEachIndexed { index, block ->
+    fun write(blocks: List<SubtitleBlock>, speed: Float = 1f): String = writeCues(cuesOf(blocks, speed))
+
+    /** [blocks] on the exported video's clock: their times divided by [speed] (the speed of the whole video). */
+    fun cuesOf(blocks: List<SubtitleBlock>, speed: Float = 1f): List<SubtitleCue> {
+        val factor = if (speed > 0f && speed.isFinite()) speed else 1f
+        return blocks.map { SubtitleCue((it.startMs / factor).toLong(), (it.endMs / factor).toLong(), it.text) }
+    }
+
+    /**
+     * [cues] as a SubRip file, in the order they start (cues starting together
+     * keep their order). Each text is made safe for the format first (see
+     * [clean]); a cue left with no text, or that does not last, is left out.
+     */
+    fun writeCues(cues: List<SubtitleCue>): String = buildString {
+        val written = cues
+            .map { SubtitleCue(it.startMs.coerceAtLeast(0L), it.endMs, clean(it.text)) }
+            .filter { it.text.isNotEmpty() && it.endMs > it.startMs }
+            .sortedBy { it.startMs }
+        written.forEachIndexed { index, cue ->
             append(index + 1).append('\n')
-            append(time((block.startMs / factor).toLong())).append(" --> ").append(time((block.endMs / factor).toLong())).append('\n')
-            append(block.text).append("\n\n")
+            append(time(cue.startMs)).append(" --> ").append(time(cue.endMs)).append('\n')
+            append(cue.text).append("\n\n")
         }
+    }
+
+    /**
+     * [text] as one SubRip cue can hold it: every line trimmed, no empty line
+     * (it would end the cue early), no control character, and no "-->" (a
+     * player would read the line as a time). The words themselves are kept.
+     */
+    fun clean(text: String): String {
+        var plain = text
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .replace('\u2028', '\n')
+            .replace('\u2029', '\n')
+            .filter { it == '\n' || !it.isISOControl() }
+        // "--->" would give "-->" again after one pass.
+        while (plain.contains("-->")) plain = plain.replace("-->", "->")
+        return plain.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     private fun time(ms: Long): String {

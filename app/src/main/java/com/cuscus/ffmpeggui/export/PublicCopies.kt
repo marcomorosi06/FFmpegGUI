@@ -40,6 +40,27 @@ object PublicCopies {
             else -> MediaStore.Downloads.getContentUri(volume) to Environment.DIRECTORY_DOWNLOADS
         }
         val folder = if (subfolder == null) "$directory/$FOLDER" else "$directory/$FOLDER/$subfolder"
+        return insert(context, collection, folder, file, mime)
+    }
+
+    /**
+     * Copies [file], the subtitles (.srt) of an export, beside the copy of its
+     * video: into [videoFolder] ("Movies/FFmpegGUI", what [save] returned for the
+     * video) where Android takes a subtitle file there, else into
+     * Download/FFmpegGUI. The folder it went to, or null when it could not be
+     * copied (nothing is left half written). Call it off the main thread.
+     */
+    fun saveSubtitles(context: Context, file: File, videoFolder: String?): String? {
+        if (!file.isFile) return null
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        if (videoFolder != null) {
+            insert(context, MediaStore.Files.getContentUri(volume), videoFolder, file, SUBRIP)?.let { return it }
+        }
+        return insert(context, MediaStore.Downloads.getContentUri(volume), "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER", file, SUBRIP)
+    }
+
+    /** Adds [file] to [collection] in [folder] as [mime]; the folder, or null (any half-written entry removed). */
+    private fun insert(context: Context, collection: Uri, folder: String, file: File, mime: String): String? {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
@@ -50,6 +71,7 @@ object PublicCopies {
         val uri = try {
             resolver.insert(collection, values)
         } catch (e: RuntimeException) {
+            // A folder that does not take this kind of file (a subtitle file in Movies, on some versions).
             null
         } ?: return null
         return try {
@@ -62,6 +84,9 @@ object PublicCopies {
             null
         }
     }
+
+    /** The MIME type of a SubRip file. */
+    private const val SUBRIP = "application/x-subrip"
 
     /** The folder the copies go to, inside each shared folder. */
     private const val FOLDER = "FFmpegGUI"

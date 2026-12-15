@@ -437,6 +437,7 @@ object ModelJson {
         if (t.rotationDegrees != 0f) put("rotationDegrees", t.rotationDegrees)
         if (t.blend != LayerBlend.NORMAL) put("blend", t.blend.name)
         if (t.stretch != 1f) put("stretch", t.stretch)
+        if (t.fromSpeech) put("fromSpeech", true)
         putKeyframes(t.keyframes)
     }
 
@@ -492,6 +493,7 @@ object ModelJson {
             rotationDegrees = o.float("rotationDegrees", d.rotationDegrees),
             blend = LayerBlend.named(o.stringOrNull("blend")),
             stretch = o.float("stretch", d.stretch),
+            fromSpeech = o.bool("fromSpeech", d.fromSpeech),
         )
     }
 

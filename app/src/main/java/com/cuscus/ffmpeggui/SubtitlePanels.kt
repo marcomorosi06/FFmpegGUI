@@ -3,6 +3,8 @@
 package com.cuscus.ffmpeggui
 
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -154,8 +156,24 @@ class SubtitleEditing(
     val onToTexts: () -> Unit = {},
     /** Rewrites a line: source id, its start and end on the file's clock, the new text. */
     val onEditLine: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
-    /** The spoken subtitles as a .srt file, timed like the export. */
+    /**
+     * The subtitles as a .srt file, timed like the export: the spoken ones, those
+     * made into texts, and the other texts with [allTexts]; null when there are
+     * none. Can be long: called off the main thread.
+     */
     val srt: () -> String? = { null },
+    /** The name the .srt file is offered under. */
+    val srtName: String = "subtitles.srt",
+    /** Lines of the subtitles made into texts, still on the video. */
+    val speechTexts: Int = 0,
+    /** The video's other texts (titles, captions) that could go into the file too. */
+    val otherTexts: Int = 0,
+    /** The .srt file takes the other texts too. */
+    val allTexts: Boolean = false,
+    val onAllTexts: (Boolean) -> Unit = {},
+    /** A video export writes the .srt file beside the video too. */
+    val sidecar: Boolean = false,
+    val onSidecar: (Boolean) -> Unit = {},
     val onOpenSmartFeatures: () -> Unit = {},
     /**
      * Fills the lyrics tag with what is sung: plain lines, or synced (LRC)
@@ -177,6 +195,15 @@ class SubtitleEditing(
 
     /** Something is drawn with the style: spoken subtitles, or a SubRip file. */
     val styled: Boolean get() = hasSpoken || (fileUri != null && fileStyled)
+
+    /** Spoken subtitles kept (not those still being found), drawn instead of a file. */
+    private val hasKeptSpoken: Boolean get() = fileUri == null && words.values.any { it.isNotEmpty() }
+
+    /** Something goes into a .srt file: spoken subtitles, lines made into texts, or other texts when asked. */
+    val canWriteFile: Boolean get() = hasKeptSpoken || speechTexts > 0 || (allTexts && otherTexts > 0)
+
+    /** The .srt file is worth offering: there are subtitles, or texts that could go into one. */
+    val offersFile: Boolean get() = hasKeptSpoken || speechTexts > 0 || otherTexts > 0
 }
 
 private enum class SubtitlePage(val label: Int) { SOURCE(R.string.subtitle_page_source), STYLE(R.string.subtitle_page_style), LINES(R.string.subtitle_page_lines) }
@@ -736,9 +763,8 @@ private class TranscriptLine(val sourceId: String, val startMs: Long, val endMs:
 
 @Composable
 private fun LinesPage(subtitles: SubtitleEditing) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    if (subtitles.offersFile) SubtitleFileCard(subtitles)
     if (subtitles.fileUri != null) {
         PanelHint(pluralStringResource(R.plurals.subtitle_file_lines, subtitles.fileCues.size, subtitles.fileCues.size))
         return
@@ -760,33 +786,11 @@ private fun LinesPage(subtitles: SubtitleEditing) {
         return
     }
     if (lines.isEmpty()) {
-        PanelHint(stringResource(R.string.subtitle_lines_empty))
+        // Made into texts, the lines are corrected on the timeline; the .srt file above still takes them.
+        PanelHint(stringResource(if (subtitles.speechTexts > 0) R.string.subtitle_lines_texts else R.string.subtitle_lines_empty))
         return
     }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val text = subtitles.srt() ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } }
-            }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        PanelHint(stringResource(R.string.subtitle_lines_hint), modifier = Modifier.weight(1f))
-        Spacer(modifier = Modifier.width(8.dp))
-        FilledTonalButton(
-            onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                saver.launch("subtitles.srt")
-            },
-            shapes = ButtonDefaults.shapes(),
-        ) {
-            Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.subtitle_save_srt))
-        }
-    }
+    PanelHint(stringResource(R.string.subtitle_lines_hint))
     var shown by remember { mutableIntStateOf(LINES_PAGE) }
     var editing by remember { mutableStateOf<TranscriptLine?>(null) }
     val showFile = subtitles.words.keys.size > 1
@@ -839,6 +843,90 @@ private fun LinesPage(subtitles: SubtitleEditing) {
                 editing = null
             },
             onDismiss = { editing = null },
+        )
+    }
+}
+
+/**
+ * The subtitles as a .srt file (issue #37), saved where the user picks: the
+ * spoken subtitles, the lines made into texts, and the video's other texts
+ * when asked. The text is made before the file: no empty file is left when
+ * there is nothing to write, and one that could not be written is removed.
+ */
+@Composable
+private fun SubtitleFileCard(subtitles: SubtitleEditing) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val saved = stringResource(R.string.subtitle_file_saved)
+    val failed = stringResource(R.string.subtitle_file_failed)
+    val nothing = stringResource(R.string.subtitle_file_nothing)
+    // The text made for the file being picked; gone once it is written.
+    var pending by remember { mutableStateOf<String?>(null) }
+    var making by remember { mutableStateOf(false) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri: Uri? ->
+        val text = pending
+        pending = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val written = text != null && runCatching {
+                    resolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null
+                }.getOrDefault(false)
+                // Created by the picker but left empty (or half written): removed.
+                if (!written) runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+                written
+            }
+            Toast.makeText(context, if (ok) saved else failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+    PanelCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.subtitle_file_title), style = MaterialTheme.typography.titleSmallEmphasized)
+                Text(
+                    stringResource(R.string.subtitle_file_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            FilledTonalButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    making = true
+                    scope.launch {
+                        val text = withContext(Dispatchers.Default) { runCatching { subtitles.srt() }.getOrNull() }
+                        making = false
+                        if (text == null) {
+                            Toast.makeText(context, nothing, Toast.LENGTH_SHORT).show()
+                        } else {
+                            pending = text
+                            saver.launch(subtitles.srtName)
+                        }
+                    }
+                },
+                enabled = subtitles.canWriteFile && !making,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.subtitle_save_srt))
+            }
+        }
+    }
+    if (subtitles.otherTexts > 0) {
+        SwitchCard(
+            icon = Icons.Rounded.Title,
+            title = stringResource(R.string.subtitle_file_all_texts),
+            subtitle = pluralStringResource(
+                if (subtitles.allTexts) R.plurals.subtitle_file_all_texts_on else R.plurals.subtitle_file_all_texts_off,
+                subtitles.otherTexts,
+                subtitles.otherTexts,
+            ),
+            checked = subtitles.allTexts,
+            onCheckedChange = subtitles.onAllTexts,
         )
     }
 }

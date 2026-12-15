@@ -1,0 +1,2 @@
+* Subtitles to .srt after Make them texts
+* .srt beside the exported video

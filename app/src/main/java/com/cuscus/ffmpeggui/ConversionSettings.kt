@@ -95,6 +95,13 @@ data class ConversionSettings(
     val spokenWords: Map<String, List<SpokenWord>> = emptyMap(),
     /** How spoken subtitles (and SubRip files) look. */
     val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    /**
+     * The .srt file of the subtitles also takes the video's other texts (titles,
+     * captions), not only the subtitles made from what is said (see SubtitleTexts).
+     */
+    val subtitleFileAllTexts: Boolean = false,
+    /** A video export also writes its subtitles as a .srt file beside it, named like it. */
+    val subtitleSidecar: Boolean = false,
 
     // New feature: stream copy (fast remux without re-encoding)
     val useStreamCopy: Boolean = false,

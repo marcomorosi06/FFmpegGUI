@@ -2553,6 +2553,8 @@ fun ConfigScreen(
                 footageHdr = footageHdr(timeline, sources),
                 keepHdr = keepHdr,
                 onKeepHdr = onKeepHdr,
+                subtitleSidecar = subtitles.sidecar.takeIf { subtitles.canWriteFile },
+                onSubtitleSidecar = subtitles.onSidecar,
                 onManualCommandChange = onManualCommandChange,
                 onResetManualMode = onResetManualMode,
                 onDismiss = { showExportDialog = false },

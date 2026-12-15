@@ -1987,6 +1987,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | spoken subtitles: words, lines, the script  | `core/subtitles/` (`SpokenWords.kt`, `SubtitleLayout.kt`, `AssSubtitles.kt`, `FontFacts.kt`) |
 | the speech model and its import             | `app/.../speech/`, `app/.../settings/SmartSettings.kt` |
 | the subtitles panel and their preview       | `app/.../SubtitlePanels.kt`, `app/.../StyledSubtitles.kt` |
+| the .srt file of the subtitles (and of texts) | `core/subtitles/SubtitleTexts.kt`, `SrtSubtitles` in `core/subtitles/AssSubtitles.kt`, `subtitlesSrt` and `subtitlesBeside` in the view model, `app/.../export/PublicCopies.kt` |
 
 Adding a setting end to end: field in `ConversionSettings` -> setter in
 `ConversionViewModel` -> field in `ConversionRequest` -> one line in
@@ -1999,7 +2000,7 @@ Adding a setting end to end: field in `ConversionSettings` -> setter in
 `./gradlew :core:test` runs on a plain JVM (no emulator). It covers command
 generation for every mode, command-line quoting, the manual command resolver, the command studio (help parsing, suggestions, checker, recipes),
 output naming, duration math, progress parsing, the timeline operations, the
-preview math (with the denoise comparison's command, `DenoiseSampleTest`), the text-art engine and its files (`TextArtTest`), subtitle re-timing, the project files (`ProjectJsonTest`: every
+preview math (with the denoise comparison's command, `DenoiseSampleTest`), the text-art engine and its files (`TextArtTest`), subtitle re-timing, the .srt file of subtitles made into texts (`SubtitleTextsTest`), the project files (`ProjectJsonTest`: every
 field of every model, filled with random values, must come back from the
 JSON text) and the whole engine workflow with fake ports.
 
@@ -2864,8 +2865,43 @@ font is drawn as it is, without a made-up bold, in both.
 
 **As texts.** "Make them texts" turns every line of every block into an
 ordinary caption (`TextOverlay`), timed on the output clock, in the
-subtitles' place, size, colour and font; the word highlight and the outline
-stay with subtitles only.
+subtitles' place, size, colour and font (`SubtitleTexts.fromBlocks`); the word
+highlight and the outline stay with subtitles only. Each such caption is
+marked `fromSpeech` (kept in the project), so that the subtitles' file still
+takes it, corrected or moved as it may be since.
+
+**The .srt file** (issue #37). The subtitles panel's Lines page offers it
+whenever there are spoken subtitles, lines made into texts, or other texts:
+`ConversionViewModel.subtitlesSrt` writes the spoken subtitles' blocks
+(`SrtSubtitles.cuesOf`, on the output clock) together with the captions
+`SubtitleTexts.cues` reads back. That one takes the `fromSpeech` captions, and
+the video's other captions only when the project says so
+(`ConversionSettings.subtitleFileAllTexts`, "Other texts too"); never a hidden
+or an empty one. Captions shown over the same time and of the same kind are
+the lines of one cue again, the highest first; a caption of a clip lasts as
+long as its clip plays on the output clock (`OutputClock`), one with no end
+stops with the video, one past it (or of a clip that does not play) is left
+out. `SrtSubtitles.writeCues` numbers the cues in the order they start and
+cleans every text (`SrtSubtitles.clean`: no empty line inside a cue, no
+control character, no "-->", which would end it or read as a time line); a
+cue with no text or no length is left out. The file is UTF-8 with LF line
+ends. Its text is made first, off the main thread, then the system's picker
+creates the file (named after the opened one, `SubtitleTexts.fileName`): no
+empty file is left when there is nothing to write, and one that could not be
+written is deleted; a toast says which. No permission is involved.
+
+With "Subtitles as a .srt file" in the export sheet of a video (MP4, MKV,
+AVI; `ConversionSettings.subtitleSidecar`, kept in the project), the export
+also writes that file beside the video in the app's storage, named like it
+(`subtitlesBeside` in the view model: written whole to a `.part` file, then
+renamed), and, when copies are kept, copies it next to the video's copy:
+`PublicCopies.saveSubtitles` tries the video's own folder (Movies/FFmpegGUI)
+through `MediaStore.Files`, and Download/FFmpegGUI where Android does not
+take a subtitle file there. The processing screen names the file, where its
+copy went, and shares it on its own. An export split into parts (a zip) gets
+none: one file would match none of them. Failing to write it never fails the
+export: the screen says so, and the panel can still save it. Subtitles are not
+marked as made with AI (see "Marked as made with AI").
 
 **Transcript.** The TXT and SRT formats (category TEXT) are not written by
 FFmpeg. The format picker greys them out until the model is set up; picking one
@@ -3392,7 +3428,7 @@ Only `:media` references it (`FfmpegKitExecutor`, `AndroidMetadataReader`,
 
 ## Upgrading the toolchain
 
-The build uses AGP 9.1 / Gradle 9.3.1 / compileSdk 37 (targetSdk 36), which
+The build uses AGP 9.1 / Gradle 9.3.1 / compileSdk 37 (targetSdk 37), which
 Compose 1.12 and material3 1.5 require; it opens in Android Studio Panda 2
 (2025.3.2) or newer. AGP 9 compiles Kotlin itself, so the modules apply no
 `kotlin-android` plugin; `:core` stays a plain `kotlin-jvm` module and `:app`
@@ -3404,7 +3440,24 @@ Next steps, which have to move together:
    version that supports it (and the Gradle wrapper to the version that AGP
    requires).
 2. Then raise `composeBom`, `lifecycle` (2.11+), `navigationCompose` (2.10+),
-   `coreKtx`, `media3`, and `material3` to 1.5.0 stable once it is published.
+   `coreKtx` and `media3`. `material3` is already on 1.5.0 stable, pinned
+   over the BOM; once the BOM carries 1.5.0 or later, the pin can go.
+
+material3 1.5.0 changed some behaviour the app relies on; what was checked
+when it came in:
+
+- `Slider` and `RangeSlider`: `onValueChange` is now required and has moved in
+  the parameter list. Every call in the app names its arguments, so none
+  changed; the stateless overloads the app uses are deprecated in favour of
+  `SliderState` (a warning, not an error: a later move).
+- `ModalBottomSheet`: the half-open anchor is no longer dropped by a guess on
+  the content's height. The app's sheets choose it themselves
+  (`skipPartiallyExpanded`): the SVG editor's layers, actions and style sheets
+  keep it on purpose, the others skip it.
+- `LocalMotionScheme` is deprecated for `MaterialTheme.motionScheme`, and
+  `TopAppBarDefaults`' `isAtTop` is now `isAtStart`: the app uses neither.
+- `LoadingIndicator`, `ContainedLoadingIndicator` and `MaterialShapes` are
+  still experimental: their `ExperimentalMaterial3ExpressiveApi` opt-ins stay.
 
 ## Hidden corners
 

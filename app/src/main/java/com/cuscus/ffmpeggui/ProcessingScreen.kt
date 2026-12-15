@@ -61,6 +61,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -841,6 +842,10 @@ private fun ColumnScope.DoneContent(state: ConversionState.Success, format: Outp
             )
         }
     }
+    state.subtitles?.let { subtitles ->
+        Spacer(modifier = Modifier.height(10.dp))
+        SubtitlesFileRow(subtitles, shareTitle)
+    }
     Spacer(modifier = Modifier.height(20.dp))
 
     Button(
@@ -886,6 +891,64 @@ private fun ColumnScope.DoneContent(state: ConversionState.Success, format: Outp
         modifier = Modifier.fillMaxWidth().height(52.dp),
     ) {
         Text(stringResource(R.string.done_new_conversion), style = MaterialTheme.typography.titleSmallEmphasized)
+    }
+}
+
+/**
+ * The subtitles written beside the video (a .srt file, issue #37): its name,
+ * where its copy went, and a button that shares it on its own; or, when it
+ * could not be written, a line saying so (the video itself is done).
+ */
+@Composable
+private fun SubtitlesFileRow(subtitles: ConversionState.SubtitlesFile, shareTitle: String) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val path = subtitles.path
+    val failed = path == null
+    val container = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(container)
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+    ) {
+        Icon(Icons.Rounded.ClosedCaption, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+            if (path == null) {
+                Text(stringResource(R.string.done_subtitles_failed), style = MaterialTheme.typography.bodyMedium, color = content)
+            } else {
+                Text(
+                    stringResource(R.string.done_subtitles, File(path).name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = content,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitles.copiedTo?.let { folder ->
+                    Text(
+                        stringResource(R.string.done_copied, folder),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (path != null) {
+            IconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    val file = File(path)
+                    // Removed since (the exports were cleared): nothing to share.
+                    if (file.isFile) shareFile(context, file, shareTitle)
+                },
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.done_subtitles_share), tint = content)
+            }
+        }
     }
 }
 
