@@ -17,6 +17,8 @@ Everything FFmpeg GUI does, in detail. The [README](../README.md) has the short 
 - **Noise** (sound): noise reduction (`anlmdn`) on a clip's sound or the whole video's, in both editors, with a listening comparison: a few seconds from the playhead made by FFmpeg as it is and denoised, played together so you can switch between them at the same instant
 - **Sounds** on their own rows, with their real waveform: volume, speed (keeping the pitch or not), pitch shift, fades, equaliser, repeat
 - Burned-in subtitles (`.srt`, `.ass`), undo and redo of every edit
+- A **steady layout** on a phone held upright: the preview sized to its picture, the preview and its controls staying put while an open tool's panel takes the place of the timeline (its grip raises it over the dimmed preview when you need more room); **All tools** on one sheet, by group, and the tools you use most **pinned** to the start of the bar with a long press
+- **Add buttons** above the tools, as in CapCut: media (videos or pictures as clips), text, overlay, sound, effect or shape in one tap; pick which ones and their order, or turn them off in the editor settings to add from the timeline as before. A **grip under the preview** makes it larger or smaller, remembered from video to video
 - HDR videos (HDR10, HLG) are tone mapped to SDR for the export (`zscale`, `tonemap`), so that their colours come out right instead of washed out
 - **HDR look for SDR videos**, as for photos: the light parts shine brighter than white, saved as a real HDR video (HLG, BT.2020, HEVC Main 10, through a 3D LUT with `lut3d`). The preview tints the zones it brightens, live; on an HDR screen the frame under the playhead shows as it will be
 

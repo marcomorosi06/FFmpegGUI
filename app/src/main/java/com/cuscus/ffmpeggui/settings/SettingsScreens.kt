@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Balance
@@ -745,6 +746,21 @@ private fun EditorSettings(
                     onCheckedChange = { on -> onChange { it.copy(clipWaveforms = on) } },
                     badge = MaterialShapes.Sunny,
                     colors = ToneColors(scheme.tertiaryContainer, scheme.onTertiaryContainer),
+                )
+            },
+            { shape ->
+                // The "add" buttons above the tools (issue #46), or the timeline's own as before.
+                SettingsSwitchRow(
+                    shape = shape,
+                    icon = Icons.Rounded.AddBox,
+                    title = stringResource(R.string.settings_add_bar),
+                    summary = stringResource(
+                        if (settings.addBar) R.string.settings_add_bar_on else R.string.settings_add_bar_off,
+                    ),
+                    checked = settings.addBar,
+                    onCheckedChange = { on -> onChange { it.copy(addBar = on) } },
+                    badge = MaterialShapes.Cookie4Sided,
+                    colors = ToneColors(scheme.secondaryContainer, scheme.onSecondaryContainer),
                 )
             },
         ),

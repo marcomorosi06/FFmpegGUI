@@ -1,6 +1,8 @@
 package com.cuscus.ffmpeggui.settings
 
 import com.cuscus.ffmpeggui.core.model.CpuEncoderSpeed
+import com.cuscus.ffmpeggui.core.tools.AddButtons
+import com.cuscus.ffmpeggui.core.tools.PreviewSize
 
 /** Light, dark, or as the system is. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -80,6 +82,28 @@ data class AppSettings(
      * own font for the big titles (issue #43). Off: the app's own look.
      */
     val simpleShapes: Boolean = false,
+    /**
+     * The tools pinned to the start of the video editor's tool row (issue #46),
+     * by key, in their order (see core.tools.ToolPins). Pinned from the row or
+     * from "All tools" with a long press.
+     */
+    val pinnedTools: List<String> = emptyList(),
+    /**
+     * The "add" buttons above the video editor's tool row (issue #46), by key,
+     * in their order (see core.tools.AddButtons); none hides the row of them.
+     */
+    val addButtons: List<String> = AddButtons.DEFAULT,
+    /**
+     * The "add" buttons above the tool row (on), or the timeline's own ways to
+     * add as before them (off): "+ Text" and the others on its lanes, and the
+     * "+" after the clips.
+     */
+    val addBar: Boolean = true,
+    /**
+     * How much of the window the video editor's preview may take, a phone held
+     * upright (see core.tools.PreviewSize): set with the grip under it.
+     */
+    val previewShare: Float = PreviewSize.DEFAULT,
     /** What a long press on a subject does in the photo editor. */
     val liftMode: LiftMode = LiftMode.COPY,
     /** With [LiftMode.CUT]: the hole is see-through; else it is [liftHoleColor]. */

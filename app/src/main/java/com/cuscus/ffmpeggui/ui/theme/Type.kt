@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.cuscus.ffmpeggui.ui.theme
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -69,3 +73,29 @@ private fun displayFont(weight: Int, width: Float): Font = Font(
     weight = FontWeight(weight),
     variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
 )
+
+/*
+ * The titles of the editor's sheets and panels, in the app's display face
+ * ([DisplayFamily]) as the home and settings titles are, so that they do not
+ * read flatter than the rest. One place, so that they stay alike.
+ */
+
+/** A sheet's title ("All tools", "Add buttons"). */
+val SheetTitleStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = MaterialTheme.typography.headlineSmallEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760))
+
+/** A group's name within a sheet ("Picture and clips"). */
+val SheetSectionStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = MaterialTheme.typography.titleSmallEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760))
+
+/** The name of a row of a sheet, over its description. */
+val SheetItemStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = MaterialTheme.typography.titleMediumEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(640))
+
+/** An open tool's name, in its panel's header. */
+val PanelTitleStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = MaterialTheme.typography.titleLargeEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760))

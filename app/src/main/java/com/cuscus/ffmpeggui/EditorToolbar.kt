@@ -1,34 +1,20 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 
 package com.cuscus.ffmpeggui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.foundation.layout.widthIn
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MaterialShapes
-import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,83 +29,114 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ViewWeek
-import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Gesture
-import androidx.compose.material.icons.rounded.WbShade
-import androidx.compose.material.icons.rounded.BorderOuter
-import androidx.compose.material.icons.rounded.FormatColorFill
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoAwesomeMotion
-import androidx.compose.material.icons.rounded.SurroundSound
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Piano
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MusicOff
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material.icons.rounded.ZoomOutMap
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.RotateRight
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Opacity
-import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.FormatColorText
-import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BorderOuter
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.CropRotate
 import androidx.compose.material.icons.rounded.Details
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FormatColorFill
+import androidx.compose.material.icons.rounded.FormatColorText
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Gif
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Gradient
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HdrOn
-import androidx.compose.material.icons.rounded.Waves
-import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Piano
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material.icons.rounded.WbShade
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cuscus.ffmpeggui.core.tools.ToolPins
+import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
+import com.cuscus.ffmpeggui.ui.theme.PanelTitleStyle
 
 /*
  * The bottom of the editor: a row of tools that changes with the selection,
@@ -279,6 +296,11 @@ class ToolbarItem(
     val icon: ImageVector,
     val enabled: Boolean = true,
     val family: ToolFamily = ToolFamily.PICTURE,
+    /**
+     * What it is, for pinning it to the start of the row (see core.tools.ToolPins):
+     * the same in every row it is in; empty when it cannot be pinned.
+     */
+    val key: String = "",
     val onClick: () -> Unit,
 )
 
@@ -297,6 +319,12 @@ val PANEL_CONTENT_MAX_WIDTH = 720.dp
  * before the tools (a selected clip's way into another editor, see
  * OpenInEditorButton). Both are the first items of the row and scroll away
  * with the tools, a thin line after them: nothing stays in the tools' way.
+ *
+ * The tools [pinned] (see core.tools.ToolPins) lead the row, a thin line after
+ * them; with [onPinnedChange] a long press on a tool pins, unpins or moves it.
+ * At the row's end, always in view, "All tools" opens every tool of the row
+ * on one sheet, by group (AllToolsSheet); a swipe up on the row opens it too.
+ * [onCustomizeAdd], when given, is offered there: the "add" buttons' sheet.
  */
 @Composable
 fun EditorToolbar(
@@ -304,10 +332,34 @@ fun EditorToolbar(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
+    pinned: List<String> = emptyList(),
+    onPinnedChange: ((List<String>) -> Unit)? = null,
+    onCustomizeAdd: (() -> Unit)? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
+    var shelf by remember { mutableStateOf(false) }
+    val (ordered, pinnedCount) = remember(items, pinned) { ToolPins.ordered(items, pinned) { it.key } }
+    // A swipe up on the row, about a finger's length, opens "All tools".
+    val swipe = with(LocalDensity.current) { SHELF_SWIPE.toPx() }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(TOOLBAR_HEIGHT),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(TOOLBAR_HEIGHT)
+                .pointerInput(Unit) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onVerticalDrag = { change, amount ->
+                            dragged += amount
+                            if (dragged < -swipe && !shelf) {
+                                change.consume()
+                                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                shelf = true
+                            }
+                        },
+                    )
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LazyRow(
@@ -328,30 +380,58 @@ fun EditorToolbar(
                     }
                 }
                 if (leading != null) item(key = "toolbar-leading") { leading() }
-                if (onBack != null || leading != null) {
-                    item(key = "toolbar-divider") {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .size(width = 1.dp, height = 32.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
+                if (onBack != null || leading != null) item(key = "toolbar-divider") { RowDivider() }
+                ordered.forEachIndexed { index, tool ->
+                    item(key = "tool-$index-${tool.key}") {
+                        ToolButton(
+                            labelRes = tool.labelRes,
+                            icon = tool.icon,
+                            enabled = tool.enabled,
+                            highlighted = false,
+                            family = tool.family,
+                            onClick = tool.onClick,
+                            pinKey = if (onPinnedChange != null) tool.key else "",
+                            pinned = pinned,
+                            onPinnedChange = onPinnedChange,
                         )
                     }
+                    // The pinned tools end with a line, as the way back does.
+                    if (pinnedCount > 0 && index == pinnedCount - 1 && pinnedCount < ordered.size) {
+                        item(key = "toolbar-pins-divider") { RowDivider() }
+                    }
                 }
-                items(items) { item ->
-                    ToolButton(
-                        labelRes = item.labelRes,
-                        icon = item.icon,
-                        enabled = item.enabled,
-                        highlighted = false,
-                        family = item.family,
-                        onClick = item.onClick,
-                    )
-                }
+            }
+            // Every tool at once, always in reach at the row's end.
+            FilledTonalIconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    shelf = true
+                },
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+            ) {
+                Icon(Icons.Rounded.Apps, contentDescription = stringResource(R.string.tool_all))
             }
         }
     }
+    if (shelf) {
+        AllToolsSheet(items = items, pinned = pinned, onPinnedChange = onPinnedChange, onDismiss = { shelf = false }, onCustomizeAdd = onCustomizeAdd)
+    }
 }
+
+/** The thin line between the row's parts (the way back, the pinned tools, the others). */
+@Composable
+private fun RowDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .size(width = 1.dp, height = 32.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+/** How far up a swipe on the tool row goes before "All tools" opens. */
+private val SHELF_SWIPE = 40.dp
 
 @Composable
 private fun ToolButton(
@@ -361,8 +441,15 @@ private fun ToolButton(
     highlighted: Boolean,
     onClick: () -> Unit,
     family: ToolFamily = ToolFamily.PICTURE,
+    /** Its key, when a long press may pin it (see ToolPinMenu); empty: no long press. */
+    pinKey: String = "",
+    pinned: List<String> = emptyList(),
+    onPinnedChange: ((List<String>) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
+    var menu by remember { mutableStateOf(false) }
+    val pinnable = pinKey.isNotEmpty() && onPinnedChange != null
+    val menuLabel = stringResource(R.string.tools_pin_actions)
     val tones = tonesOf(family)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -376,54 +463,69 @@ private fun ToolButton(
     // The pill is the tool's family container: pressing a sound tool lights up in
     // the sound tone, and so on.
     val indicatorColor = tones.container
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .width(68.dp)
-            .fillMaxHeight()
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .alpha(if (enabled) 1f else 0.38f),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(width = 56.dp, height = 32.dp),
+    Box {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .width(68.dp)
+                .fillMaxHeight()
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onLongClickLabel = if (pinnable) menuLabel else null,
+                    onLongClick = if (pinnable) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    },
+                )
+                .alpha(if (enabled) 1f else 0.38f),
         ) {
             Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = indicator
-                        alpha = indicator.coerceIn(0f, 1f)
-                    }
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(indicatorColor),
-            )
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                // At rest the icon wears its family's tone, so the row reads by colour.
-                tint = if (highlighted || pressed) tones.onContainer else tones.accent,
-                modifier = Modifier.size(24.dp),
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(width = 56.dp, height = 32.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = indicator
+                            alpha = indicator.coerceIn(0f, 1f)
+                        }
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(indicatorColor),
+                )
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    // At rest the icon wears its family's tone, so the row reads by colour.
+                    tint = if (highlighted || pressed) tones.onContainer else tones.accent,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(labelRes),
+                style = if (highlighted) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(labelRes),
-            style = if (highlighted) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (pinnable && onPinnedChange != null) {
+            ToolPinMenu(expanded = menu, key = pinKey, pinned = pinned, onPinnedChange = onPinnedChange, onDismiss = { menu = false })
+        }
     }
 }
 
@@ -445,6 +547,8 @@ fun ToolPanel(
     family: ToolFamily = ToolFamily.PICTURE,
     /** Every corner rounded: a panel beside the preview rather than rising from the bottom. */
     rounded: Boolean = false,
+    /** Above the header: the grip that raises the panel over the preview (see PanelHandle). */
+    handle: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) = ToolFamilyTheme(family) {
     // The tool's badge morphs from a circle into a cookie as the panel opens.
@@ -456,6 +560,7 @@ fun ToolPanel(
             .clip(if (rounded) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
+        if (handle != null) handle()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -479,7 +584,7 @@ fun ToolPanel(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    style = PanelTitleStyle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -532,6 +637,147 @@ fun ToolPanel(
         }
     }
 }
+
+/**
+ * The grip under the preview, a phone held upright (issue #46): pulled down
+ * the preview grows, up the timeline does. [onDrag] gets each move in pixels
+ * (down: positive), between [onDragStart] and [onDragEnd]; a double tap, or
+ * the screen reader's action, puts back the default ([onReset]); the screen
+ * reader's "larger" and "smaller" step it ([onStep]). Not [enabled] (a tool
+ * is open), it keeps its room but takes no touches and is hidden from a
+ * screen reader.
+ */
+@Composable
+fun PreviewGrip(
+    enabled: Boolean,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onReset: () -> Unit,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    var dragging by remember { mutableStateOf(false) }
+    val start by rememberUpdatedState(onDragStart)
+    val move by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val reset by rememberUpdatedState(onReset)
+    val label = stringResource(R.string.preview_grip)
+    val larger = stringResource(R.string.preview_larger)
+    val smaller = stringResource(R.string.preview_smaller)
+    val default = stringResource(R.string.preview_default)
+    val barWidth by animateDpAsState(if (dragging) 48.dp else 32.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "previewGrip")
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(PREVIEW_GRIP_HEIGHT)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        dragging = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        start()
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        end()
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        end()
+                    },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        move(amount)
+                    },
+                )
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(
+                    onDoubleTap = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        reset()
+                    },
+                )
+            }
+            .then(if (enabled) Modifier.semantics {
+                contentDescription = label
+                customActions = listOf(
+                    CustomAccessibilityAction(larger) { onStep(1); true },
+                    CustomAccessibilityAction(smaller) { onStep(-1); true },
+                    CustomAccessibilityAction(default) { onReset(); true },
+                )
+            } else Modifier),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = barWidth, height = 4.dp)
+                .clip(CircleShape)
+                .background(if (dragging) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant),
+        )
+    }
+}
+
+/** Height of the preview's grip (see PreviewGrip): small, the bar in its middle. */
+val PREVIEW_GRIP_HEIGHT = 16.dp
+
+/**
+ * The grip at the top of an open panel, upright (issue #46): pulled up, or
+ * tapped, the panel rises over the preview ([onRaised] true), the preview
+ * dimmed under it and not resized; pulled down, or tapped again, it goes back.
+ */
+@Composable
+fun PanelHandle(raised: Boolean, onRaised: (Boolean) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val pull = with(LocalDensity.current) { PANEL_PULL.toPx() }
+    val label = stringResource(if (raised) R.string.panel_show_less else R.string.panel_show_more)
+    val barWidth by animateDpAsState(if (raised) 48.dp else 32.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "panelHandle")
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PANEL_HANDLE_HEIGHT)
+            .pointerInput(raised) {
+                var dragged = 0f
+                detectVerticalDragGestures(onDragStart = { dragged = 0f }) { change, amount ->
+                    dragged += amount
+                    val wanted = when {
+                        dragged < -pull -> true
+                        dragged > pull -> false
+                        else -> null
+                    }
+                    if (wanted != null && wanted != raised) {
+                        change.consume()
+                        dragged = 0f
+                        haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        onRaised(wanted)
+                    }
+                }
+            }
+            .clickable(role = Role.Button, onClickLabel = label) {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onRaised(!raised)
+            }
+            .semantics { contentDescription = label },
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = barWidth, height = 4.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)),
+        )
+    }
+}
+
+/** Height of a panel's grip (see PanelHandle): a finger can find it, the bar in its middle. */
+val PANEL_HANDLE_HEIGHT = 24.dp
+
+/** How far a panel's grip is pulled before the panel rises, or goes back. */
+private val PANEL_PULL = 24.dp
 
 /** One action of the floating clip toolbar. */
 class ClipAction(

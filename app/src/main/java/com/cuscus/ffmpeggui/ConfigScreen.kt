@@ -1,7 +1,11 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.cuscus.ffmpeggui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.Layout
 import com.cuscus.ffmpeggui.ui.theme.LocalAppSettings
@@ -64,6 +68,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -84,6 +89,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.cuscus.ffmpeggui.preview.silentEnds
@@ -146,6 +152,8 @@ import kotlinx.coroutines.delay
 import com.cuscus.ffmpeggui.settings.LandscapeLayout
 import com.cuscus.ffmpeggui.core.preview.FrameStep
 import com.cuscus.ffmpeggui.core.preview.StepClip
+import com.cuscus.ffmpeggui.core.tools.AddButtons
+import com.cuscus.ffmpeggui.core.tools.PreviewSize
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
@@ -307,6 +315,12 @@ fun ConfigScreen(
     onUpdateShape: (String, String?, (ShapeLayer) -> ShapeLayer) -> Unit = { _, _, _ -> },
     /** Keeps where the player goes on a screen wider than it is tall (the top bar's switch). */
     onLandscapeLayout: (LandscapeLayout) -> Unit = {},
+    /** Pins and moves the tools at the start of the tool row (see core.tools.ToolPins). */
+    onPinnedTools: (List<String>) -> Unit = {},
+    /** Picks and orders the "add" buttons above the tool row (see core.tools.AddButtons). */
+    onAddButtons: (List<String>) -> Unit = {},
+    /** Keeps how much of the window the preview may take upright (see core.tools.PreviewSize). */
+    onPreviewShare: (Float) -> Unit = {},
     /** Moves or trims a text or overlay: its new span, as one undo step. */
     onSetOverlaySpan: (String, LaneSpan<*>) -> Unit = { _, _ -> },
     /** Copies a text or picture right after itself; returns the copy's id. */
@@ -719,6 +733,8 @@ fun ConfigScreen(
     // frame (the first clip's file) for the whole video, turned as the scope says.
     fun fileRatio(clip: Clip?): Float? = clip?.let { c -> sources.firstOrNull { it.id == c.sourceId }?.frameRatio }
     val projectFrameRatio = fileRatio(playingClips.firstOrNull()) ?: DEFAULT_FRAME_RATIO
+    // The shape of the picture the preview shows (its canvas, or the video as edited); none for a sound.
+    val shownFrameRatio: Float? = if (audioMode) null else projectRatio.ratio ?: wholeEffects.frameRatio(projectFrameRatio)
     // Width of the exported picture before a GIF makes it smaller: the first clip's file,
     // turned and cropped as the whole video is (0 while the file is not known).
     val gifVideoWidth = playingClips.firstOrNull()?.let { c -> sources.firstOrNull { it.id == c.sourceId }?.info }?.let { info ->
@@ -904,6 +920,7 @@ fun ConfigScreen(
     ) { uris: List<Uri> ->
         onAddClips(pickedFiles(uris) { index -> context.getString(R.string.timeline_fallback_name, clipCount + 1 + index) })
     }
+    val addMedia: () -> Unit = { clipPicker.launch(if (audioMode) arrayOf("audio/*", "video/*") else arrayOf("video/*", "image/*")) }
     // New sounds: audio files, or the sound of videos, one after another from the playhead.
     val fallbackSoundName = stringResource(R.string.sound_fallback_name, audioClips.size + 1)
     val soundCount by rememberUpdatedState(audioClips.size)
@@ -920,7 +937,7 @@ fun ConfigScreen(
     }
     val addSound: () -> Unit = { soundPicker.launch(arrayOf("audio/*", "video/*")) }
     // A new sound from the tool row too (the empty sound lane of the timeline still adds one).
-    val addSoundItem = ToolbarItem(R.string.tool_add_sound, Icons.Rounded.LibraryMusic, enabled = !isManualMode, family = ToolFamily.SOUND, onClick = addSound)
+    val addSoundItem = ToolbarItem(R.string.tool_add_sound, Icons.Rounded.LibraryMusic, enabled = !isManualMode, family = ToolFamily.SOUND, key = "ADD_SOUND", onClick = addSound)
     // A new caption, placed at the playhead and opened for typing.
     val newTextLabel = stringResource(R.string.text_placeholder)
     val addText: () -> Unit = {
@@ -1046,14 +1063,15 @@ fun ConfigScreen(
         icon = tool.icon,
         enabled = !isManualMode || tool == EditorTool.COMMAND,
         family = tool.family,
+        key = tool.name,
     ) { openTool(tool, clipId) }
 
-    val splitHere = ToolbarItem(R.string.tool_split, Icons.Rounded.ContentCut, enabled = !isManualMode) {
+    val splitHere = ToolbarItem(R.string.tool_split, Icons.Rounded.ContentCut, enabled = !isManualMode, key = "SPLIT") {
         onSplitClip(trimStartMs + playback.playheadMs.longValue)
     }
     // The frame under the playhead becomes a still clip, cut into the sequence right there.
     val freezeName = stringResource(R.string.freeze_frame_name)
-    val freezeHere = ToolbarItem(R.string.tool_freeze, Icons.Rounded.AcUnit, enabled = !isManualMode, family = ToolFamily.PICTURE) {
+    val freezeHere = ToolbarItem(R.string.tool_freeze, Icons.Rounded.AcUnit, enabled = !isManualMode, family = ToolFamily.PICTURE, key = "FREEZE") {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         onFreezeFrame(trimStartMs + playback.playheadMs.longValue, freezeName)
     }
@@ -1093,7 +1111,40 @@ fun ConfigScreen(
         item(EditorTool.AUDIO_PITCH, null),
         item(EditorTool.AUDIO_STEREO, null),
     )
-    val wholeItems = if (audioMode) audioWholeItems else listOfNotNull(
+    // The "add" buttons above the tool row (issue #46): those this editor has, the
+    // user's choice of them shown (see core.tools.AddButtons); the row leaves out
+    // the tools they show, so that nothing is there twice.
+    val addActions = listOfNotNull(
+        AddAction(AddButtons.MEDIA, R.string.add_media, R.string.add_media_description, Icons.Rounded.VideoLibrary, ToolFamily.PICTURE, addMedia),
+        if (audioMode) null else AddAction(AddButtons.TEXT, R.string.add_text, R.string.add_text_description, Icons.Rounded.Title, ToolFamily.OVERLAY, addText),
+        if (audioMode) null else AddAction(AddButtons.PICTURE, R.string.add_picture, R.string.add_picture_description, Icons.Rounded.Image, ToolFamily.OVERLAY, addImage),
+        // A GIF has no sound.
+        if (gifMode) null else AddAction(AddButtons.SOUND, R.string.add_sound, R.string.add_sound_description, Icons.Rounded.LibraryMusic, ToolFamily.SOUND, addSound),
+        if (audioMode) null else AddAction(AddButtons.EFFECT, R.string.add_effect, R.string.add_effect_description, Icons.Rounded.AutoAwesome, ToolFamily.OVERLAY) { effectPickerOpen = true },
+        if (audioMode) null else AddAction(AddButtons.SHAPE, R.string.add_shape, R.string.add_shape_description, Icons.Rounded.Category, ToolFamily.OVERLAY, addShape),
+    )
+    val addChosen = LocalAppSettings.current.addButtons
+    // Off in the editor's settings: no buttons, the timeline adds as it did before them.
+    val addBarOn = LocalAppSettings.current.addBar
+    val addShown = if (!addBarOn) {
+        emptyList()
+    } else {
+        AddButtons.shown(addChosen, addActions.map { it.key }).mapNotNull { key -> addActions.firstOrNull { it.key == key } }
+    }
+    val addCovered = addShown.mapNotNull { AddButtons.toolKey(it.key) }.toSet()
+    // The timeline's own ways to add ("+ Text" on its lanes, the "+" after the clips) give
+    // way to the buttons that do the same.
+    val addShownKeys = addShown.map { it.key }.toSet()
+    val laneAddKinds = LaneKind.entries.filterNot { kind ->
+        when (kind) {
+            LaneKind.EFFECT -> AddButtons.EFFECT in addShownKeys
+            LaneKind.TEXT -> AddButtons.TEXT in addShownKeys
+            LaneKind.IMAGE -> AddButtons.PICTURE in addShownKeys
+            LaneKind.SOUND -> AddButtons.SOUND in addShownKeys
+        }
+    }.toSet()
+    var addSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val wholeRow = if (audioMode) audioWholeItems else listOfNotNull(
         splitHere,
         freezeHere,
         item(EditorTool.TRIM_ALL, null),
@@ -1101,18 +1152,18 @@ fun ConfigScreen(
         if (gifMode) {
             null
         } else {
-            ToolbarItem(R.string.tool_audio, Icons.Rounded.GraphicEq, enabled = !isManualMode, family = ToolFamily.SOUND) {
+            ToolbarItem(R.string.tool_audio, Icons.Rounded.GraphicEq, enabled = !isManualMode, family = ToolFamily.SOUND, key = "AUDIO_ROW") {
                 audioRowOpen = true
             }
         },
         // The whole dub in one tap: listen, translate, set the voice apart, dub.
         if (gifMode) null else item(EditorTool.AUTO_DUB, null),
         if (gifMode) null else addSoundItem,
-        ToolbarItem(R.string.tool_text, Icons.Rounded.Title, enabled = !isManualMode, family = ToolFamily.OVERLAY, onClick = addText),
-        ToolbarItem(R.string.tool_image, Icons.Rounded.Image, enabled = !isManualMode, family = ToolFamily.OVERLAY, onClick = addImage),
-        ToolbarItem(R.string.tool_shape, Icons.Rounded.Category, enabled = !isManualMode, family = ToolFamily.OVERLAY, onClick = addShape),
+        ToolbarItem(R.string.tool_text, Icons.Rounded.Title, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_TEXT", onClick = addText),
+        ToolbarItem(R.string.tool_image, Icons.Rounded.Image, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_IMAGE", onClick = addImage),
+        ToolbarItem(R.string.tool_shape, Icons.Rounded.Category, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_SHAPE", onClick = addShape),
         // The gallery of the app's own effects (sparks, flames...), laid at the playhead.
-        ToolbarItem(R.string.tool_effects_add, Icons.Rounded.AutoAwesome, enabled = !isManualMode, family = ToolFamily.OVERLAY) {
+        ToolbarItem(R.string.tool_effects_add, Icons.Rounded.AutoAwesome, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_EFFECT") {
             effectPickerOpen = true
         },
         item(EditorTool.LAYERS, null),
@@ -1134,6 +1185,7 @@ fun ConfigScreen(
         if (gifMode) null else item(EditorTool.REMUX, null),
         item(EditorTool.COMMAND, null),
     )
+    val wholeItems = wholeRow.filter { it.key.isEmpty() || it.key !in addCovered }
     val clipItems = selectedClip?.let { clip ->
         if (audioMode) {
             return@let listOf(
@@ -1169,6 +1221,7 @@ fun ConfigScreen(
         icon = tool.icon,
         enabled = !isManualMode,
         family = tool.family,
+        key = tool.name,
     ) { selectedTool = tool }
     val soundItems = selectedSound?.let {
         listOf(
@@ -1184,7 +1237,7 @@ fun ConfigScreen(
             soundItem(EditorTool.AUDIO_FX),
             soundItem(EditorTool.AUDIO_STEREO),
             soundItem(EditorTool.SOUND_REPEAT),
-            ToolbarItem(R.string.tool_replace, Icons.Rounded.SwapHoriz, enabled = !isManualMode, family = ToolFamily.SOUND) {
+            ToolbarItem(R.string.tool_replace, Icons.Rounded.SwapHoriz, enabled = !isManualMode, family = ToolFamily.SOUND, key = "REPLACE_SOUND") {
                 replacePicker.launch(arrayOf("audio/*", "video/*"))
             },
         )
@@ -1195,13 +1248,14 @@ fun ConfigScreen(
         icon = tool.icon,
         enabled = !isManualMode,
         family = tool.family,
+        key = tool.name,
     ) { selectedTool = tool }
     val overlayItems = when {
         selectedText != null -> TEXT_TOOLS.map(::overlayItem)
         // A shape or an effect is the app's own: no other file can take its place.
         selectedImage != null && (selectedImage.shape != null || selectedImage.isEffect) -> imageToolsFor(selectedImage, withSound = !gifMode).map(::overlayItem)
         selectedImage != null -> imageToolsFor(selectedImage, withSound = !gifMode).map(::overlayItem) +
-                ToolbarItem(R.string.tool_replace, Icons.Rounded.SwapHoriz, enabled = !isManualMode, family = ToolFamily.OVERLAY) {
+                ToolbarItem(R.string.tool_replace, Icons.Rounded.SwapHoriz, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "REPLACE_IMAGE") {
                     imageReplacePicker.launch(OVERLAY_TYPES)
                 }
         else -> null
@@ -1543,7 +1597,8 @@ fun ConfigScreen(
         // Beside the player the tools have the whole height: the timeline grows into it,
         // showing more rows of lanes, instead of leaving it empty above the tool row.
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val timelineRoom = maxHeight - TOOLBAR_HEIGHT - 8.dp
+            val addBarShown = addShown.isNotEmpty()
+            val timelineRoom = maxHeight - TOOLBAR_HEIGHT - 8.dp - (if (addBarShown) ADD_BAR_HEIGHT else 0.dp)
             Column(modifier = Modifier.fillMaxSize()) {
                 EditorTimeline(
                     maxHeight = timelineRoom,
@@ -1583,7 +1638,8 @@ fun ConfigScreen(
                     // easing kept (see Keyframes.moved).
                     onMoveKeyframe = if (isManualMode) null else { owner, fromMs, toMs -> moveKeyframe(owner, fromMs, toMs) },
                     onScrub = scrubTimeline,
-                    onAddClip = { clipPicker.launch(if (audioMode) arrayOf("audio/*", "video/*") else arrayOf("video/*", "image/*")) },
+                    onAddClip = if (AddButtons.MEDIA in addShownKeys) null else addMedia,
+                    addKinds = laneAddKinds,
                     onAdd = { kind ->
                         when (kind) {
                             LaneKind.EFFECT -> effectPickerOpen = true
@@ -1613,11 +1669,23 @@ fun ConfigScreen(
                     }
                     else -> null
                 }
+                // What a video is made of, added in one tap, above the tools (issue #46).
+                if (addBarShown) {
+                    AddBar(
+                        actions = addShown,
+                        enabled = !isManualMode,
+                        onCustomize = if (isManualMode) null else ({ addSheetOpen = true }),
+                    )
+                }
                 EditorToolbar(
                     leading = openPart?.let { open ->
                         { OpenInEditorButton(onClick = open) }
                     },
                     items = soundItems ?: overlayItems ?: clipItems ?: (if (audioRowOpen && !audioMode) videoAudioItems else wholeItems),
+                    // Pinned from the row or "All tools"; none while a command decides.
+                    pinned = LocalAppSettings.current.pinnedTools,
+                    onPinnedChange = if (isManualMode) null else onPinnedTools,
+                    onCustomizeAdd = if (isManualMode || !addBarOn) null else ({ addSheetOpen = true }),
                     onBack = when {
                         selectedSound != null -> {
                             { selectedSoundId = null }
@@ -1637,8 +1705,11 @@ fun ConfigScreen(
             }
         }
     }
-    /** The panel of [tool]; [side]: beside the preview (a large screen) rather than under it. */
-    val panelArea: @Composable (EditorTool, Boolean) -> Unit = { tool, side ->
+    /**
+     * The panel of [tool]; [side]: beside the preview (a large screen) rather than under it;
+     * [handle]: the grip above its header (upright, see PanelHandle), or none.
+     */
+    val panelArea: @Composable (EditorTool, Boolean, (@Composable () -> Unit)?) -> Unit = { tool, side, handle ->
         // A panel on its way out reads the current selection, which may already
         // be another one (its clip undone, say): it takes no more touches, so it
         // cannot edit what it no longer belongs to.
@@ -1658,6 +1729,7 @@ fun ConfigScreen(
             },
             modifier = if (tool != selectedTool) Modifier.ignoringTouches() else Modifier,
             rounded = side,
+            handle = handle,
         ) {
             when (tool) {
                 EditorTool.TRIM_ALL -> WholeTrimPanel(
@@ -2416,7 +2488,7 @@ fun ConfigScreen(
             label = "toolsPane",
             modifier = modifier,
         ) { tool ->
-            if (tool == null) timelineArea() else panelArea(tool, false)
+            if (tool == null) timelineArea() else panelArea(tool, false, null)
         }
     }
 
@@ -2472,7 +2544,7 @@ fun ConfigScreen(
                         ) { tool ->
                             if (tool != null) {
                                 Box(modifier = Modifier.width(panelWidth).fillMaxHeight().padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)) {
-                                    panelArea(tool, true)
+                                    panelArea(tool, true, null)
                                 }
                             }
                         }
@@ -2502,25 +2574,153 @@ fun ConfigScreen(
                     },
                 )
             } else {
-                // An open panel grows to show all of its content, up to what leaves the
-                // preview a usable size; the timeline and tool row keep their height.
+                // A phone held upright (issue #46). With no tool open the preview takes the
+                // height its picture needs across the width, up to the user's share of the
+                // window (PreviewGrip, core.tools.PreviewSize: kept in the settings once let
+                // go; while it is pulled, and until the settings have it, the share pulled to);
+                // the tools take the rest, the timeline growing into it. An open tool's panel
+                // takes the place of the tools (the timeline and the rows of buttons), as in
+                // other editors on a phone: the preview and its controls do not move. Only when
+                // that place is under PANEL_COMFORT_SHARE of the window (at least
+                // PANEL_COMFORT_HEIGHT: a short screen, or a preview made large with the grip)
+                // does the preview give the panel that much, no further than MIN_PREVIEW_HEIGHT. What does not fit scrolls inside the panel. The grip
+                // shows only with no tool open, so that there is one grip at a time. The panel
+                // has a grip of its own (PanelHandle): pulled up, or tapped, the panel rises over
+                // the preview and its controls, up to the top bar, the preview dimmed under it
+                // and not resized; pulled down, a tap on the dimmed preview, or Back, it goes
+                // back to the tools' place.
                 val density = LocalDensity.current
-                val tallestTools = (maxHeight - EDITOR_CHROME_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(EDITOR_TOOLS_HEIGHT)
-                val wantedTools = if (selectedTool == null) {
-                    EDITOR_TOOLS_HEIGHT
-                } else {
-                    (PANEL_HEADER_HEIGHT + with(density) { panelContentPx.toDp() } + 8.dp).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
+                val motion = MaterialTheme.motionScheme
+                val chrome = EDITOR_CHROME_HEIGHT + PREVIEW_GRIP_HEIGHT
+                val savedShare = LocalAppSettings.current.previewShare
+                var gripDragging by remember { mutableStateOf(false) }
+                var gripShare by remember { mutableStateOf<Float?>(null) }
+                LaunchedEffect(savedShare) { if (!gripDragging) gripShare = null }
+                val share = gripShare ?: savedShare
+                val tallestTools = (maxHeight - chrome - MIN_PREVIEW_HEIGHT).coerceAtLeast(EDITOR_TOOLS_HEIGHT)
+                val previewRoom = steadyPreviewHeight(shownFrameRatio, maxWidth, maxHeight, share)
+                val steadyTools = (maxHeight - chrome - previewRoom).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
+                // The shares the grip can reach here: no less than the smallest preview, no more
+                // than the picture needs across the width or than leaves the tools their room.
+                val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                val leastShare = maxOf(PreviewSize.MIN, MIN_PREVIEW_HEIGHT / maxHeight)
+                val mostShare = minOf(
+                    PreviewSize.MAX,
+                    steadyPreviewHeight(shownFrameRatio, maxWidth, maxHeight, PreviewSize.MAX) / maxHeight,
+                    (maxHeight - chrome - EDITOR_TOOLS_HEIGHT) / maxHeight,
+                ).coerceAtLeast(leastShare)
+                val shownShare = (maxHeight - chrome - steadyTools) / maxHeight
+                val keepShare: (Float) -> Unit = { wanted ->
+                    val kept = PreviewSize.clamp(wanted.coerceIn(leastShare, mostShare))
+                    gripShare = kept
+                    onPreviewShare(kept)
                 }
+                // An open panel: the tools' place, at least a comfortable height.
+                val panelNeed = (PANEL_HEADER_HEIGHT + with(density) { panelContentPx.toDp() } + 8.dp)
+                    .coerceAtLeast(PANEL_COMFORT_HEIGHT)
+                val comfort = maxOf(PANEL_COMFORT_HEIGHT, maxHeight * PANEL_COMFORT_SHARE)
+                val openTools = comfort.coerceIn(steadyTools, tallestTools)
+                // Typing (a text): the keyboard takes the room; the panel keeps what it needs over it.
+                val typing = WindowInsets.isImeVisible
+                val toolsTarget = when {
+                    selectedTool == null -> steadyTools
+                    typing -> panelNeed.coerceIn(minOf(steadyTools, PANEL_MIN_HEIGHT), steadyTools)
+                    else -> openTools
+                }
+                // Raised over the preview: only on the user's word, and only for the tool it was asked for.
+                var panelRaised by remember(selectedTool) { mutableStateOf(false) }
+                val raised = panelRaised && selectedTool != null
+                androidx.activity.compose.BackHandler(enabled = raised) { panelRaised = false }
+                val panelTarget = if (raised) maxHeight - EDITOR_TOP_BAR_HEIGHT else toolsTarget
+                // Under the finger the sizes follow it at once; else they spring.
                 val toolsHeight by animateDpAsState(
-                    targetValue = wantedTools,
-                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    toolsTarget,
+                    if (gripDragging) snap() else motion.defaultSpatialSpec(),
                     label = "toolsHeight",
                 )
-                Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    if (!full) topBar(playerSide, usualLayout)
-                    movablePreview(Modifier.weight(1f).fillMaxWidth())
-                    if (!full) controls()
-                    if (!full) toolsPane(Modifier.fillMaxWidth().height(toolsHeight))
+                val panelHeight by animateDpAsState(panelTarget, motion.defaultSpatialSpec(), label = "panelHeight")
+                val scrimAlpha by animateFloatAsState(if (raised) RAISED_SCRIM_ALPHA else 0f, motion.defaultEffectsSpec(), label = "scrim")
+                val gripShown = selectedTool == null
+                val gripAlpha by animateFloatAsState(if (gripShown) 1f else 0f, motion.defaultEffectsSpec(), label = "gripAlpha")
+                Box(modifier = Modifier.fillMaxSize().imePadding()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (!full) topBar(playerSide, usualLayout)
+                        movablePreview(Modifier.weight(1f).fillMaxWidth())
+                        if (!full) controls()
+                        if (!full) {
+                            // Its room is kept while a tool is open, so that nothing jumps.
+                            PreviewGrip(
+                                enabled = gripShown,
+                                onDragStart = {
+                                    gripDragging = true
+                                    gripShare = shownShare.coerceIn(leastShare, mostShare)
+                                },
+                                onDrag = { dy ->
+                                    // Down: the preview grows.
+                                    val from = gripShare ?: shownShare
+                                    gripShare = (from + dy / heightPx).coerceIn(leastShare, mostShare)
+                                },
+                                onDragEnd = {
+                                    gripDragging = false
+                                    gripShare?.let(keepShare)
+                                },
+                                onReset = {
+                                    gripShare = null
+                                    onPreviewShare(PreviewSize.DEFAULT)
+                                },
+                                onStep = { steps -> keepShare(PreviewSize.stepped(shownShare, steps)) },
+                                modifier = Modifier.alpha(gripAlpha),
+                            )
+                            // The timeline, under an open panel, which covers it whole.
+                            Box(modifier = Modifier.fillMaxWidth().height(toolsHeight)) { timelineArea() }
+                        }
+                    }
+                    if (!full) {
+                        // The preview dimmed under a raised panel; a tap on it lowers the panel.
+                        if (scrimAlpha > 0f) {
+                            val lower = stringResource(R.string.panel_show_less)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = scrimAlpha))
+                                    .then(
+                                        if (raised) {
+                                            Modifier.clickable(
+                                                interactionSource = null,
+                                                indication = null,
+                                                onClickLabel = lower,
+                                            ) { panelRaised = false }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
+                        AnimatedContent(
+                            targetState = selectedTool,
+                            transitionSpec = {
+                                (slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()))
+                                    .togetherWith(slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()))
+                            },
+                            contentAlignment = Alignment.BottomCenter,
+                            label = "steadyPanel",
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        ) { tool ->
+                            if (tool != null) {
+                                Box(modifier = Modifier.fillMaxWidth().height(panelHeight)) {
+                                    panelArea(
+                                        tool,
+                                        false,
+                                        if (tool == selectedTool) {
+                                            { PanelHandle(raised = raised, onRaised = { panelRaised = it }) }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (full) {
@@ -2530,6 +2730,15 @@ fun ConfigScreen(
                     onExit = { previewFullscreen = false },
                 )
             }
+        }
+
+        if (addSheetOpen) {
+            AddButtonsSheet(
+                offered = addActions,
+                chosen = addChosen,
+                onChange = onAddButtons,
+                onDismiss = { addSheetOpen = false },
+            )
         }
 
         if (showExportDialog) {
@@ -2673,7 +2882,7 @@ private fun Modifier.ignoringTouches(): Modifier = pointerInput(Unit) {
 /** Room between the frame arrows and play / pause. */
 private val FRAME_STEP_GAP = 2.dp
 
-private val EDITOR_TOOLS_HEIGHT = TIMELINE_HEIGHT + TOOLBAR_HEIGHT + 8.dp
+private val EDITOR_TOOLS_HEIGHT = TIMELINE_HEIGHT + TOOLBAR_HEIGHT + ADD_BAR_HEIGHT + 8.dp
 /** Height of the row with the clock, play / pause, undo and redo. */
 private val CONTROL_ROW_HEIGHT = 56.dp
 
@@ -2689,6 +2898,44 @@ private val TOP_BAR_CORNER = 30.dp
 private val EDITOR_CHROME_HEIGHT = EDITOR_TOP_BAR_HEIGHT + CONTROL_ROW_HEIGHT
 /** Below this the preview is too small to be of use above the tools. */
 private val MIN_PREVIEW_HEIGHT = 200.dp
+
+/** The most of the window the preview takes upright (see steadyPreviewHeight). */
+private const val PREVIEW_SHARE = PreviewSize.DEFAULT
+
+/** Room around the picture in the preview pane (its margins, the full-screen button). */
+private val PREVIEW_MARGIN = 24.dp
+
+/** The least an open panel takes upright (unless the tools have less). */
+private val PANEL_MIN_HEIGHT = 160.dp
+
+/**
+ * The least an open panel gets upright, the preview giving room for it only
+ * when the tools' place is shorter: a header and a few rows of controls,
+ * enough to use the tool without scrolling for the first thing.
+ */
+private val PANEL_COMFORT_HEIGHT = 280.dp
+
+/**
+ * The share of the window an open panel gets at least upright: what the
+ * preview at its default size (core.tools.PreviewSize.DEFAULT) leaves under it
+ * on a phone, so that it seldom has to move.
+ */
+private const val PANEL_COMFORT_SHARE = 0.45f
+
+/** How dark the preview gets under a panel raised over it (see PanelHandle). */
+private const val RAISED_SCRIM_ALPHA = 0.5f
+
+/**
+ * The height the preview keeps upright (issue #46): what a picture of [ratio]
+ * (width / height) needs across [width], its margins with it, at most
+ * [share] of [height] (the user's, set with PreviewGrip; else PREVIEW_SHARE)
+ * and at least MIN_PREVIEW_HEIGHT; without a picture (a sound), [share] of [height].
+ */
+private fun steadyPreviewHeight(ratio: Float?, width: Dp, height: Dp, share: Float = PREVIEW_SHARE): Dp {
+    val most = (height * share).coerceAtLeast(MIN_PREVIEW_HEIGHT)
+    val wanted = if (ratio != null && ratio.isFinite() && ratio > 0f) (width - PREVIEW_MARGIN) / ratio + PREVIEW_MARGIN else most
+    return wanted.coerceIn(MIN_PREVIEW_HEIGHT, most)
+}
 
 /** From this size the editor lays itself out as on a large screen (see the layout). */
 internal val STUDIO_MIN_WIDTH = 840.dp

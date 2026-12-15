@@ -1,3 +1,5 @@
 * Subtitles to .srt after Make them texts
 * .srt beside the exported video
 * Simple shapes: round icons, compact lists
+* Editor: steady layout, All tools, pins
+* Editor: add buttons, preview size by hand

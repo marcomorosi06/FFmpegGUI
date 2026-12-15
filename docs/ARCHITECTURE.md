@@ -872,6 +872,61 @@ Where each one acts:
   timeline grows into it (`EditorTimeline`'s `maxHeight`, up to what its rows
   need) and shows more rows of lanes before they scroll, instead of leaving
   the space empty above the tool row;
+- a phone held upright, the video editor (issue #46; the audio and GIF
+  editors too): with no tool open, the preview takes the height its picture
+  needs across the width (`steadyPreviewHeight`, from `shownFrameRatio`: the
+  canvas, or the video as edited), up to the user's share of the window; the
+  tools take the rest, and the timeline grows into it. A grip under the
+  preview's controls (`PreviewGrip`) sets that share: pulled down the preview
+  grows, up the timeline does, between `MIN_PREVIEW_HEIGHT` and what the
+  picture needs; let go, it is a setting (`AppSettings.previewShare`, kept
+  within bounds by `core/tools/PreviewSize`, tested), the same from video to
+  video; a double tap, or the screen reader's actions ("larger", "smaller",
+  "default"), step or reset it. An open tool's panel takes the tools' place (the
+  timeline and the rows of buttons), as in other editors on a phone, so the
+  preview and its controls do not move; only when that place is under
+  `PANEL_COMFORT_SHARE` of the window, at least `PANEL_COMFORT_HEIGHT` (a short
+  screen, or a preview made large with the grip), does the preview give the
+  panel that much; the preview's default share (`PreviewSize.DEFAULT`, 36%)
+  leaves that room on a phone, no further than
+  `MIN_PREVIEW_HEIGHT`. What does not fit scrolls in the panel; its own grip
+  (`PanelHandle`), pulled up or tapped, raises it over the preview and its
+  controls up to the top bar, the preview dimmed (`RAISED_SCRIM_ALPHA`) and not
+  resized; pulled down, a tap on the dimmed preview, or Back lowers it. The grip keeps its room but shows only with no tool open, so that
+  there is one grip at a time. While a keyboard is up the panel keeps what it
+  needs over it. Side by side and on large screens the layouts are as they
+  were;
+- the "add" buttons (`AddBar.kt`): above the tool row, in every layout, a
+  connected button group (`ButtonGroupDefaults.connected*ButtonShapes`) that
+  adds what a video is made of in one tap: media as clips (the only way to add
+  video besides the timeline's "+"), a text, an overlay, a sound, an effect, a
+  shape. Which ones show, up to `AddButtons.MAX` and in what order, is a
+  setting (`AppSettings.addButtons`, `core/tools/AddButtons`, tested; never
+  set: `AddButtons.DEFAULT`; none hides the row and gives its height back to
+  the timeline), picked on `AddButtonsSheet` (a long press on a button, or
+  "Add buttons" at the end of "All tools", which stays there so that the row
+  can come back). An editor shows those it has (no sound in a GIF; media and
+  sounds for an audio file), and its tool row leaves out the tools they show
+  (`AddButtons.toolKey`), so that nothing is there twice; so does the
+  timeline (`EditorTimeline`'s `addKinds` and a null `onAddClip`): an empty
+  lane of a kind the buttons add shows no "+ Text" and adds nothing when
+  tapped, the row under the lanes offers only the other kinds (none: no row),
+  and the "+" after the clips is gone while Media is a button. The editor's
+  settings can turn the buttons off (`AppSettings.addBar`, Timeline > "Add
+  buttons"): the timeline then adds as it did before them;
+- the tool row (`EditorToolbar`): "All tools" at its end, always in view, or a
+  swipe up on the row, opens every tool of the row on one sheet
+  (`ToolShelf.kt`, `AllToolsSheet`), in groups by `ToolFamily` (picture and
+  clips, texts and layers, sound, file and output), each tool's whole name
+  under its badge. A long press on a tool, in the row or on the sheet, pins it
+  to the start of the row, unpins it or moves it among the pinned
+  (`ToolPinMenu`, haptics, a toast when `ToolPins.MAX` are pinned); the pinned
+  lead the row, a thin line after them, and lead the sheet. A pin is the tool's
+  key (`ToolbarItem.key`: its `EditorTool` name, or `SPLIT`, `ADD_TEXT`...), so
+  a tool pinned in the whole video's row leads a clip's row too when it is
+  there; the pins are a setting (`AppSettings.pinnedTools`, stored by
+  `core/tools/ToolPins`, tested). The photo editor's row has "All tools" too,
+  without pins;
 - the editors' top bar (`EditorTopBar` in `ConfigScreen.kt`, shared by the
   video, audio, GIF and photo editors): a floating pill on `surfaceContainer`,
   Close a tonal button that squares up under the finger, the file's name cut in
@@ -2016,7 +2071,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | sound placement, trim, cut, rows            | `core/timeline/SoundSpan.kt`, `core/preview/OutputClock.kt` |
 | simple shapes (round badges, system font titles) | `LocalSimpleShapes`, `badgeShape`, `MorphingContainer` in `app/.../ui/expressive/Expressive.kt`, `DisplayFamily` in `app/.../ui/theme/Type.kt` |
 | grouped lists, compact layout (home, settings, formats) | `app/.../ui/expressive/ListRows.kt` (`ListMetrics`, `ListGroup`, `ListRow`, `compactLayout`) |
-| the editor layout and tool row              | `app/.../ConfigScreen.kt`, `app/.../EditorToolbar.kt` |
+| the editor layout and tool row              | `app/.../ConfigScreen.kt` (`steadyPreviewHeight`, the upright layout), `app/.../EditorToolbar.kt` (`PreviewGrip`, `PanelHandle`), `app/.../ToolShelf.kt` (All tools, pins), `app/.../AddBar.kt` (the "add" buttons), `core/tools/ToolPins.kt`, `core/tools/AddButtons.kt`, `core/tools/PreviewSize.kt` |
 | a tool panel or the export sheet            | `app/.../EditorPanels.kt`, `app/.../ExportSheet.kt`, `app/.../ui/expressive/Panels.kt` |
 | how formats look (shape, colours, badge)    | `app/.../FormatVisuals.kt`                           |
 | the timeline of the editor                  | `app/.../EditorTimeline.kt`, `app/.../TrimPanels.kt` |

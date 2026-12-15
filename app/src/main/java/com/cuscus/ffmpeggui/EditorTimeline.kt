@@ -244,11 +244,21 @@ fun EditorTimeline(
     onEditOverlay: (String, LaneSpan<*>) -> Unit,
     /** Show the frame at this timeline position. */
     onScrub: (Long) -> Unit,
-    onAddClip: () -> Unit,
+    /**
+     * Adds files at the end, from the "+" after the clips; null: no "+" (the
+     * editor's "add" buttons have Media, see AddBar).
+     */
+    onAddClip: (() -> Unit)?,
     /** Adds a text, a picture or a sound at the playhead. */
     onAdd: (LaneKind) -> Unit,
     /** The kinds of lane shown, in order (an audio file has only sounds). */
     kinds: List<LaneKind> = LaneKind.entries,
+    /**
+     * The kinds the lanes themselves offer to add ("+ Text" on an empty lane,
+     * and on the row under the others); the rest are added from the editor's
+     * "add" buttons (see AddBar), so that nothing is offered twice.
+     */
+    addKinds: Set<LaneKind> = kinds.toSet(),
     /** The clips are drawn as their sound's waveform rather than as frames. */
     soundClips: Boolean = false,
     /**
@@ -316,9 +326,10 @@ fun EditorTimeline(
     val items = remember(textOverlays, imageOverlays, sounds, untitledText, untitledImage, shapeNames, effectNames) {
         laneItems(textOverlays, imageOverlays, sounds, untitledText, untitledImage, shapeNames) { effectNames[it] ?: it }
     }
-    val lanes = remember(items, density, kinds) {
+    val lanes = remember(items, density, kinds, addKinds) {
         LaneLayout(
             kinds = kinds,
+            addKinds = kinds.filter { it in addKinds },
             rowCounts = kinds.associateWith { kind -> items.filter { it.kind == kind }.maxOfOrNull { it.row + 1 } ?: 0 },
             laneHeight = with(density) { LANE_HEIGHT.toPx() },
             soundHeight = with(density) { SOUND_ROW_HEIGHT.toPx() },
@@ -1058,8 +1069,8 @@ fun EditorTimeline(
                                             val (left, right) = edges(hit.span)
                                             bringPlayheadInto(left, right)
                                         }
-                                        // An empty kind offers to add one, as its label says.
-                                        currentItems.none { it.kind == row.kind } -> currentOnAdd(row.kind)
+                                        // An empty kind offers to add one, as its label says (when it has one).
+                                        row.kind in currentLanes.addKinds && currentItems.none { it.kind == row.kind } -> currentOnAdd(row.kind)
                                         else -> currentOnSelect(null)
                                     }
                                 }
@@ -1472,8 +1483,8 @@ fun EditorTimeline(
                     for (row in 0 until layout.rows(kind)) {
                         drawRect(surfaceColor.copy(alpha = 0.35f), Offset(0f, origin + layout.top(kind, row)), Size(size.width, layout.height(kind)))
                     }
-                    // An empty kind shows what tapping its row does.
-                    if (items.none { it.kind == kind }) {
+                    // An empty kind shows what tapping its row does (when its row adds).
+                    if (kind in layout.addKinds && items.none { it.kind == kind }) {
                         val top = origin + layout.top(kind, 0)
                         drawLabel(
                             textMeasurer, addLabels.getValue(kind),
@@ -1482,14 +1493,15 @@ fun EditorTimeline(
                         )
                     }
                 }
-                // Once there is something placed, one row adds any kind: three tap zones.
+                // Once there is something placed, one row adds the kinds the lanes offer: a tap zone each.
                 if (layout.hasAddRow) {
                     val top = origin + layout.addTop
-                    layout.kinds.forEachIndexed { index, kind ->
+                    val zones = layout.addKinds
+                    zones.forEachIndexed { index, kind ->
                         drawLabel(
                             textMeasurer, addLabels.getValue(kind),
-                            Offset(size.width * index / layout.kinds.size + 8.dp.toPx(), top + 2.dp.toPx()),
-                            size.width / layout.kinds.size - 12.dp.toPx(), null, mutedStyle,
+                            Offset(size.width * index / zones.size + 8.dp.toPx(), top + 2.dp.toPx()),
+                            size.width / zones.size - 12.dp.toPx(), null, mutedStyle,
                         )
                     }
                 }
@@ -1612,10 +1624,11 @@ fun EditorTimeline(
         }
 
         // Add a file at the end, always at hand like in other editors: a four-sided
-        // cookie (MaterialShapes) that squishes under the finger.
+        // cookie (MaterialShapes) that squishes under the finger; none when the
+        // editor's "add" buttons have Media.
         val addInteraction = remember { MutableInteractionSource() }
         val addShape = badgeShape(MaterialShapes.Cookie4Sided)
-        Box(
+        if (onAddClip != null) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -2081,6 +2094,8 @@ private sealed interface LaneRow {
  */
 private class LaneLayout(
     val kinds: List<LaneKind>,
+    /** The kinds the lanes offer to add, in [kinds]' order: the tap zones of the add row. */
+    val addKinds: List<LaneKind>,
     rowCounts: Map<LaneKind, Int>,
     val laneHeight: Float,
     val soundHeight: Float,
@@ -2089,7 +2104,7 @@ private class LaneLayout(
 ) {
     private val counts = kinds.associateWith { max(1, rowCounts[it] ?: 0) }
     private val firstTop: Map<LaneKind, Float>
-    val hasAddRow = hasItems
+    val hasAddRow = hasItems && addKinds.isNotEmpty()
     val addTop: Float
     val contentHeight: Float
 
@@ -2111,7 +2126,7 @@ private class LaneLayout(
 
     fun top(kind: LaneKind, row: Int): Float = (firstTop[kind] ?: 0f) + row * (height(kind) + gap)
 
-    /** The row at [y]; on the add row, the kind whose third of the [width] holds [x]. */
+    /** The row at [y]; on the add row, the kind whose zone of the [width] holds [x]. */
     fun rowAt(y: Float, x: Float, width: Float): LaneRow? {
         if (y < 0f) return null
         kinds.forEach { kind ->
@@ -2121,8 +2136,8 @@ private class LaneLayout(
             }
         }
         if (hasAddRow && y in addTop..addTop + laneHeight) {
-            val zone = (x / width * kinds.size).toInt().coerceIn(0, kinds.lastIndex)
-            return LaneRow.Add(kinds[zone])
+            val zone = (x / width * addKinds.size).toInt().coerceIn(0, addKinds.lastIndex)
+            return LaneRow.Add(addKinds[zone])
         }
         return null
     }

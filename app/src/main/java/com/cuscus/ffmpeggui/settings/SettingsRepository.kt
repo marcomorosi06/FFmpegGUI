@@ -1,5 +1,8 @@
 package com.cuscus.ffmpeggui.settings
 
+import com.cuscus.ffmpeggui.core.tools.AddButtons
+import com.cuscus.ffmpeggui.core.tools.PreviewSize
+import com.cuscus.ffmpeggui.core.tools.ToolPins
 import android.content.Context
 import androidx.datastore.core.DataStore
 import com.cuscus.ffmpeggui.core.model.CpuEncoderSpeed
@@ -8,6 +11,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -83,6 +87,11 @@ class SettingsRepository(context: Context) {
             onboarded = this[ONBOARDED] ?: defaults.onboarded,
             keepAndroidOpenBanner = this[KEEP_ANDROID_OPEN] ?: defaults.keepAndroidOpenBanner,
             simpleShapes = this[SIMPLE_SHAPES] ?: defaults.simpleShapes,
+            pinnedTools = this[PINNED_TOOLS]?.let(ToolPins::decode) ?: defaults.pinnedTools,
+            // Never set: the defaults; set to none (an empty line): none.
+            addButtons = this[ADD_BUTTONS]?.let(AddButtons::decode) ?: defaults.addButtons,
+            addBar = this[ADD_BAR] ?: defaults.addBar,
+            previewShare = this[PREVIEW_SHARE]?.let(PreviewSize::clamp) ?: defaults.previewShare,
             liftMode = this[LIFT_MODE]?.let { name -> LiftMode.entries.firstOrNull { it.name == name } } ?: defaults.liftMode,
             liftHoleTransparent = this[LIFT_HOLE_TRANSPARENT] ?: defaults.liftHoleTransparent,
             liftHoleColor = this[LIFT_HOLE_COLOR] ?: defaults.liftHoleColor,
@@ -109,6 +118,12 @@ class SettingsRepository(context: Context) {
         this[ONBOARDED] = settings.onboarded
         this[KEEP_ANDROID_OPEN] = settings.keepAndroidOpenBanner
         this[SIMPLE_SHAPES] = settings.simpleShapes
+        this[PINNED_TOOLS] = ToolPins.encode(settings.pinnedTools)
+        this[ADD_BUTTONS] = AddButtons.encode(settings.addButtons)
+        this[ADD_BAR] = settings.addBar
+        this[PREVIEW_SHARE] = PreviewSize.clamp(settings.previewShare)
+        // The first default (0.45) was written for everyone, set or not: dropped.
+        remove(OLD_PREVIEW_SHARE)
         this[LIFT_MODE] = settings.liftMode.name
         this[LIFT_HOLE_TRANSPARENT] = settings.liftHoleTransparent
         this[LIFT_HOLE_COLOR] = settings.liftHoleColor
@@ -134,6 +149,11 @@ class SettingsRepository(context: Context) {
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val KEEP_ANDROID_OPEN = booleanPreferencesKey("keep_android_open_banner")
         val SIMPLE_SHAPES = booleanPreferencesKey("simple_shapes")
+        val PINNED_TOOLS = stringPreferencesKey("pinned_tools")
+        val ADD_BUTTONS = stringPreferencesKey("add_buttons")
+        val ADD_BAR = booleanPreferencesKey("add_bar")
+        val PREVIEW_SHARE = floatPreferencesKey("preview_size")
+        val OLD_PREVIEW_SHARE = floatPreferencesKey("preview_share")
         val LIFT_MODE = stringPreferencesKey("lift_mode")
         val LIFT_HOLE_TRANSPARENT = booleanPreferencesKey("lift_hole_transparent")
         val LIFT_HOLE_COLOR = longPreferencesKey("lift_hole_color")
