@@ -11,6 +11,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import com.cuscus.ffmpeggui.settings.AppSettings
 import com.cuscus.ffmpeggui.settings.ThemeMode
+import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
 
 /** The settings, for whatever deep in the screens needs them (the editors' theme, say). */
 val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
@@ -95,10 +97,13 @@ fun FFmpegGUITheme(
         }
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = Typography,
-        content = content,
-    )
+    // The plain look (issue #44): circles for the badges, the phone's font for the titles.
+    CompositionLocalProvider(LocalSimpleShapes provides settings.simpleShapes) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = Typography,
+            content = content,
+        )
+    }
 }

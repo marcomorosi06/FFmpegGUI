@@ -2,12 +2,6 @@
 
 package com.cuscus.ffmpeggui.settings
 
-import androidx.compose.foundation.selection.selectableGroup
-import com.cuscus.ffmpeggui.onboarding.HapticPad
-import com.cuscus.ffmpeggui.onboarding.ThemeTile
-import com.cuscus.ffmpeggui.onboarding.popIn
-import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
-import com.cuscus.ffmpeggui.ui.adaptive.WindowLayout
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -19,22 +13,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import java.util.Locale
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
-import com.cuscus.ffmpeggui.media.HardwareCalibration
-import androidx.compose.ui.semantics.Role
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,48 +26,62 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Balance
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.VideoSettings
-import androidx.compose.material.icons.rounded.Balance
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InvertColors
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material.icons.rounded.WavingHand
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,50 +90,58 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.graphics.shapes.RoundedPolygon
-import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.HapticSample
-import com.cuscus.ffmpeggui.playHapticSample
+import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.ToneColors
-import com.cuscus.ffmpeggui.core.model.CpuEncoderSpeed
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import com.cuscus.ffmpeggui.categoryColors
 import com.cuscus.ffmpeggui.categoryIcon
 import com.cuscus.ffmpeggui.categoryShape
-import com.cuscus.ffmpeggui.shownCategory
+import com.cuscus.ffmpeggui.core.model.CpuEncoderSpeed
+import com.cuscus.ffmpeggui.export.PublicCopies
+import com.cuscus.ffmpeggui.media.HardwareCalibration
+import com.cuscus.ffmpeggui.onboarding.HapticPad
+import com.cuscus.ffmpeggui.onboarding.ThemeTile
+import com.cuscus.ffmpeggui.onboarding.popIn
+import com.cuscus.ffmpeggui.playHapticSample
 import com.cuscus.ffmpeggui.projects.ProjectCard
 import com.cuscus.ffmpeggui.relativeTime
+import com.cuscus.ffmpeggui.shownCategory
+import com.cuscus.ffmpeggui.speech.SpeechModelStore
+import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
+import com.cuscus.ffmpeggui.ui.adaptive.WindowLayout
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
-import com.cuscus.ffmpeggui.export.PublicCopies
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
-import com.cuscus.ffmpeggui.speech.SpeechModelStore
-import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.ContentCopy
 import com.cuscus.ffmpeggui.ui.expressive.TileOption
-import com.cuscus.ffmpeggui.ui.theme.dynamicColorAvailable
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
 import com.cuscus.ffmpeggui.ui.theme.appColorScheme
-import androidx.compose.ui.graphics.luminance
+import com.cuscus.ffmpeggui.ui.theme.dynamicColorAvailable
+import java.util.Locale
 
 /*
  * The settings: a page of categories, each opening a page of its own, then the
@@ -191,7 +194,7 @@ private fun tone(category: SettingsCategory): ToneColors {
 private fun SettingsPage(content: @Composable () -> Unit) {
     val side = LocalWindowLayout.current.sidePadding(WindowLayout.READABLE_WIDTH)
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(listMetrics.groupGap),
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
@@ -442,8 +445,9 @@ fun SettingsCategoryScreen(
             shape = categoryLook.shape,
             colors = tone(category),
         )
-        // What the category changes, as a small film that follows its settings.
-        CategoryArt(category, settings, modifier = Modifier.popIn(true, 0))
+        // What the category changes, as a small film that follows its settings
+        // (left out of the plain look's denser pages).
+        if (!compactLayout) CategoryArt(category, settings, modifier = Modifier.popIn(true, 0))
         when (category) {
             SettingsCategory.APPEARANCE -> AppearanceSettings(settings, onChange)
             SettingsCategory.EDITOR -> EditorSettings(settings, onChange, eraseReady, onGetEraseModel, smart?.erase)
@@ -608,6 +612,26 @@ private fun AppearanceSettings(settings: AppSettings, onChange: ((AppSettings) -
                     badge = MaterialShapes.Pill,
                     colors = ToneColors(scheme.inverseSurface, scheme.inverseOnSurface),
                     enabled = settings.themeMode != ThemeMode.LIGHT,
+                )
+            },
+        ),
+    )
+    SettingsGroup(
+        title = null,
+        rows = listOf<@Composable (Shape) -> Unit>(
+            { shape ->
+                // The plain look (issues #43, #44): round badges, the phone's font in the titles.
+                SettingsSwitchRow(
+                    shape = shape,
+                    icon = Icons.Rounded.Category,
+                    title = stringResource(R.string.settings_simple_shapes),
+                    summary = stringResource(
+                        if (settings.simpleShapes) R.string.settings_simple_shapes_on else R.string.settings_simple_shapes_off,
+                    ),
+                    checked = settings.simpleShapes,
+                    onCheckedChange = { on -> onChange { it.copy(simpleShapes = on) } },
+                    badge = MaterialShapes.Circle,
+                    colors = ToneColors(scheme.secondaryContainer, scheme.onSecondaryContainer),
                 )
             },
         ),

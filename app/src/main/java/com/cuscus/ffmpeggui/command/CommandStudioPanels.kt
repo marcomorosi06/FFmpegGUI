@@ -78,7 +78,7 @@ import com.cuscus.ffmpeggui.core.command.studio.RecipeGroup
 import com.cuscus.ffmpeggui.core.command.studio.Suggestion
 import com.cuscus.ffmpeggui.core.command.studio.oneLineCommand
 import com.cuscus.ffmpeggui.core.command.studio.tidyCommand
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 
 private val Mono = FontFamily.Monospace
@@ -90,7 +90,7 @@ private val Mono = FontFamily.Monospace
 private fun Badge(shape: RoundedPolygon, color: androidx.compose.ui.graphics.Color, size: Int = 36, content: @Composable () -> Unit = {}) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(size.dp).clip(remember(shape) { PolygonShape(shape) }).background(color),
+        modifier = Modifier.size(size.dp).clip(badgeShape(shape)).background(color),
     ) { content() }
 }
 

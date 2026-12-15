@@ -62,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.BlankFill
 import com.cuscus.ffmpeggui.core.model.BlankFillType
@@ -88,11 +90,13 @@ import com.cuscus.ffmpeggui.core.model.BlankSpec
 import com.cuscus.ffmpeggui.ui.expressive.AspectPreview
 import com.cuscus.ffmpeggui.ui.expressive.ColorSwatchRow
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
+import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
 import com.cuscus.ffmpeggui.ui.expressive.PanelCard
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
 import com.cuscus.ffmpeggui.ui.expressive.TileOption
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlin.math.abs
 import kotlin.math.cos
@@ -154,6 +158,7 @@ internal fun BlankSection(
     onDelete: (BlankSpec) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val sizes = blankSizes
     var actionsFor by remember { mutableStateOf<BlankSpec?>(null) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -185,7 +190,7 @@ internal fun BlankSection(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .animateItem()
-                        .width(132.dp)
+                        .width(sizes.presetWidth)
                         .springPress(interaction, pressedScale = 0.92f)
                         .clip(RoundedCornerShape(28.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -205,8 +210,8 @@ internal fun BlankSection(
                         )
                         .padding(12.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(96.dp)) {
-                        BlankThumbnail(preset, maxSide = 96)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(sizes.thumbnail.dp)) {
+                        BlankThumbnail(preset, maxSide = sizes.thumbnail)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(blankName(preset), style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -239,6 +244,29 @@ internal fun BlankSection(
     }
 }
 
+/**
+ * The sizes of the blanks' cards on the home: the new one, the ready ones and
+ * the user's own, smaller with the plain look (see compactLayout).
+ */
+private class BlankCardSizes(
+    val newWidth: Dp,
+    val quickWidth: Dp,
+    val presetWidth: Dp,
+    /** The new and the ready ones' height (the user's own follow their picture). */
+    val height: Dp,
+    /** The new one's badge, a ready one's fill, a preset's picture (px of its longer side). */
+    val badge: Dp,
+    val preview: Dp,
+    val thumbnail: Int,
+)
+
+private val ROOMY_BLANKS = BlankCardSizes(148.dp, 112.dp, 132.dp, 166.dp, 72.dp, 76.dp, 96)
+private val COMPACT_BLANKS = BlankCardSizes(112.dp, 88.dp, 104.dp, 116.dp, 48.dp, 48.dp, 64)
+
+private val blankSizes: BlankCardSizes
+    @Composable @ReadOnlyComposable
+    get() = if (compactLayout) COMPACT_BLANKS else ROOMY_BLANKS
+
 /** Blanks ready at once beside the new one: transparent, then a few colours, square. */
 private val QUICK_BLANKS = listOf(
     BlankFill(BlankFillType.TRANSPARENT, from = 0L),
@@ -265,6 +293,8 @@ private fun QuickBlankCard(spec: BlankSpec, onClick: () -> Unit, onLongClick: ()
         ]
     }
     val morph = remember(shape) { androidx.graphics.shapes.Morph(shape, MaterialShapes.Circle) }
+    val simple = LocalSimpleShapes.current
+    val sizes = blankSizes
     val progress by animateFloatAsState(if (pressed) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "quickBlankMorph")
     val label = when (spec.fill.type) {
         BlankFillType.TRANSPARENT -> stringResource(R.string.blank_fill_none)
@@ -275,8 +305,8 @@ private fun QuickBlankCard(spec: BlankSpec, onClick: () -> Unit, onLongClick: ()
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .width(112.dp)
-            .height(166.dp)
+            .width(sizes.quickWidth)
+            .height(sizes.height)
             .springPress(interaction, pressedScale = 0.9f)
             .clip(RoundedCornerShape(28.dp))
             .background(scheme.surfaceContainerHigh)
@@ -290,10 +320,10 @@ private fun QuickBlankCard(spec: BlankSpec, onClick: () -> Unit, onLongClick: ()
             )
             .padding(10.dp),
     ) {
-        val outline = com.cuscus.ffmpeggui.ui.expressive.MorphShape(morph, progress)
+        val outline = if (simple) CircleShape else com.cuscus.ffmpeggui.ui.expressive.MorphShape(morph, progress)
         Box(
             modifier = Modifier
-                .size(76.dp)
+                .size(sizes.preview)
                 .clip(outline)
                 .border(1.dp, scheme.outlineVariant, outline),
         ) {
@@ -316,12 +346,13 @@ private fun NewBlankCard(onClick: () -> Unit) {
     val pressed by interaction.collectIsPressedAsState()
     val scheme = MaterialTheme.colorScheme
     val spin by animateFloatAsState(if (pressed) 45f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "newBlankSpin")
+    val sizes = blankSizes
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .width(148.dp)
-            .height(166.dp)
+            .width(sizes.newWidth)
+            .height(sizes.height)
             .springPress(interaction, pressedScale = 0.9f)
             .clip(RoundedCornerShape(32.dp))
             .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)))
@@ -333,9 +364,9 @@ private fun NewBlankCard(onClick: () -> Unit) {
             to = MaterialShapes.Flower,
             morphed = pressed,
             color = scheme.primary,
-            modifier = Modifier.size(72.dp),
+            modifier = Modifier.size(sizes.badge),
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(36.dp).graphicsLayer { rotationZ = spin })
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(sizes.badge / 2).graphicsLayer { rotationZ = spin })
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(stringResource(R.string.blank_new), style = MaterialTheme.typography.titleMediumEmphasized, color = scheme.onPrimaryContainer)

@@ -89,4 +89,5 @@ Only one model is ever in memory, and only one works at a time: each is loaded f
 - Recent projects, kept only on the phone
 - Export progress in a notification, a Live Update on Android 16, with time left and cancel; while notifications are off, every export asks for them first (Android's question, or the way to its settings), then starts either way
 - Background playback of the preview, with media notification and lock-screen controls
+- **Simple shapes** (Settings > Appearance): round icons and pictures instead of the expressive shapes, compact lists instead of cards on the home, in the settings and in the format picker, and titles in the phone's own font, for a plainer, denser look
 - A welcome tour of seven pages (what the app does, its smart features and AI check, privacy, then theme, colours, touch feedback, exports, projects and notifications, set right there) on the first launch

@@ -784,6 +784,37 @@ pinned in `scripts/licence-copies.lock` and checked by
 `scripts/check-licence-copies.py` before every release); the glyph and the colours are this app's.
 Where each one acts:
 
+- simple shapes (issues #43 and #44, off by default): `FFmpegGUITheme` gives
+  `LocalSimpleShapes` (`ui/expressive/Expressive.kt`). With it, every badge,
+  button and picture cut into one of MaterialShapes is a circle:
+  `MorphingContainer` draws a circle, which a state that used to change the
+  shape (pressed, on, chosen, working) turns into a rounded square, never
+  turned; the shapes cut without it go through `badgeShape` (the editor's lock
+  and add button, the stack of editors, recent projects, the command studio,
+  the export's shape and halo, the blank canvases). `DisplayFamily`
+  (`ui/theme/Type.kt`) becomes the phone's own font at the same weights, so
+  the big titles follow the phone; the title styles built on it
+  (`SettingsPageTitle`, `WelcomeTitle`...) are composable getters for that
+  reason. The home leaves out the faint flower and sun behind "Open a file".
+  Pure illustrations keep their shapes: the welcome tour's pictures, the About
+  page's shifting logo, the smart features' showcases, the sparks of a lifted
+  subject. Material's own components (the loading indicator, button groups)
+  are left as Material draws them.
+  The same switch makes the home, the settings (the smart features too) and
+  the format picker compact (issue #44): lists of rows with round badges in
+  place of cards and tiles, denser rows, smaller titles. Every grouped list
+  is built of `ListGroup` and `ListRow` (`ui/expressive/ListRows.kt`), and
+  their sizes are in `ListMetrics` only (`Roomy`, `Compact`, read through
+  `listMetrics`): a screen says what a row holds, never how big it is, so a
+  change of size is made once. `SettingsGroup` and `SettingsRow` are thin
+  wrappers of them; `compactLayout` says which layout a screen takes. In the
+  compact layout the home's hero card, tiles and recent projects' carousel
+  are groups of rows (`CompactActions`, `ProjectsList`: the first five, then
+  "Show all"), its blanks smaller cards (`BlankCardSizes`), its title two
+  thirds as large; the settings pages leave out their films (`CategoryArt`,
+  the smart features' showcases and their count of ready features); the
+  format picker is one column of groups, a category's name over its formats
+  (`FormatGroup`). The editors are not touched.
 - theme, wallpaper colours, monochrome, pure black: `FFmpegGUITheme` and the
   editors' `EditorTheme` (`ui/theme/Theme.kt`: `appColorScheme`, `onBlack`).
   The Appearance page picks the palette on three tiles, each drawn with its own
@@ -799,7 +830,13 @@ Where each one acts:
   launcher through two activity aliases of `MainActivity`, `LauncherDynamic`
   (wallpaper colours) and `LauncherTeal` (`ic_launcher_teal`); `AppIcon.sync`
   enables the matching one in `onStop`, enabling before disabling so that the
-  app always has a launcher entry;
+  app always has a launcher entry. A debug build (its id ends in `.debug`)
+  draws the glyph as a wireframe, outline, guides and handles as in a vector
+  editor: `app/src/debug/res/drawable` holds the three layers
+  (`ic_launcher_foreground`, `ic_launcher_foreground_teal`,
+  `ic_launcher_monochrome`), which take the place of `src/main`'s by name, with
+  the same colours, on the launcher and wherever the app draws its glyph, so
+  that it is never taken for the release installed beside it;
 - vibration: off, `MainActivity` provides a `LocalHapticFeedback` that does
   nothing, so every haptic of the app goes quiet at once;
 - copies: after a successful export the view model copies the file through
@@ -1977,6 +2014,8 @@ export never waits on the answer otherwise: it starts once it is given.
 | the colour key (green screen)               | `core/command/KeyFilters.kt`, `core/preview/ColorKeying.kt`, `app/.../preview/KeyEffect.kt`, `app/.../KeyPanels.kt` |
 | the export notification (Live Update)       | `app/.../export/`                                    |
 | sound placement, trim, cut, rows            | `core/timeline/SoundSpan.kt`, `core/preview/OutputClock.kt` |
+| simple shapes (round badges, system font titles) | `LocalSimpleShapes`, `badgeShape`, `MorphingContainer` in `app/.../ui/expressive/Expressive.kt`, `DisplayFamily` in `app/.../ui/theme/Type.kt` |
+| grouped lists, compact layout (home, settings, formats) | `app/.../ui/expressive/ListRows.kt` (`ListMetrics`, `ListGroup`, `ListRow`, `compactLayout`) |
 | the editor layout and tool row              | `app/.../ConfigScreen.kt`, `app/.../EditorToolbar.kt` |
 | a tool panel or the export sheet            | `app/.../EditorPanels.kt`, `app/.../ExportSheet.kt`, `app/.../ui/expressive/Panels.kt` |
 | how formats look (shape, colours, badge)    | `app/.../FormatVisuals.kt`                           |

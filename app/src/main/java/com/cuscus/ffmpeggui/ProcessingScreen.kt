@@ -130,9 +130,10 @@ import androidx.core.content.FileProvider
 import androidx.graphics.shapes.Morph
 import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.model.OutputFormat
+import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.MorphShape
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
 import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Locale
@@ -429,9 +430,11 @@ private fun ExportHero(progress: Float, known: Boolean) {
     // Everything that moves at every frame is read while drawing: the hero recomposes
     // only when the percentage or the shape it morphs from changes, so that it takes
     // nothing from the export it shows.
-    val shapeOf: () -> Shape = { MorphShape(morphs[index], morphing.value, rotationDegrees = turn) }
-    val halo = remember { PolygonShape(MaterialShapes.Cookie12Sided) }
-    val pieces = remember { listOf(MaterialShapes.Gem, MaterialShapes.Clover4Leaf, MaterialShapes.Pill).map { PolygonShape(it) } }
+    // With the plain look: circles, still breathing and turning.
+    val simple = LocalSimpleShapes.current
+    val shapeOf: () -> Shape = if (simple) ({ CircleShape }) else ({ MorphShape(morphs[index], morphing.value, rotationDegrees = turn) })
+    val halo = badgeShape(MaterialShapes.Cookie12Sided)
+    val pieces = listOf(MaterialShapes.Gem, MaterialShapes.Clover4Leaf, MaterialShapes.Pill).map { badgeShape(it) }
     val pieceColors = listOf(scheme.tertiary, scheme.primary, scheme.secondary)
 
     // A ring and a tick at each quarter done.
@@ -971,12 +974,10 @@ private fun CelebrationBadge() {
         label = "burst",
     )
     val scheme = MaterialTheme.colorScheme
-    val pieces = remember {
-        listOf(
-            MaterialShapes.Cookie4Sided, MaterialShapes.Flower, MaterialShapes.Sunny, MaterialShapes.Clover4Leaf,
-            MaterialShapes.Pill, MaterialShapes.Gem, MaterialShapes.Cookie6Sided, MaterialShapes.SoftBurst,
-        ).map { PolygonShape(it) }
-    }
+    val pieces = listOf(
+        MaterialShapes.Cookie4Sided, MaterialShapes.Flower, MaterialShapes.Sunny, MaterialShapes.Clover4Leaf,
+        MaterialShapes.Pill, MaterialShapes.Gem, MaterialShapes.Cookie6Sided, MaterialShapes.SoftBurst,
+    ).map { badgeShape(it) }
     val colors = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.primaryContainer)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(260.dp)) {
         pieces.forEachIndexed { index, shape ->

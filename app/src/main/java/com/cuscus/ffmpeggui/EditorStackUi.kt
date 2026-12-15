@@ -118,9 +118,9 @@ import com.cuscus.ffmpeggui.core.stack.NestedPart
 import com.cuscus.ffmpeggui.core.stack.StackGraph
 import com.cuscus.ffmpeggui.core.stack.StackHop
 import com.cuscus.ffmpeggui.core.stack.StackStep
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 
 /*
@@ -380,7 +380,7 @@ fun StackPath(steps: List<StackStep>, modifier: Modifier = Modifier) {
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(side.dp)
-                        .clip(PolygonShape(stackShapeOf(step.kind)))
+                        .clip(badgeShape(stackShapeOf(step.kind)))
                         .background(if (current) scheme.primary else scheme.secondaryContainer),
                 ) {
                     Icon(
@@ -440,7 +440,7 @@ fun StackGraphSheet(graph: StackGraph, onDismiss: () -> Unit, onGo: (List<StackH
                         .background(scheme.surfaceContainerLow.copy(alpha = 0.92f))
                         .padding(14.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp).clip(PolygonShape(MaterialShapes.Clover8Leaf)).background(scheme.primaryContainer)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp).clip(badgeShape(MaterialShapes.Clover8Leaf)).background(scheme.primaryContainer)) {
                         Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -513,7 +513,7 @@ private fun Legend() {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clip(CircleShape).background(scheme.surfaceContainerHighest).padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                 ) {
-                    Box(modifier = Modifier.size(14.dp).clip(PolygonShape(stackShapeOf(kind))).background(nodeColor(kind, scheme)))
+                    Box(modifier = Modifier.size(14.dp).clip(badgeShape(stackShapeOf(kind))).background(nodeColor(kind, scheme)))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 }
@@ -558,7 +558,7 @@ private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(44.dp).clip(PolygonShape(stackShapeOf(node.nested))).background(nodeColor(node.nested, scheme)),
+                    modifier = Modifier.size(44.dp).clip(badgeShape(stackShapeOf(node.nested))).background(nodeColor(node.nested, scheme)),
                 ) {
                     Icon(stackIconOf(node.nested), contentDescription = null, tint = nodeContentColor(node.nested, scheme), modifier = Modifier.size(22.dp))
                 }

@@ -1,6 +1,8 @@
 package com.cuscus.ffmpeggui.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -9,6 +11,7 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.cuscus.ffmpeggui.R
+import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
 
 // Set of Material typography styles to start with
 val Typography = Typography(
@@ -43,9 +46,16 @@ val Typography = Typography(
  * fully rounded, wide and heavy. The bundled file holds the printable ASCII
  * letters only, with roundness pinned at its fullest and optical size at
  * display; weight (600..1000) and width (100..151) stay variable, and each
- * weight here sets its own width.
+ * weight here sets its own width. With the plain look (Settings > Appearance,
+ * "Simple shapes", issues #43 and #44) the phone's own font instead, at the
+ * same weights, so that the titles follow what the phone is set to.
  */
-val DisplayFamily: FontFamily by lazy {
+val DisplayFamily: FontFamily
+    @Composable @ReadOnlyComposable
+    get() = if (LocalSimpleShapes.current) FontFamily.Default else ExpressiveDisplayFamily
+
+/** Google Sans Flex, as [DisplayFamily] describes it. */
+private val ExpressiveDisplayFamily: FontFamily by lazy {
     FontFamily(
         displayFont(weight = 640, width = 112f),
         displayFont(weight = 760, width = 118f),

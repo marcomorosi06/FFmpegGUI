@@ -62,6 +62,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1410,7 +1411,9 @@ private fun lengthLabel(seconds: Int): String = when {
     else -> stringResource(R.string.value_hours_short, seconds / 3600)
 }
 
-private val PartsCountStyle = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(1000), fontSize = 56.sp, lineHeight = 56.sp)
+private val PartsCountStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(1000), fontSize = 56.sp, lineHeight = 56.sp)
 
 private const val DEFAULT_PART_SECONDS = 300
 private const val MAX_PART_SECONDS = 6 * 3600

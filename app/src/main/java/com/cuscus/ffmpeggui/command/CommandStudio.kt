@@ -125,8 +125,8 @@ import com.cuscus.ffmpeggui.core.command.studio.LintSeverity
 import com.cuscus.ffmpeggui.core.command.studio.Suggestion
 import com.cuscus.ffmpeggui.core.command.studio.SuggestionKind
 import com.cuscus.ffmpeggui.core.command.studio.applySuggestion
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.launch
 
@@ -697,7 +697,7 @@ private fun SuggestionChip(s: Suggestion, first: Boolean, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 10.dp, end = 14.dp)) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(26.dp).clip(remember(shape) { PolygonShape(shape) }).background(kindColor(s.kind, scheme)),
+                modifier = Modifier.size(26.dp).clip(badgeShape(shape)).background(kindColor(s.kind, scheme)),
             ) {
                 Text(kindGlyph(s.kind), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black), color = scheme.surface)
             }

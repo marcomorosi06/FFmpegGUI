@@ -2,16 +2,13 @@
 
 package com.cuscus.ffmpeggui
 
-import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
-import androidx.compose.ui.graphics.graphicsLayer
-
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,9 +36,9 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -65,9 +64,16 @@ import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.MediaInfo
 import com.cuscus.ffmpeggui.core.model.OutputFormat
-import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
-import com.cuscus.ffmpeggui.ui.expressive.springPress
 import com.cuscus.ffmpeggui.onboarding.rememberReducedMotion
+import com.cuscus.ffmpeggui.settings.SettingsRowTitle
+import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
+import com.cuscus.ffmpeggui.ui.adaptive.WindowLayout
+import com.cuscus.ffmpeggui.ui.expressive.ListGroup
+import com.cuscus.ffmpeggui.ui.expressive.ListRow
+import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
+import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.delay
 
 /*
@@ -123,15 +129,17 @@ fun FormatPickerScreen(
     // More formats in a row as the window widens (a phone on its side, a tablet), kept
     // together in the middle of a monitor.
     val window = LocalWindowLayout.current
-    val side = window.sidePadding(PICKER_MAX_WIDTH)
-    val columns = ((window.width - side * 2 + 12.dp) / (TILE_WIDTH + 12.dp)).toInt().coerceIn(MIN_COLUMNS, MAX_COLUMNS)
+    // The plain look: one column of rows, a readable width (see compactLayout).
+    val compact = compactLayout
+    val side = window.sidePadding(if (compact) WindowLayout.READABLE_WIDTH else PICKER_MAX_WIDTH)
+    val columns = if (compact) 1 else ((window.width - side * 2 + 12.dp) / (TILE_WIDTH + 12.dp)).toInt().coerceIn(MIN_COLUMNS, MAX_COLUMNS)
     // What has already popped in: scrolled back into view, it is simply there.
     val entrance = remember { Entrance(android.os.SystemClock.uptimeMillis()) }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(start = side, end = side, top = 8.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) listMetrics.groupGap else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxSize()
@@ -163,11 +171,19 @@ fun FormatPickerScreen(
         if (suggestion != null) {
             val at = order++
             item(span = { GridItemSpan(columns) }, key = "suggested") {
-                SuggestedCard(
-                    format = suggestion,
-                    onClick = { onFormatSelected(suggestion) },
-                    modifier = Modifier.enterOnce("suggested", at, entrance),
-                )
+                if (compact) {
+                    FormatGroup(
+                        title = stringResource(R.string.format_picker_suggested),
+                        formats = listOf(suggestion),
+                        modifier = Modifier.enterOnce("suggested", at, entrance),
+                    ) { onFormatSelected(suggestion) }
+                } else {
+                    SuggestedCard(
+                        format = suggestion,
+                        onClick = { onFormatSelected(suggestion) },
+                        modifier = Modifier.enterOnce("suggested", at, entrance),
+                    )
+                }
             }
         }
         FormatCategory.entries.forEach { category ->
@@ -187,6 +203,22 @@ fun FormatPickerScreen(
                 }
             }
             if (formats.isEmpty()) return@forEach
+            if (compact) {
+                // The plain look: the category's name over its formats, as one group of rows.
+                val groupAt = order++
+                item(key = category) {
+                    FormatGroup(
+                        title = stringResource(category.labelRes),
+                        formats = formats,
+                        modifier = Modifier.enterOnce(category, groupAt, entrance),
+                        enabled = { format -> !format.isTranscript || transcriptReady },
+                        note = { format -> if (format.isTranscript && !transcriptReady) stringResource(R.string.format_txt_needs_model) else null },
+                    ) { format ->
+                        if (format.isTranscript && !transcriptReady) onOpenSmartFeatures() else onFormatSelected(format)
+                    }
+                }
+                return@forEach
+            }
             val bannerAt = order++
             item(span = { GridItemSpan(columns) }, key = category) {
                 CategoryBanner(
@@ -220,6 +252,46 @@ fun FormatPickerScreen(
     }
 }
 
+/**
+ * The plain look's formats (see compactLayout): [title] over one group of rows,
+ * each with the format's badge, name and what it is good for (or [note]); a
+ * row not [enabled] is faint, and a tap still goes to [onClick] (a transcript
+ * then opens where the speech model is set up).
+ */
+@Composable
+private fun FormatGroup(
+    title: String,
+    formats: List<OutputFormat>,
+    modifier: Modifier = Modifier,
+    enabled: (OutputFormat) -> Boolean = { true },
+    note: @Composable (OutputFormat) -> String? = { null },
+    onClick: (OutputFormat) -> Unit,
+) {
+    val metrics = listMetrics
+    ListGroup(
+        title = title,
+        titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+        titleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+        rows = formats.map { format ->
+            val row: @Composable (Shape) -> Unit = { shape ->
+                val faint = !enabled(format)
+                ListRow(
+                    shape = shape,
+                    title = stringResource(format.labelRes),
+                    summary = note(format) ?: stringResource(formatDescriptionRes(format)),
+                    titleStyle = SettingsRowTitle,
+                    summaryMaxLines = 2,
+                    leading = { pressed -> FormatBadge(format = format, size = metrics.badge, morphed = pressed) },
+                    modifier = if (faint) Modifier.graphicsLayer { alpha = 0.45f } else Modifier,
+                    onClick = { onClick(format) },
+                )
+            }
+            row
+        },
+    )
+}
+
 /** The format most files of this kind want: MP4 for a video, MP3 for sound alone. */
 private fun suggestedFormat(info: MediaInfo?): OutputFormat? = when {
     info == null -> null
@@ -235,14 +307,15 @@ private fun Header(fileName: String, mediaInfo: MediaInfo?, onBack: () -> Unit) 
         FilledTonalIconButton(onClick = onBack) {
             Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = stringResource(R.string.action_back), modifier = Modifier.size(20.dp))
         }
-        Spacer(modifier = Modifier.height(20.dp))
+        val compact = compactLayout
+        Spacer(modifier = Modifier.height(if (compact) 8.dp else 20.dp))
         Text(
             text = stringResource(R.string.format_picker_title),
-            style = MaterialTheme.typography.displaySmallEmphasized,
+            style = if (compact) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(if (compact) 10.dp else 16.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

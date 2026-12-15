@@ -74,6 +74,12 @@ data class AppSettings(
      * Closed from the home, it comes back from the settings (Appearance).
      */
     val keepAndroidOpenBanner: Boolean = true,
+    /**
+     * The plain look (issue #44): circles for every badge, button and picture
+     * that would take a MaterialShapes cookie, flower or burst, and the phone's
+     * own font for the big titles (issue #43). Off: the app's own look.
+     */
+    val simpleShapes: Boolean = false,
     /** What a long press on a subject does in the photo editor. */
     val liftMode: LiftMode = LiftMode.COPY,
     /** With [LiftMode.CUT]: the hole is see-through; else it is [liftHoleColor]. */

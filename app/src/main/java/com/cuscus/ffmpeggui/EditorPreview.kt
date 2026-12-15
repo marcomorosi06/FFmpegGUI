@@ -57,7 +57,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialShapes
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Surface
@@ -2705,7 +2705,7 @@ private fun BoxScope.LockedBadge() {
                 scaleX = grown.value
                 scaleY = grown.value
             }
-            .clip(PolygonShape(MaterialShapes.Cookie9Sided))
+            .clip(badgeShape(MaterialShapes.Cookie9Sided))
             .background(scheme.primary)
             .semantics { contentDescription = description },
     ) {

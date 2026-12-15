@@ -1276,6 +1276,9 @@
     <string name="settings_dynamic_unavailable">Needs Android 12: the app uses its icon\'s teal.</string>
     <string name="settings_pure_black">Pure black</string>
     <string name="settings_pure_black_summary">Black backgrounds in the dark theme, for OLED screens.</string>
+    <string name="settings_simple_shapes">Simple shapes</string>
+    <string name="settings_simple_shapes_on">Round icons, compact lists on the home, in the settings and in the formats, and titles in your phone\'s font.</string>
+    <string name="settings_simple_shapes_off">Expressive shapes, cards and the app\'s own title font. Turn on for a plainer, denser look.</string>
     <string name="settings_pure_black_light">Only for the dark theme.</string>
     <string name="settings_vibration">Vibration</string>
     <string name="editor_frame_back">Previous frame</string>
@@ -1678,6 +1681,11 @@
     <string name="intake_frame_place">Place it in %1$s</string>
     <string name="overlay_read_failed">This file cannot be read as a picture or a video</string>
     <string name="projects_actions">Project actions</string>
+    <plurals name="projects_show_all">
+        <item quantity="one">Show the project</item>
+        <item quantity="other">Show all %1$d projects</item>
+    </plurals>
+    <string name="projects_show_fewer">Show fewer</string>
 
     <!-- Recent projects: settings -->
     <string name="settings_projects">Recent projects</string>

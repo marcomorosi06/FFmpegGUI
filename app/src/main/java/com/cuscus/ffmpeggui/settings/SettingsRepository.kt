@@ -82,6 +82,7 @@ class SettingsRepository(context: Context) {
             landscapeLayout = this[LANDSCAPE_LAYOUT]?.let { name -> LandscapeLayout.entries.firstOrNull { it.name == name } } ?: defaults.landscapeLayout,
             onboarded = this[ONBOARDED] ?: defaults.onboarded,
             keepAndroidOpenBanner = this[KEEP_ANDROID_OPEN] ?: defaults.keepAndroidOpenBanner,
+            simpleShapes = this[SIMPLE_SHAPES] ?: defaults.simpleShapes,
             liftMode = this[LIFT_MODE]?.let { name -> LiftMode.entries.firstOrNull { it.name == name } } ?: defaults.liftMode,
             liftHoleTransparent = this[LIFT_HOLE_TRANSPARENT] ?: defaults.liftHoleTransparent,
             liftHoleColor = this[LIFT_HOLE_COLOR] ?: defaults.liftHoleColor,
@@ -107,6 +108,7 @@ class SettingsRepository(context: Context) {
         this[LANDSCAPE_LAYOUT] = settings.landscapeLayout.name
         this[ONBOARDED] = settings.onboarded
         this[KEEP_ANDROID_OPEN] = settings.keepAndroidOpenBanner
+        this[SIMPLE_SHAPES] = settings.simpleShapes
         this[LIFT_MODE] = settings.liftMode.name
         this[LIFT_HOLE_TRANSPARENT] = settings.liftHoleTransparent
         this[LIFT_HOLE_COLOR] = settings.liftHoleColor
@@ -131,6 +133,7 @@ class SettingsRepository(context: Context) {
         val LANDSCAPE_LAYOUT = stringPreferencesKey("landscape_layout")
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val KEEP_ANDROID_OPEN = booleanPreferencesKey("keep_android_open_banner")
+        val SIMPLE_SHAPES = booleanPreferencesKey("simple_shapes")
         val LIFT_MODE = stringPreferencesKey("lift_mode")
         val LIFT_HOLE_TRANSPARENT = booleanPreferencesKey("lift_hole_transparent")
         val LIFT_HOLE_COLOR = longPreferencesKey("lift_hole_color")

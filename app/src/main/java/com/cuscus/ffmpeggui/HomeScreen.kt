@@ -2,11 +2,6 @@
 
 package com.cuscus.ffmpeggui
 
-import androidx.compose.foundation.layout.PaddingValues
-import com.cuscus.ffmpeggui.ui.adaptive.ScrollPane
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.ColumnScope
-import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,37 +27,40 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Compress
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.ImageSearch
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,31 +74,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
 import com.cuscus.ffmpeggui.projects.ProjectCard
+import com.cuscus.ffmpeggui.settings.SettingsRowTitle
+import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
+import com.cuscus.ffmpeggui.ui.adaptive.ScrollPane
+import com.cuscus.ffmpeggui.ui.expressive.ListBadge
+import com.cuscus.ffmpeggui.ui.expressive.ListGroup
+import com.cuscus.ffmpeggui.ui.expressive.ListRow
+import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
 import com.cuscus.ffmpeggui.ui.expressive.springPress
+import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
 import com.cuscus.ffmpeggui.ui.theme.appIconBackground
 import com.cuscus.ffmpeggui.ui.theme.appIconGlyph
 import com.cuscus.ffmpeggui.ui.theme.appIconTint
-import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
 
 /*
  * The first screen. The app's logo and name set large, a line on what it does, the
@@ -240,7 +248,7 @@ fun HomeScreen(
     }
     // What to open: a file, one kind of file, a new recording. Lower on a phone on its side.
     val short = window.isShortLandscape
-    val actions: @Composable ColumnScope.() -> Unit = {
+    val roomyActions: @Composable ColumnScope.() -> Unit = {
         OpenHeroCard(
             height = if (short) 184.dp else 280.dp,
             onClick = { filePicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
@@ -315,6 +323,31 @@ fun HomeScreen(
         }
     }
 
+    // The plain look: what to open and the tools as rows (see compactLayout).
+    val actions: @Composable ColumnScope.() -> Unit = if (!compactLayout) roomyActions else {
+        {
+            CompactActions(
+                onOpenAny = { filePicker.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                onOpenVideo = { filePicker.launch(arrayOf("video/*")) },
+                onOpenAudio = { filePicker.launch(arrayOf("audio/*")) },
+                onOpenPicture = { filePicker.launch(arrayOf("image/*")) },
+                onRecord = record,
+                onCompress = onCompress,
+                onOpenSvg = { svgPicker.launch(arrayOf("image/svg+xml")) },
+                onNewSvg = onNewSvg,
+                onCheckAi = onCheckAi,
+            )
+            AnimatedVisibility(visible = noCamera, enter = expandVertically() + fadeIn()) {
+                Text(
+                    text = stringResource(R.string.home_camera_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 12.dp, start = 4.dp),
+                )
+            }
+        }
+    }
+
     if (window.twoPanes) {
         // Side by side: the app and its recent projects on one side, what to open on the
         // other, each scrolling on its own; kept together in the middle of a monitor.
@@ -350,7 +383,7 @@ fun HomeScreen(
         ) {
             header()
             recent()
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(if (compactLayout) 20.dp else 32.dp))
             actions()
         }
     }
@@ -359,6 +392,130 @@ fun HomeScreen(
 /** The widest the home screen's two sides get together, and its single column. */
 private val HOME_MAX_WIDTH = 1200.dp
 private val HOME_COLUMN_WIDTH = 600.dp
+
+/**
+ * The plain look's home actions (see compactLayout): what to open (a file, one
+ * kind of file, a new recording) and the tools (compressor, SVG editor, AI
+ * check), as two groups of rows with round badges, in place of the hero card
+ * and the tiles. The same actions, in the same order.
+ */
+@Composable
+private fun CompactActions(
+    onOpenAny: () -> Unit,
+    onOpenVideo: () -> Unit,
+    onOpenAudio: () -> Unit,
+    onOpenPicture: () -> Unit,
+    onRecord: () -> Unit,
+    onCompress: () -> Unit,
+    onOpenSvg: () -> Unit,
+    onNewSvg: () -> Unit,
+    onCheckAi: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(listMetrics.groupGap)) {
+        ListGroup(
+            title = null,
+            titleStyle = HomeSectionTitle,
+            rows = listOf<@Composable (Shape) -> Unit>(
+                { shape ->
+                    // The main action stands out: the primary colours.
+                    HomeRow(
+                        shape, Icons.Rounded.FolderOpen, stringResource(R.string.home_open_file), stringResource(R.string.home_open_file_hint),
+                        MaterialShapes.Cookie12Sided, ToneColors(scheme.primary, scheme.onPrimary), onOpenAny,
+                        container = scheme.primaryContainer, titleColor = scheme.onPrimaryContainer, summaryColor = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.Movie, stringResource(R.string.home_open_video), null,
+                        MaterialShapes.Cookie9Sided, ToneColors(scheme.secondaryContainer, scheme.onSecondaryContainer), onOpenVideo,
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.Audiotrack, stringResource(R.string.home_open_audio), null,
+                        MaterialShapes.SoftBurst, ToneColors(scheme.tertiaryContainer, scheme.onTertiaryContainer), onOpenAudio,
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.Photo, stringResource(R.string.home_open_picture), null,
+                        MaterialShapes.Clover4Leaf, ToneColors(scheme.surfaceContainerHighest, scheme.onSurface), onOpenPicture,
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.CameraAlt, stringResource(R.string.home_record_camera), null,
+                        MaterialShapes.Pill, ToneColors(scheme.secondaryContainer, scheme.onSecondaryContainer), onRecord,
+                    )
+                },
+            ),
+        )
+        ListGroup(
+            title = null,
+            titleStyle = HomeSectionTitle,
+            rows = listOf<@Composable (Shape) -> Unit>(
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.Compress, stringResource(R.string.home_compress), stringResource(R.string.home_compress_hint),
+                        MaterialShapes.SoftBurst, ToneColors(scheme.primary, scheme.onPrimary), onCompress,
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.Draw, stringResource(R.string.svg_home_title), stringResource(R.string.svg_home_hint),
+                        MaterialShapes.Flower, ToneColors(scheme.tertiary, scheme.onTertiary), onOpenSvg,
+                        trailing = {
+                            FilledIconButton(
+                                onClick = onNewSvg,
+                                shapes = IconButtonDefaults.shapes(),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = scheme.tertiary, contentColor = scheme.onTertiary),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.svg_home_blank))
+                            }
+                        },
+                    )
+                },
+                { shape ->
+                    HomeRow(
+                        shape, Icons.Rounded.ImageSearch, stringResource(R.string.home_ai_check), stringResource(R.string.home_ai_check_hint),
+                        MaterialShapes.Gem, ToneColors(scheme.secondary, scheme.onSecondary), onCheckAi,
+                    )
+                },
+            ),
+        )
+    }
+}
+
+/** One row of the plain look's home: a badge ([icon] in [badge], in [colors]), a title and a line. */
+@Composable
+private fun HomeRow(
+    shape: Shape,
+    icon: ImageVector,
+    title: String,
+    summary: String?,
+    badge: RoundedPolygon,
+    colors: ToneColors,
+    onClick: () -> Unit,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    summaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    ListRow(
+        shape = shape,
+        title = title,
+        summary = summary,
+        titleStyle = SettingsRowTitle,
+        leading = { pressed -> ListBadge(icon, badge, colors, pressed) },
+        onClick = onClick,
+        container = container,
+        titleColor = titleColor,
+        summaryColor = summaryColor,
+        summaryMaxLines = 2,
+        trailing = trailing,
+    )
+}
 
 /**
  * The main action: a tall primary card with two big shapes turning slowly in
@@ -390,25 +547,27 @@ private fun OpenHeroCard(onClick: () -> Unit, height: Dp = 280.dp) {
             .background(container)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick),
     ) {
-        // Decoration: big, faint, turning the opposite ways.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 70.dp, y = (-60).dp)
-                .size(240.dp)
-                .graphicsLayer { rotationZ = rotation }
-                .clip(flower)
-                .background(accent.copy(alpha = 0.12f)),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 30.dp, y = 50.dp)
-                .size(150.dp)
-                .graphicsLayer { rotationZ = -rotation * 1.5f }
-                .clip(sunny)
-                .background(accent.copy(alpha = 0.18f)),
-        )
+        // Decoration: big, faint, turning the opposite ways (none with the plain look).
+        if (!LocalSimpleShapes.current) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 70.dp, y = (-60).dp)
+                    .size(240.dp)
+                    .graphicsLayer { rotationZ = rotation }
+                    .clip(flower)
+                    .background(accent.copy(alpha = 0.12f)),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 30.dp, y = 50.dp)
+                    .size(150.dp)
+                    .graphicsLayer { rotationZ = -rotation * 1.5f }
+                    .clip(sunny)
+                    .background(accent.copy(alpha = 0.18f)),
+            )
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -466,8 +625,11 @@ private fun AppTitle() {
         label = "logoSquish",
     )
     val density = LocalDensity.current
-    val small = with(density) { 34.dp.toSp() }
-    val large = with(density) { 62.dp.toSp() }
+    // Two thirds as large in the plain look's denser home.
+    val scale = if (compactLayout) 0.66f else 1f
+    val small = with(density) { (34.dp * scale).toSp() }
+    val large = with(density) { (62.dp * scale).toSp() }
+    val logo = LOGO_SIZE * scale
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         MorphingContainer(
             from = MaterialShapes.Cookie12Sided,
@@ -480,7 +642,7 @@ private fun AppTitle() {
                     scaleX = squish
                     scaleY = squish
                 }
-                .size(LOGO_SIZE)
+                .size(logo)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
@@ -498,7 +660,7 @@ private fun AppTitle() {
                 colorFilter = appIconTint(),
                 modifier = Modifier
                     .graphicsLayer { rotationZ = -turn }
-                    .requiredSize(LOGO_SIZE * 1.5f),
+                    .requiredSize(logo * 1.5f),
             )
         }
         Spacer(modifier = Modifier.width(18.dp))

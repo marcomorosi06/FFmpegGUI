@@ -11,7 +11,7 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.Role
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import android.content.Context
 import android.media.MediaMetadataRetriever
@@ -1614,7 +1614,7 @@ fun EditorTimeline(
         // Add a file at the end, always at hand like in other editors: a four-sided
         // cookie (MaterialShapes) that squishes under the finger.
         val addInteraction = remember { MutableInteractionSource() }
-        val addShape = remember { PolygonShape(MaterialShapes.Cookie4Sided) }
+        val addShape = badgeShape(MaterialShapes.Cookie4Sided)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

@@ -103,6 +103,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -259,7 +260,9 @@ private fun SplitPage(minHeight: Dp, spacing: Dp, gap: Dp, content: @Composable 
 }
 
 /** A page's title, in the display face, large. */
-internal val WelcomeTitle = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(760), fontSize = 36.sp, lineHeight = 40.sp)
+internal val WelcomeTitle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = TextStyle(fontFamily = DisplayFamily, fontWeight = FontWeight(760), fontSize = 36.sp, lineHeight = 40.sp)
 
 /**
  * The top of a page: a small word in the primary colour ([kicker]), the
@@ -366,8 +369,9 @@ internal fun FormatsSection(motion: PageMotion) {
     val labels = CATEGORIES.map { stringResource(categoryLabel(it)) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val labelWidth = remember(labels, measurer, density) {
-        with(density) { labels.maxOf { measurer.measure(it, SettingsRowTitle, maxLines = 1).size.width }.toDp() + 10.dp }.coerceAtMost(160.dp)
+    val rowTitle = SettingsRowTitle
+    val labelWidth = remember(labels, measurer, density, rowTitle) {
+        with(density) { labels.maxOf { measurer.measure(it, rowTitle, maxLines = 1).size.width }.toDp() + 10.dp }.coerceAtMost(160.dp)
     }
     // A part of a page (see the pages that hold it): what it is about, then its pieces.
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {

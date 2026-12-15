@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -62,6 +64,26 @@ import kotlin.math.min
  * group for picking one option. Motion always comes from the theme's
  * MotionScheme, so every screen moves the same way.
  */
+
+/**
+ * The plain look (Settings > Appearance, "Simple shapes", issue #44): every
+ * badge, button and picture that MaterialShapes would cut into a cookie, a
+ * flower or a burst is a circle instead, and the big titles use the phone's
+ * own font (see DisplayFamily). Pure illustrations keep their shapes. Given
+ * by the app's theme; read with [badgeShape] and by [MorphingContainer].
+ */
+val LocalSimpleShapes = compositionLocalOf { false }
+
+/**
+ * The shape of a badge, a button or a picture cut into [polygon] (turned by
+ * [rotationDegrees]): [polygon] itself, or a circle with the plain look
+ * ([LocalSimpleShapes]). Made once for each polygon and look.
+ */
+@Composable
+fun badgeShape(polygon: RoundedPolygon, rotationDegrees: Float = 0f): Shape {
+    val simple = LocalSimpleShapes.current
+    return remember(polygon, rotationDegrees, simple) { if (simple) CircleShape else PolygonShape(polygon, rotationDegrees) }
+}
 
 /**
  * A [RoundedPolygon] (one of [MaterialShapes], say) as a Compose [Shape]: centred
@@ -163,7 +185,13 @@ fun MorphingContainer(
     rotationDegrees: Float = 0f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val morph = remember(from, to) { sharedMorph(from, to) }
+    // The plain look: a circle, which a state that changes the shape turns into a
+    // rounded square (still telling "pressed" or "on" apart), never turned.
+    val simple = LocalSimpleShapes.current
+    val start = if (simple) MaterialShapes.Circle else from
+    val end = if (!simple) to else if (from === to) MaterialShapes.Circle else MaterialShapes.Square
+    val turn = if (simple) 0f else rotationDegrees
+    val morph = remember(start, end) { sharedMorph(start, end) }
     val progress = animateFloatAsState(
         targetValue = if (morphed) 1f else 0f,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -174,7 +202,7 @@ fun MorphingContainer(
         modifier = modifier
             // The morph is read while drawing: it moves without recomposing what is inside.
             .graphicsLayer {
-                shape = MorphShape(morph, progress.value, rotationDegrees)
+                shape = MorphShape(morph, progress.value, turn)
                 clip = true
             }
             .background(color),

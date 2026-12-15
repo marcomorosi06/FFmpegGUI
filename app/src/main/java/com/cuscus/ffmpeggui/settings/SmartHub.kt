@@ -6,12 +6,6 @@ import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
-import com.cuscus.ffmpeggui.onboarding.rememberLoop
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -19,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -55,6 +51,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -74,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -82,17 +80,24 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.ToneColors
 import com.cuscus.ffmpeggui.onboarding.popIn
+import com.cuscus.ffmpeggui.onboarding.rememberLoop
 import com.cuscus.ffmpeggui.speech.SpeechModelStore
 import com.cuscus.ffmpeggui.translate.TranslationSettingsSection
 import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
 import com.cuscus.ffmpeggui.ui.adaptive.WindowLayout
+import com.cuscus.ffmpeggui.ui.expressive.ListBadge
+import com.cuscus.ffmpeggui.ui.expressive.ListGroup
+import com.cuscus.ffmpeggui.ui.expressive.ListRow
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 
 /*
@@ -274,6 +279,7 @@ private fun Hub(smart: SmartFeaturesUi, onBack: () -> Unit, onOpen: (SmartPage) 
     val readyPages = features.filter { statusOf(it, smart).kind == StatusKind.READY }.toSet()
     val ready = readyPages.size
     val total = features.size
+    val compact = compactLayout
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -282,7 +288,8 @@ private fun Hub(smart: SmartFeaturesUi, onBack: () -> Unit, onOpen: (SmartPage) 
             .background(scheme.surfaceContainerHigh)
             .padding(20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        // The count and the grid of badges: left out of the plain look (the rows below say it).
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     AnimatedContent(
@@ -315,11 +322,11 @@ private fun Hub(smart: SmartFeaturesUi, onBack: () -> Unit, onOpen: (SmartPage) 
             Spacer(modifier = Modifier.width(12.dp))
             ReadyGrid(features, readyPages, locked = features.filter { it.lockedFor(smart) }.toSet(), onOpen = onOpen)
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        if (!compact) Spacer(modifier = Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(28.dp).clip(remember { PolygonShape(MaterialShapes.Cookie4Sided) }).background(scheme.secondaryContainer),
+                modifier = Modifier.size(28.dp).clip(badgeShape(MaterialShapes.Cookie4Sided)).background(scheme.secondaryContainer),
             ) {
                 Icon(Icons.Rounded.Lock, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(15.dp))
             }
@@ -362,6 +369,11 @@ private fun Hub(smart: SmartFeaturesUi, onBack: () -> Unit, onOpen: (SmartPage) 
         }
     }
 
+    // The plain look: the features as rows of one group, their state under each name.
+    if (compact) {
+        FeatureList(features, smart, onOpen)
+        return
+    }
     // The features, two by two.
     features.chunked(2).forEachIndexed { row, pair ->
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -378,6 +390,37 @@ private fun Hub(smart: SmartFeaturesUi, onBack: () -> Unit, onOpen: (SmartPage) 
         }
     }
     AboutTile(order = 2 + features.size) { onOpen(SmartPage.ABOUT) }
+}
+
+/**
+ * The plain look's features (see compactLayout): one group of rows, each with
+ * its badge, name, line and state; then the models' licences. Locked ones are
+ * faint, and still open their page, which says why.
+ */
+@Composable
+private fun FeatureList(features: List<SmartPage>, smart: SmartFeaturesUi, onOpen: (SmartPage) -> Unit) {
+    val pages = features + SmartPage.ABOUT
+    ListGroup(
+        title = null,
+        titleStyle = SettingsGroupTitle,
+        rows = pages.map { page ->
+            val row: @Composable (Shape) -> Unit = { shape ->
+                val about = page == SmartPage.ABOUT
+                ListRow(
+                    shape = shape,
+                    title = stringResource(page.title),
+                    summary = stringResource(page.tagline),
+                    titleStyle = SettingsRowTitle,
+                    leading = { pressed -> ListBadge(page.icon, page.shape, page.tone(), pressed) },
+                    modifier = Modifier.greyedOut(!about && page.lockedFor(smart)),
+                    onClick = { onOpen(page) },
+                    below = if (about) null else ({ StatusChip(statusOf(page, smart)) }),
+                    trailing = { Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                )
+            }
+            row
+        },
+    )
 }
 
 /**
@@ -571,7 +614,8 @@ private fun FeaturePage(page: SmartPage, smart: SmartFeaturesUi, onBack: () -> U
     var shown by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) { shown = true }
     val bloom by animateFloatAsState(if (shown) 1f else 0.4f, motion().slowSpatialSpec(), label = "pageBadge")
-    Box(
+    // The film, left out of the plain look's denser pages.
+    if (!compactLayout) Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(220.dp)

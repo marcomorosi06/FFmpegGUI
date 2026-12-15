@@ -27,24 +27,29 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +69,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,13 +79,18 @@ import com.cuscus.ffmpeggui.settings.ConfirmDialog
 import com.cuscus.ffmpeggui.settings.SettingsGroup
 import com.cuscus.ffmpeggui.settings.SettingsGroupTitle
 import com.cuscus.ffmpeggui.settings.SettingsRow
+import com.cuscus.ffmpeggui.settings.SettingsRowTitle
+import com.cuscus.ffmpeggui.ui.expressive.ListGroup
+import com.cuscus.ffmpeggui.ui.expressive.ListRow
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
-import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
+import com.cuscus.ffmpeggui.ui.expressive.badgeShape
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
 import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /*
  * The recent projects on the home screen: a multi-browse carousel of cards
@@ -105,7 +116,11 @@ internal fun RecentProjectsSection(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
         )
-        ProjectsCarousel(projects = projects, onOpen = onOpen, onActions = { actionsFor = it.id })
+        if (compactLayout) {
+            ProjectsList(projects = projects, onOpen = onOpen, onActions = { actionsFor = it.id })
+        } else {
+            ProjectsCarousel(projects = projects, onOpen = onOpen, onActions = { actionsFor = it.id })
+        }
     }
     val shown = actionsFor?.let { id -> projects.firstOrNull { it.id == id } }
     if (shown != null) {
@@ -129,7 +144,78 @@ internal fun RecentProjectsSection(
 }
 
 /** The display face for the titles of the home screen's sections. */
-internal val HomeSectionTitle = SettingsGroupTitle.copy(fontSize = 24.sp, lineHeight = 28.sp)
+internal val HomeSectionTitle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = if (compactLayout) {
+        SettingsGroupTitle.copy(fontSize = 20.sp, lineHeight = 24.sp)
+    } else {
+        SettingsGroupTitle.copy(fontSize = 24.sp, lineHeight = 28.sp)
+    }
+
+/**
+ * The plain look's recent projects (see compactLayout): a group of rows, each
+ * with its picture, name, format and when it was edited; a tap opens it, a long
+ * press or the button at its end shows what can be done with it. The first
+ * [PROJECTS_FOLDED] show, the others on request.
+ */
+@Composable
+private fun ProjectsList(projects: List<ProjectCard>, onOpen: (ProjectCard) -> Unit, onActions: (ProjectCard) -> Unit) {
+    var unfolded by rememberSaveable { mutableStateOf(false) }
+    val shown = if (unfolded) projects else projects.take(PROJECTS_FOLDED)
+    val metrics = listMetrics
+    val actionsLabel = stringResource(R.string.projects_actions)
+    ListGroup(
+        title = null,
+        titleStyle = HomeSectionTitle,
+        rows = shown.map { project ->
+            val row: @Composable (Shape) -> Unit = { shape ->
+                val kind = project.format.extension.uppercase(Locale.ROOT).ifEmpty { stringResource(R.string.format_custom) }
+                ListRow(
+                    shape = shape,
+                    title = project.name,
+                    summary = kind + " \u00B7 " + relativeTime(project.editedAtMs),
+                    titleStyle = SettingsRowTitle,
+                    summaryMaxLines = 1,
+                    leading = { ProjectPicture(project, turn = 0f, size = metrics.badge) },
+                    onClick = { onOpen(project) },
+                    onLongClick = { onActions(project) },
+                    onLongClickLabel = actionsLabel,
+                    below = if (project.missingFiles > 0) {
+                        {
+                            Text(
+                                pluralStringResource(R.plurals.projects_missing, project.missingFiles, project.missingFiles),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    trailing = {
+                        IconButton(onClick = { onActions(project) }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = actionsLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                )
+            }
+            row
+        },
+    )
+    if (projects.size > PROJECTS_FOLDED) {
+        TextButton(onClick = { unfolded = !unfolded }, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (unfolded) {
+                    stringResource(R.string.projects_show_fewer)
+                } else {
+                    pluralStringResource(R.plurals.projects_show_all, projects.size, projects.size)
+                },
+            )
+        }
+    }
+}
+
+/** How many recent projects the plain look's list shows before "Show all". */
+private const val PROJECTS_FOLDED = 5
 
 @Composable
 private fun ProjectsCarousel(projects: List<ProjectCard>, onOpen: (ProjectCard) -> Unit, onActions: (ProjectCard) -> Unit) {
@@ -211,7 +297,7 @@ private fun ProjectCardContent(project: ProjectCard, open: Float, modifier: Modi
                     .padding(12.dp)
                     .graphicsLayer { alpha = open }
                     .size(36.dp)
-                    .clip(PolygonShape(MaterialShapes.Cookie6Sided))
+                    .clip(badgeShape(MaterialShapes.Cookie6Sided))
                     .background(MaterialTheme.colorScheme.errorContainer),
             ) {
                 Icon(Icons.Rounded.LinkOff, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
@@ -244,7 +330,7 @@ private fun ProjectCardContent(project: ProjectCard, open: Float, modifier: Modi
 /** A project without a picture (sound only): its format's shape, large and turned a little. */
 @Composable
 internal fun NoPicture(project: ProjectCard, tint: Color) {
-    val shape = remember(project.format) { PolygonShape(categoryShape(shownCategory(project.format))) }
+    val shape = badgeShape(categoryShape(shownCategory(project.format)))
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -426,7 +512,7 @@ private fun ProjectActionsSheet(
 internal fun ProjectPicture(project: ProjectCard, turn: Float, size: Dp) {
     val thumbnail = rememberThumbnail(project.thumbnail, project.thumbnailStamp)
     val colors = categoryColors(shownCategory(project.format))
-    val cookie = remember { PolygonShape(MaterialShapes.Cookie9Sided) }
+    val cookie = badgeShape(MaterialShapes.Cookie9Sided)
     if (thumbnail == null) {
         MorphingContainer(
             from = MaterialShapes.Cookie9Sided,
