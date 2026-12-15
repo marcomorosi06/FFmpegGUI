@@ -1417,6 +1417,11 @@ write their samples in bulk, and let the sound through untouched when there
 is no effect: one sample at a time through the buffer, sped up four times,
 was too slow on the player's thread.
 
+**VBR MP3s** (`preview/Mp3Seeking.kt`). Media3 seeks one by the 100-point
+table of its Xing header, up to 10 s off in a 50-minute file, while the
+export cuts at the true time. The editor's and the transcript's players seek
+it by where each second starts instead, counted by a scan as soon as it opens.
+
 **Debug dashboard** (`debug/DebugDashboard.kt`, `debug/DebugBench.kt`). Only a
 build that can be debugged has it: a bubble floating over every screen, dragged
 anywhere, that opens into a small card. It picks the preview's sound path for
