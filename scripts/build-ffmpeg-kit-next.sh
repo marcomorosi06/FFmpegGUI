@@ -763,7 +763,12 @@ info "Building FFmpegKitNext $KIT_TAG (log: $KIT/build.log)"
 BUILD_STATUS=0
 (
     cd "$KIT"
-    ./nix-android.sh -p "$NIX_PROFILE" "${BUILD_OPTIONS[@]}" ${EXTRA_OPTIONS[@]+"${EXTRA_OPTIONS[@]}"}
+    # The compiler for the tools a source builds and runs on the build machine
+    # (fribidi's table generators): the shell's clang, as FFmpegKitNext's own
+    # HOST_CC. Left alone, autotools look for "gcc", which FFmpegKitNext 9.0's
+    # shell no longer has, and took the system's: on GitHub's runners the
+    # generator it made crashed (stack smashing) and fribidi failed.
+    CC_FOR_BUILD=clang ./nix-android.sh -p "$NIX_PROFILE" "${BUILD_OPTIONS[@]}" ${EXTRA_OPTIONS[@]+"${EXTRA_OPTIONS[@]}"}
 ) || BUILD_STATUS=$?
 
 PROBLEM="$(built_sources_problem)"
