@@ -721,7 +721,9 @@ characters and colours used, and what to look out for where the text is
 going. `TextArtPresets` sets what each place (terminal, editor, Markdown,
 chat, BBS) asks for.
 
-The format picker shows the two among the text formats (`shownCategory`):
+The format picker offers what a file can become: no pictures from a file with
+only sound (nor a GIF, which holds no sound), no sound from one without it.
+It shows the two among the text formats (`shownCategory`):
 pictures to the engine, text to whoever picks them, offered for a file with
 a picture and no sound (a still, or a silent video: no sound track, or a
 track of silence, as a recording made muted has, found by listening to it

@@ -203,6 +203,8 @@ fun FormatPickerScreen(
                 mediaInfo == null || when {
                     format.isTranscript -> mediaInfo.hasAudio && audible != false
                     format.isTextArt -> mediaInfo.isVideo && (!mediaInfo.hasAudio || audible == false)
+                    // A GIF is only a picture (it holds no sound): nothing of a file with only sound.
+                    format == OutputFormat.GIF -> mediaInfo.isVideo
                     else -> true
                 }
             }
