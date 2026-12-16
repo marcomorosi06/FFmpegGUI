@@ -168,8 +168,10 @@ BUILD_OPTIONS=()
 eval "$(grep -E '^API_LEVEL="[0-9]+"$' "$BUILD_SCRIPT")"
 eval "$(awk '/^BUILD_OPTIONS=\(/,/^\)/' "$BUILD_SCRIPT")"
 eval "$(awk '/^sources_for_option\(\) \{/,/^\}/' "$BUILD_SCRIPT")"
+eval "$(awk '/^submodules_of\(\) \{/,/^\}/' "$BUILD_SCRIPT")"
 ((${#BUILD_OPTIONS[@]})) || die "no BUILD_OPTIONS in scripts/build-ffmpeg-kit-next.sh"
 declare -F sources_for_option >/dev/null || die "no sources_for_option in scripts/build-ffmpeg-kit-next.sh"
+declare -F submodules_of >/dev/null || die "no submodules_of in scripts/build-ffmpeg-kit-next.sh"
 SOURCES="ffmpeg cpu-features config"
 for option in "${BUILD_OPTIONS[@]}"; do
     SOURCES="$SOURCES $(sources_for_option "$option")" || die "unknown build option $option"
@@ -189,6 +191,15 @@ for name in $(tr ' ' '\n' <<<"$SOURCES" | grep -v '^$' | sort -u); do
     info "Fetching $name ($tag)"
     add_git_tree "$name" "$url" "$commit" "ffmpeg-kit-next-sources/$name" "$commit" >/dev/null
     entry "ffmpeg-kit-next-sources/$name/" "$url" "$tag" "$commit"
+    # The git submodules the build initialises in it (the lock's "sub" lines),
+    # in their place inside it.
+    for path in $(submodules_of "$name"); do
+        url="$(lock_field sub "$name:$path" 3)" || die "$name:$path is not in the lock"
+        commit="$(lock_field sub "$name:$path" 5)"
+        info "Fetching $name's $path"
+        add_git_tree "$name-$(basename "$path")" "$url" "$commit" "ffmpeg-kit-next-sources/$name/$path" "$commit" >/dev/null
+        entry "ffmpeg-kit-next-sources/$name/$path/" "$url" "submodule of $name" "$commit"
+    done
 done
 
 # --- The FFmpeg runtime's licence texts (its archive only) ----------------------

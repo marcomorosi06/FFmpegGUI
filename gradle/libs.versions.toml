@@ -41,9 +41,9 @@ material = "1.12.0"
 # FFmpegKit (same com.arthenica.ffmpegkit API), built from pinned sources by
 # scripts/build-ffmpeg-kit-next.sh into media/libs (see settings.gradle.kts and
 # media/build.gradle.kts). Not on any Maven repository: this is the version of the AAR
-# that script makes. 6.1.x = FFmpeg n6.1.6, the line the filter graphs were verified
-# against, 16 KB page aligned, arm64-v8a + x86_64 only.
-ffmpegKitNext = "6.1.1"
+# that script makes. 9.0.x = the FFmpeg 9.0 line (built with FFmpeg n9.0.3), the one
+# the filter graphs were verified against, 16 KB page aligned, arm64-v8a + x86_64 only.
+ffmpegKitNext = "9.0.2"
 # Its only dependency (BSD-3-Clause, by FFmpegKit's author), from Maven Central.
 smartException = "0.2.1"
 # SVG pictures opened in the app are drawn into a PNG with it (Apache 2.0, pure Java, from Maven Central).

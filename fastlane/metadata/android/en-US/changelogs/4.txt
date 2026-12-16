@@ -5,3 +5,4 @@
 * Editor: add buttons, preview size by hand
 * Nested editors: move around the map, nothing is lost
 * Waveforms of long recordings whole, the part on screen first
+* Export sheet redrawn: grouped settings, what each choice gives

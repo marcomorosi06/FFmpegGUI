@@ -26,7 +26,7 @@ import java.util.Locale
  * Finds, on this phone, a way for FFmpeg to encode with the phone's video chip
  * that gives correct videos, by trying it for real.
  *
- * FFmpeg 6.1 (h264_mediacodec) hands the chip frames packed its own way; a chip
+ * FFmpeg (h264_mediacodec) hands the chip frames packed its own way; a chip
  * that reads them another way makes a video torn into coloured streaks, with no
  * error anywhere. Nothing short of an actual encode tells which way works, so
  * the calibration does exactly what an export does: for each hardware H.264
@@ -191,7 +191,9 @@ class HardwareCalibration(context: Context, private val executor: FfmpegExecutor
     // Remembering
     // -----------------------------------------------------------------
 
-    private val key: String get() = "${Build.FINGERPRINT}|$CALIBRATION_VERSION"
+    // The FFmpeg version too: how FFmpeg packs the frames it hands the chip
+    // may change from one release to the next, so a new runtime tests again.
+    private val key: String get() = "${Build.FINGERPRINT}|$CALIBRATION_VERSION|${FfmpegInfo.ffmpegVersion().orEmpty()}"
 
     private fun stored(): Result? {
         if (prefs.getString(KEY_FOR, null) != key) return null

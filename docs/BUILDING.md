@@ -70,10 +70,10 @@ Then build it:
 
 The first run can take an hour or more. The script:
 
-1. clones FFmpegKitNext and the sources it needs into the work folder and checks that each one is the commit pinned in `scripts/ffmpeg-kit-next.lock`, before anything is compiled;
+1. clones FFmpegKitNext and the sources it needs (with libjxl's git submodules) into the work folder and checks that each one is the commit pinned in `scripts/ffmpeg-kit-next.lock`, before anything is compiled;
 2. builds FFmpeg and FFmpegKitNext in a Nix shell (toolchain pinned by FFmpegKitNext's `flake.lock`), for arm64-v8a and x86_64;
 3. packs the AAR with Gradle, whose distribution must have the SHA-256 in the lock and whose plugins and libraries must match `scripts/ffmpeg-kit-next.verification-metadata.xml`;
-4. checks every source again and only then writes `media/libs/ffmpeg-kit-next-6.1.1.aar`, with `ffmpeg-kit-next-6.1.1.provenance.txt` beside it (its SHA-256, the commits and the options used), and says whether it is the pinned AAR.
+4. checks every source again and only then writes `media/libs/ffmpeg-kit-next-9.0.2.aar`, with `ffmpeg-kit-next-9.0.2.provenance.txt` beside it (its SHA-256, the commits and the options used), and says whether it is the pinned AAR.
 
 The work folder is `.ffmpeg-kit-next/` in the project (ignored by git). The AAR records the work folder's path, so to rebuild the published AAR byte for byte use the folder it was built in:
 
@@ -91,13 +91,13 @@ An AAR that is not the pinned one is refused by Gradle; for local experiments, b
 
 It records the SHA-256 of everything Gradle downloads at that moment, and from then on Gradle refuses anything else. Run it on each kind of computer you build on (Linux, macOS): entries already in the file are kept, and the Android plugin downloads a different `aapt2` on each.
 
-Later runs reuse the checked sources. `--clean` starts from an empty work folder, `--help` lists the options. To add a library the app does not use by default (for hand-written commands), pass it after `--`, for example `./scripts/build-ffmpeg-kit-next.sh -- --enable-libvpx`: its source is checked against the lock like the others.
+Later runs reuse the checked sources. `--clean` starts from an empty work folder, `--help` lists the options. To add a library the app does not use by default (for hand-written commands), pass it after `--`, for example `./scripts/build-ffmpeg-kit-next.sh -- --enable-lib-libaom`: its source is checked against the lock like the others.
 
 ## Troubleshooting
 
 | Message | What to do |
 |---|---|
-| `media/libs/ffmpeg-kit-next-6.1.1.aar is missing` or `Could not find com.arthenica:ffmpeg-kit-next` | Get FFmpeg first (step 2). |
+| `media/libs/ffmpeg-kit-next-9.0.2.aar is missing` or `Could not find com.arthenica:ffmpeg-kit-next` | Get FFmpeg first (step 2). |
 | `No AAR is pinned in scripts/ffmpeg-kit-next-aar.txt yet` | None is published yet: build it yourself, or let the "FFmpeg runtime (AAR)" workflow publish and pin it (see "Releasing"). |
 | `The FFmpeg runtime pinned in ... was built from other inputs` | The lock, the build script or the Gradle verification file changed after the AAR was pinned: wait for the "FFmpeg runtime (AAR)" workflow to pin the new one, then tag again. |
 | `... is not the pinned FFmpeg runtime` | `media/libs` holds another AAR: run `./scripts/fetch-ffmpeg-kit-next.sh`, or build with `-Pffmpeg.unpinned=true` to use your own (never for a release). |

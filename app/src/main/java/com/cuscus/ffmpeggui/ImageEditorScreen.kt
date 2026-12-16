@@ -2,6 +2,7 @@
 
 package com.cuscus.ffmpeggui
 
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.slideInHorizontally
 import android.graphics.Bitmap
@@ -2141,11 +2142,20 @@ private fun ImageExportSheet(
     /** Editors of the map holding changes not applied: this export leaves them out. */
     unappliedEditors: Int = 0,
 ) {
+    // The size that comes out is in the Size row's pill, beside its choices.
+    val facts = listOf(
+        if (format.hasImageQuality) {
+            ExportFact(Icons.Rounded.Tune, stringResource(R.string.export_fact_quality, stringResource(R.string.value_percent, (output.quality * 100).roundToInt())))
+        } else {
+            ExportFact(Icons.Rounded.Verified, stringResource(R.string.export_fact_lossless))
+        },
+    )
     ExportSheet(
         format = format,
         isManualMode = isManualMode,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
+        facts = facts,
         command = {
             CommandSectionContent(
                 commandPreview = commandPreview,

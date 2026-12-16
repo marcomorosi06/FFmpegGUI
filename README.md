@@ -136,7 +136,7 @@ Details, data flow and a "where do I change X" table are in [`docs/ARCHITECTURE.
 
 | Library | Version | Purpose |
 |---|---|---|
-| FFmpegKitNext (built from source) | 6.1.1 | FFmpeg engine (FFmpeg 6.1.6) |
+| FFmpegKitNext (built from source) | 9.0.2 | FFmpeg engine (FFmpeg 9.0.3) |
 | Jetpack Compose + Material 3 | BOM 2026.09.00 (Compose 1.12.1), Material 3 1.5.0 | UI |
 | Navigation Compose | 2.9.8 | Screen navigation |
 | Media3 ExoPlayer | 1.10.1 | Media preview |

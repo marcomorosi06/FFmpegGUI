@@ -2,6 +2,8 @@
 
 package com.cuscus.ffmpeggui.ui.expressive
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -306,11 +308,13 @@ fun <T> ConnectedChoiceGroup(
                 // Announced as one choice among several, as in the official sample.
                 modifier = (if (fill) Modifier.weight(1f) else Modifier).semantics { role = Role.RadioButton },
             ) {
+                // A long label ("Original") shrinks a little rather than lose its end.
                 Text(
                     text = label(option),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize, stepSize = 0.5.sp),
                 )
             }
         }

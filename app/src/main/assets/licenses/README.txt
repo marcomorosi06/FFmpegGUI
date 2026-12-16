@@ -36,10 +36,10 @@ folder.
 1. FFmpeg runtime (libavcodec, libavformat, libavfilter, libavutil,
    libavdevice, libswscale, libswresample, libffmpegkit)
 -------------------------------------------------------------------------
-FFmpegKitNext 6.1.1 ............ LGPL-3.0, GPL-3.0 with GPL libraries
+FFmpegKitNext 9.0.2 ............ LGPL-3.0, GPL-3.0 with GPL libraries
                                  ffmpeg-kit-next/LICENSE.txt
                                  ffmpeg-libraries/ffmpeg-kit-next-GPL-3.0.txt
-FFmpeg n6.1.6 .................. LGPL-2.1-or-later, GPL-2.0-or-later as built
+FFmpeg n9.0.3 .................. LGPL-2.1-or-later, GPL-2.0-or-later as built
                                  ffmpeg/LICENSE.md, ffmpeg/COPYING.*
 smart-exception-java 0.2.1 and smart-exception-common, the same project
                                  BSD-3-Clause
@@ -47,28 +47,47 @@ smart-exception-java 0.2.1 and smart-exception-common, the same project
 
 Libraries built into FFmpeg (versions as pinned in
 scripts/ffmpeg-kit-next.lock):
-x264 (eaa68fa) ................. GPL-2.0-or-later  ffmpeg-libraries/x264.txt
-x265 3.6 ....................... GPL-2.0-or-later  ffmpeg-libraries/x265.txt
+x264 (b35605a) ................. GPL-2.0-or-later  ffmpeg-libraries/x264.txt
+x265 4.2 ....................... GPL-2.0-or-later  ffmpeg-libraries/x265.txt
 Xvid 1.3.7 ..................... GPL-2.0-or-later  ffmpeg-libraries/xvidcore.txt
 vid.stab 1.1.1 ................. GPL-2.0-or-later  ffmpeg-libraries/libvidstab.txt
 LAME 3.100 ..................... LGPL-2.0-or-later ffmpeg-libraries/lame.txt
-FriBidi 1.0.13 ................. LGPL-2.1-or-later ffmpeg-libraries/fribidi.txt
+FriBidi 1.0.16 ................. LGPL-2.1-or-later ffmpeg-libraries/fribidi.txt
 libiconv 1.17 .................. LGPL-2.1-or-later ffmpeg-libraries/libiconv-LGPL.txt,
                                                    ffmpeg-libraries/libiconv.txt
-libass 0.17.1 .................. ISC               ffmpeg-libraries/libass.txt
-dav1d 1.4.2 .................... BSD-2-Clause      ffmpeg-libraries/dav1d.txt
-FreeType 2.13.0 ................ FTL               ffmpeg-libraries/freetype.txt
-HarfBuzz 8.0.1 ................. MIT (Old MIT)     ffmpeg-libraries/harfbuzz.txt
-Fontconfig 2.14.2 .............. MIT-style         ffmpeg-libraries/fontconfig.txt
-Opus 1.4 ....................... BSD-3-Clause      ffmpeg-libraries/opus.txt
+SVT-AV1 4.1.0 .................. BSD-3-Clause-Clear,
+                                 with the Alliance for Open Media Patent
+                                 License 1.0       ffmpeg-libraries/libsvtav1.txt,
+                                                   ffmpeg-libraries/libsvtav1-PATENTS.txt
+libvpx 1.16.0 .................. BSD-3-Clause, with the WebM Project
+                                 patent grant      ffmpeg-libraries/libvpx.txt,
+                                                   ffmpeg-libraries/libvpx-PATENTS.txt
+libjxl 0.11.2 .................. BSD-3-Clause, with the JPEG XL Project
+                                 patent grant      ffmpeg-libraries/libjxl.txt,
+                                                   ffmpeg-libraries/libjxl-PATENTS.txt
+Brotli (inside libjxl) ......... MIT               ffmpeg-libraries/brotli.txt
+Highway (inside libjxl) ........ Apache-2.0 or BSD-3-Clause
+                                                   ffmpeg-libraries/highway-Apache-2.0.txt,
+                                                   ffmpeg-libraries/highway-BSD-3-Clause.txt
+skcms (inside libjxl) .......... BSD-3-Clause      ffmpeg-libraries/skcms.txt
+libass 0.17.4 .................. ISC               ffmpeg-libraries/libass.txt
+dav1d 1.5.3 .................... BSD-2-Clause      ffmpeg-libraries/dav1d.txt
+FreeType 2.14.3 ................ FTL               ffmpeg-libraries/freetype.txt
+HarfBuzz 14.2.1 ................ MIT (Old MIT)     ffmpeg-libraries/harfbuzz.txt
+Fontconfig 2.18.1 .............. MIT-style         ffmpeg-libraries/fontconfig.txt
+Opus 1.5.2 ..................... BSD-3-Clause      ffmpeg-libraries/opus.txt
 libvorbis 1.3.7 ................ BSD-3-Clause      ffmpeg-libraries/libvorbis.txt
-libogg 1.3.5 ................... BSD-3-Clause      ffmpeg-libraries/libogg.txt
-zimg 3.0.5 ..................... WTFPL             ffmpeg-libraries/zimg.txt
-Expat 2.5.0 .................... MIT               ffmpeg-libraries/expat.txt
-libpng 1.6.40 .................. libpng-2.0        ffmpeg-libraries/libpng.txt
+libogg 1.3.6 ................... BSD-3-Clause      ffmpeg-libraries/libogg.txt
+zimg 3.0.6 ..................... WTFPL             ffmpeg-libraries/zimg.txt
+Expat 2.8.1 .................... MIT               ffmpeg-libraries/expat.txt
+libpng 1.6.58 .................. libpng-2.0        ffmpeg-libraries/libpng.txt
 libuuid 1.0.3 .................. BSD-3-Clause      ffmpeg-libraries/libuuid-BSD-3-Clause.txt,
                                                    ffmpeg-libraries/libuuid.txt
-cpu_features 0.9.0 ............. Apache-2.0        ffmpeg-libraries/cpu_features.txt
+cpu_features 0.11.0 ............ Apache-2.0        ffmpeg-libraries/cpu_features.txt
+
+The JPEG XL library (with Brotli, Highway and skcms) comes with FreeType:
+FFmpegKitNext 9.0 builds Brotli, which FreeType uses for WOFF2 fonts, as
+part of it. FFmpeg then also reads JPEG XL pictures.
 
 
 2. Speech recognition (libsherpa-onnx-jni, com.k2fsa.sherpa.onnx)

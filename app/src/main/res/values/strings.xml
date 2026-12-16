@@ -609,7 +609,7 @@
     <string name="framerate_15" translatable="false">15</string>
     <string name="framerate_24" translatable="false">24</string>
     <string name="framerate_30" translatable="false">30</string>
-    <string name="framerate_original">orig.</string>
+    <string name="framerate_original">Original</string>
 
     <!-- Editor: image overlays -->
     <string name="image_size">Size</string>
@@ -1758,6 +1758,7 @@
     <string name="action_turn_off">Turn off</string>
     <!-- Audio encoding -->
     <string name="value_kbps" translatable="false">%1$d kbps</string>
+    <string name="value_fps" translatable="false">%1$d fps</string>
     <string name="export_bitrate_voice">For voices and podcasts: the smallest file</string>
     <string name="export_bitrate_fair">Fine for speech, a little dull for music</string>
     <string name="export_bitrate_good">Good for music</string>
@@ -1771,6 +1772,32 @@
     <string name="export_rate_48">Video and most phones</string>
     <string name="export_rate_96">Studio: for editing it further</string>
     <string name="export_size_estimate">About %1$s</string>
+    <!-- The export sheet's groups, notes and facts. -->
+    <string name="export_group_picture">Picture</string>
+    <string name="export_group_sound">Sound</string>
+    <string name="export_group_file">File</string>
+    <string name="export_res_note_240">Tiny: a quick look, the smallest file</string>
+    <string name="export_res_note_480">Small: fine on a phone, light to send</string>
+    <string name="export_res_note_720">HD: sharp on a phone, easy to share</string>
+    <string name="export_res_note_1080">Full HD: sharp on a big screen too</string>
+    <string name="export_res_note_original">As the source: nothing is scaled</string>
+    <string name="export_fps_note_10">Choppy: a slideshow feel, a very small file</string>
+    <string name="export_fps_note_15">Light: right for screen recordings</string>
+    <string name="export_fps_note_24">The motion of films</string>
+    <string name="export_fps_note_30">Smooth, as phones film</string>
+    <string name="export_fps_note_original">As the source: no frame is added or dropped</string>
+    <string name="export_quality_note_1">The smallest file: the picture gets soft</string>
+    <string name="export_quality_note_2">Light to send: fine on a phone</string>
+    <string name="export_quality_note_3">Balanced: sharp, and a reasonable file</string>
+    <string name="export_quality_note_4">Close to the original: a bigger file</string>
+    <string name="export_quality_note_5">As good as it gets: the biggest file</string>
+    <string name="export_hdr_title">HDR footage</string>
+    <string name="export_fact_hdr" translatable="false">HDR</string>
+    <string name="export_fact_srt">With a .srt file</string>
+    <string name="export_fact_lossless">Lossless</string>
+    <string name="export_fact_quality">Quality %1$s</string>
+    <string name="image_lossless_title">Every pixel kept</string>
+    <string name="image_webp_title">Written by Android</string>
     <!-- Hardware video encoder -->
     <string name="settings_hardware_video">Phone\'s video chip</string>
     <string name="settings_hardware_video_on">MP4 and MKV are encoded by the chip that records your videos: many times faster. Files come out a little bigger at the same quality. If the chip cannot, the processor takes over by itself.</string>

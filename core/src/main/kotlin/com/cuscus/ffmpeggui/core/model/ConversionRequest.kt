@@ -271,7 +271,7 @@ data class EncodingSettings(
  * A phone video encoder that was found to work with FFmpeg on this phone:
  * [codecName] (MediaCodec's name, "c2.qti.avc.encoder" say), fed [pixelFormat]
  * ("nv12" or "yuv420p"), with the picture's sides brought to multiples of
- * [widthAlign] and [heightAlign]. FFmpeg 6.1 hands the encoder frames packed
+ * [widthAlign] and [heightAlign]. FFmpeg hands the encoder frames packed
  * row after row; an encoder that reads them with padding of its own makes a
  * torn picture, which is why the app checks the encoder before using it.
  */

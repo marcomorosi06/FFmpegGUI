@@ -2,6 +2,12 @@
 
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.settings.SettingsRow
+import com.cuscus.ffmpeggui.settings.SettingsSwitchRow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material.icons.rounded.SlowMotionVideo
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.cuscus.ffmpeggui.core.preview.EQ_CONTRAST_MAX
@@ -2328,13 +2334,14 @@ private fun OpenStudioButton(onClick: () -> Unit) {
 }
 
 /**
- * The export settings, in a bottom sheet: output size, frame rate and quality,
- * the command, and the big Convert button.
+ * The export settings, in the export sheet: the picture (output size, frame
+ * rate, quality), the sound or the GIF's own settings, the file (HDR, the
+ * subtitles' .srt), the command, and the big Convert button.
  */
 @Composable
 internal fun ExportDialog(
     format: OutputFormat,
-    /** Length of what is exported (0 when not known), for the size an audio file will have. */
+    /** Length of what is exported (0 when not known): a fact of the sheet, and the size an audio file will have. */
     durationMs: Long = 0L,
     /** A GIF's own settings, shown instead of resolution, frame rate and quality. */
     gif: GifSettings = GifSettings(),
@@ -2369,12 +2376,29 @@ internal fun ExportDialog(
     val gifMode = format == OutputFormat.GIF
     val showResolution = !audioOnly && !gifMode
     val showFps = !audioOnly && !gifMode && format != OutputFormat.MKV && format != OutputFormat.AVI
+    val tones = exportTones()
+    val context = LocalContext.current
+    // HDR footage: kept as filmed in an MP4 or MKV whose clips all are HDR, else made SDR.
+    val hdrShown = !audioOnly && footageHdr != VideoHdr.NONE
+    val hdrKeepable = hdrShown && footageHdr != null && (format == OutputFormat.MP4 || format == OutputFormat.MKV)
+    val sidecarShown = subtitleSidecar != null && format.category == FormatCategory.VIDEO
+    val audioBytes = if (audioOnly) audioFileBytes(format, audioEncoding, durationMs) else 0L
+    val facts = buildList {
+        if (durationMs > 0L) add(ExportFact(Icons.Rounded.Schedule, exportLength(durationMs)))
+        if (audioBytes > 0L) {
+            add(ExportFact(Icons.Rounded.SaveAlt, stringResource(R.string.export_size_estimate, Formatter.formatShortFileSize(context, audioBytes))))
+        }
+        if (audioOnly && format.isLosslessAudio) add(ExportFact(Icons.Rounded.Verified, stringResource(R.string.export_fact_lossless)))
+        if (hdrKeepable && keepHdr) add(ExportFact(Icons.Rounded.HdrOn, stringResource(R.string.export_fact_hdr)))
+        if (sidecarShown && subtitleSidecar == true) add(ExportFact(Icons.Rounded.ClosedCaption, stringResource(R.string.export_fact_srt)))
+    }
 
     ExportSheet(
         format = format,
         isManualMode = isManualMode,
         onDismiss = onDismiss,
         onConfirm = onConfirm,
+        facts = facts,
         command = {
             CommandSectionContent(
                 commandPreview = commandPreview,
@@ -2387,86 +2411,185 @@ internal fun ExportDialog(
         },
     ) {
         UnappliedEditorsCard(unappliedEditors)
-        if (showResolution) {
-            PanelCard {
-                SectionLabel(stringResource(R.string.export_resolution))
-                ConnectedChoiceGroup(
-                    options = Resolution.entries,
-                    selected = resolution,
-                    label = { stringResource(it.labelRes) },
-                    onSelect = onResolution,
-                    enabled = !isManualMode,
-                )
-            }
-        }
-        if (showFps) {
-            PanelCard {
-                SectionLabel(stringResource(R.string.export_framerate))
-                ConnectedChoiceGroup(
-                    options = Framerate.entries,
-                    selected = framerate,
-                    label = { stringResource(it.labelRes) },
-                    onSelect = onFramerate,
-                    enabled = !isManualMode,
-                )
-            }
-        }
-        if (!audioOnly && footageHdr != VideoHdr.NONE) {
-            // HDR footage: kept as filmed in an MP4 or MKV whose clips all are HDR, else made SDR.
-            val keepable = footageHdr != null && (format == OutputFormat.MP4 || format == OutputFormat.MKV)
-            if (keepable) {
-                SwitchCard(
-                    icon = Icons.Rounded.HdrOn,
-                    title = stringResource(R.string.export_keep_hdr),
-                    subtitle = stringResource(if (keepHdr) R.string.export_keep_hdr_on else R.string.export_keep_hdr_off),
-                    checked = keepHdr,
-                    onCheckedChange = onKeepHdr,
-                    enabled = !isManualMode,
-                )
-            } else {
-                PanelCard {
-                    PanelHint(stringResource(if (footageHdr == null) R.string.export_hdr_mixed else R.string.export_hdr_to_sdr))
-                }
-            }
-        }
-        if (subtitleSidecar != null && format.category == FormatCategory.VIDEO) {
-            // The subtitles drawn on the picture, and as a file for players and video sites (issue #37).
-            SwitchCard(
-                icon = Icons.Rounded.ClosedCaption,
-                title = stringResource(R.string.export_subtitle_sidecar),
-                subtitle = stringResource(if (subtitleSidecar) R.string.export_subtitle_sidecar_on else R.string.export_subtitle_sidecar_off),
-                checked = subtitleSidecar,
-                onCheckedChange = onSubtitleSidecar,
-            )
-        }
         if (gifMode) {
             GifSettingsContent(gif = gif, videoWidth = gifVideoWidth, onGif = onGif, enabled = !isManualMode)
         } else if (audioOnly) {
-            AudioEncodingSettings(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, durationMs = durationMs)
+            AudioEncodingSettings(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, tones = tones)
         } else {
-            PanelCard {
-                // Higher is a better picture (a lower CRF / a higher JPEG quality), and a bigger file.
-                ValueSlider(
-                    label = stringResource(R.string.export_quality),
-                    valueText = stringResource(R.string.value_percent, (qualityLevel * 100).toInt()),
-                    value = qualityLevel,
-                    onValueChange = onQualityLevel,
-                    valueRange = 0f..1f,
-                    startLabel = stringResource(R.string.export_quality_small),
-                    endLabel = stringResource(R.string.export_quality_best),
-                    enabled = !isManualMode,
-                )
-            }
+            ExportGroup(
+                title = stringResource(R.string.export_group_picture),
+                rows = buildList<@Composable (Shape) -> Unit> {
+                    if (showResolution) {
+                        add { shape ->
+                            ExportSetting(
+                                shape = shape,
+                                icon = Icons.Rounded.AspectRatio,
+                                badge = MaterialShapes.Cookie9Sided,
+                                colors = tones.picture,
+                                title = stringResource(R.string.export_resolution),
+                                value = null,
+                                note = stringResource(resolutionNote(resolution)),
+                            ) {
+                                ConnectedChoiceGroup(
+                                    options = Resolution.entries,
+                                    selected = resolution,
+                                    label = { stringResource(it.labelRes) },
+                                    onSelect = onResolution,
+                                    enabled = !isManualMode,
+                                )
+                            }
+                        }
+                    }
+                    if (showFps) {
+                        add { shape ->
+                            ExportSetting(
+                                shape = shape,
+                                icon = Icons.Rounded.SlowMotionVideo,
+                                badge = MaterialShapes.Clover4Leaf,
+                                colors = tones.picture,
+                                title = stringResource(R.string.export_framerate),
+                                value = if (framerate == Framerate.ORIGINAL) null else stringResource(R.string.value_fps, framerate.value),
+                                note = stringResource(framerateNote(framerate)),
+                            ) {
+                                ConnectedChoiceGroup(
+                                    options = Framerate.entries,
+                                    selected = framerate,
+                                    label = { stringResource(it.labelRes) },
+                                    onSelect = onFramerate,
+                                    enabled = !isManualMode,
+                                )
+                            }
+                        }
+                    }
+                    add { shape ->
+                        ExportSetting(
+                            shape = shape,
+                            icon = Icons.Rounded.Tune,
+                            badge = MaterialShapes.SoftBurst,
+                            colors = tones.picture,
+                            title = null,
+                            value = null,
+                            note = stringResource(qualityNote(qualityLevel)),
+                        ) {
+                            // Higher is a better picture (a lower CRF / a higher JPEG quality), and a bigger file.
+                            ValueSlider(
+                                label = stringResource(R.string.export_quality),
+                                valueText = stringResource(R.string.value_percent, (qualityLevel * 100).toInt()),
+                                value = qualityLevel,
+                                onValueChange = onQualityLevel,
+                                valueRange = 0f..1f,
+                                startLabel = stringResource(R.string.export_quality_small),
+                                endLabel = stringResource(R.string.export_quality_best),
+                                enabled = !isManualMode,
+                            )
+                        }
+                    }
+                },
+            )
         }
+        ExportGroup(
+            title = stringResource(R.string.export_group_file),
+            rows = buildList<@Composable (Shape) -> Unit> {
+                if (hdrShown) {
+                    if (hdrKeepable) {
+                        add { shape ->
+                            SettingsSwitchRow(
+                                shape = shape,
+                                icon = Icons.Rounded.HdrOn,
+                                title = stringResource(R.string.export_keep_hdr),
+                                summary = stringResource(if (keepHdr) R.string.export_keep_hdr_on else R.string.export_keep_hdr_off),
+                                checked = keepHdr,
+                                onCheckedChange = onKeepHdr,
+                                badge = MaterialShapes.Sunny,
+                                colors = tones.file,
+                                enabled = !isManualMode,
+                            )
+                        }
+                    } else {
+                        add { shape ->
+                            SettingsRow(
+                                shape = shape,
+                                icon = Icons.Rounded.HdrOn,
+                                title = stringResource(R.string.export_hdr_title),
+                                summary = stringResource(if (footageHdr == null) R.string.export_hdr_mixed else R.string.export_hdr_to_sdr),
+                                badge = MaterialShapes.Sunny,
+                                colors = tones.file,
+                            )
+                        }
+                    }
+                }
+                if (sidecarShown) {
+                    // The subtitles drawn on the picture, and as a file for players and video sites (issue #37).
+                    add { shape ->
+                        SettingsSwitchRow(
+                            shape = shape,
+                            icon = Icons.Rounded.ClosedCaption,
+                            title = stringResource(R.string.export_subtitle_sidecar),
+                            summary = stringResource(if (subtitleSidecar == true) R.string.export_subtitle_sidecar_on else R.string.export_subtitle_sidecar_off),
+                            checked = subtitleSidecar == true,
+                            onCheckedChange = onSubtitleSidecar,
+                            badge = MaterialShapes.Cookie6Sided,
+                            colors = tones.file,
+                        )
+                    }
+                }
+            },
+        )
     }
 }
 
+/** What a resolution is good for. */
+@StringRes
+private fun resolutionNote(resolution: Resolution): Int = when (resolution) {
+    Resolution.P240 -> R.string.export_res_note_240
+    Resolution.P480 -> R.string.export_res_note_480
+    Resolution.P720 -> R.string.export_res_note_720
+    Resolution.P1080 -> R.string.export_res_note_1080
+    Resolution.ORIGINAL -> R.string.export_res_note_original
+}
+
+/** What a frame rate is good for. */
+@StringRes
+private fun framerateNote(framerate: Framerate): Int = when (framerate) {
+    Framerate.FPS10 -> R.string.export_fps_note_10
+    Framerate.FPS15 -> R.string.export_fps_note_15
+    Framerate.FPS24 -> R.string.export_fps_note_24
+    Framerate.FPS30 -> R.string.export_fps_note_30
+    Framerate.ORIGINAL -> R.string.export_fps_note_original
+}
+
+/** What a picture quality (0 to 1) gives, in five steps. */
+@StringRes
+private fun qualityNote(level: Float): Int = when {
+    level < 0.2f -> R.string.export_quality_note_1
+    level < 0.45f -> R.string.export_quality_note_2
+    level < 0.75f -> R.string.export_quality_note_3
+    level < 0.92f -> R.string.export_quality_note_4
+    else -> R.string.export_quality_note_5
+}
+
 /**
- * How an audio file is encoded: the bitrate of a lossy format, the bit depth of
- * a lossless one, and the sample rate (Opus always works at 48 kHz). Each choice
- * says what it is good for, a meter of five bars shows where the bitrate sits,
- * and the size of the file is estimated when it can be (a lossy file, or WAV at
- * a chosen sample rate).
+ * The size an audio file of [durationMs] will have with [encoding], or 0 when
+ * it cannot be told (a compressed lossless file, or the source's sample rate).
+ */
+private fun audioFileBytes(format: OutputFormat, encoding: AudioEncoding, durationMs: Long): Long {
+    if (durationMs <= 0L) return 0L
+    if (format.isLossyAudio) {
+        val rates = if (format == OutputFormat.OPUS) OPUS_BITRATES else LOSSY_BITRATES
+        val kbps = rates.minBy { kotlin.math.abs(it - encoding.bitrateKbps) }
+        return kbps * 1000L / 8L * durationMs / 1000L
+    }
+    val bits = if (encoding.bitDepth >= 24) 24 else 16
+    val rate = encoding.sampleRate
+    return if (format == OutputFormat.WAV && rate > 0) rate.toLong() * (bits / 8) * 2L * durationMs / 1000L else 0L
+}
+
+/**
+ * How an audio file is encoded, as the sheet's Sound group: the bitrate of a
+ * lossy format, the bit depth of a lossless one, and the sample rate (Opus
+ * always works at 48 kHz). Each says in its pill what is chosen and in its note
+ * what that is good for; a meter of five bars shows where the bitrate sits.
+ * The size of the file is among the sheet's facts.
  */
 @Composable
 private fun AudioEncodingSettings(
@@ -2474,68 +2597,87 @@ private fun AudioEncodingSettings(
     encoding: AudioEncoding,
     onEncoding: ((AudioEncoding) -> AudioEncoding) -> Unit,
     enabled: Boolean,
-    durationMs: Long = 0L,
+    tones: ExportTones,
 ) {
-    val context = LocalContext.current
-    if (format.isLossyAudio) {
-        val rates = if (format == OutputFormat.OPUS) OPUS_BITRATES else LOSSY_BITRATES
-        val chosen = rates.minBy { kotlin.math.abs(it - encoding.bitrateKbps) }
-        val level = rates.indexOf(chosen)
-        val bytes = if (durationMs > 0L) chosen * 1000L / 8L * durationMs / 1000L else 0L
-        PanelCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.weight(1f)) { SectionLabel(stringResource(R.string.export_bitrate)) }
-                QualityMeter(level = level, levels = rates.size)
+    ExportGroup(
+        title = stringResource(R.string.export_group_sound),
+        rows = buildList<@Composable (Shape) -> Unit> {
+            if (format.isLossyAudio) {
+                val rates = if (format == OutputFormat.OPUS) OPUS_BITRATES else LOSSY_BITRATES
+                val chosen = rates.minBy { kotlin.math.abs(it - encoding.bitrateKbps) }
+                val level = rates.indexOf(chosen)
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.GraphicEq,
+                        badge = MaterialShapes.Cookie9Sided,
+                        colors = tones.sound,
+                        title = stringResource(R.string.export_bitrate),
+                        value = stringResource(R.string.value_kbps, chosen),
+                        note = stringResource(bitrateUse(level, rates.size)),
+                    ) {
+                        ConnectedChoiceGroup(
+                            options = rates,
+                            selected = chosen,
+                            label = { it.toString() },
+                            onSelect = { kbps -> onEncoding { it.copy(bitrateKbps = kbps) } },
+                            enabled = enabled,
+                        )
+                        QualityMeter(level = level, levels = rates.size, modifier = Modifier.fillMaxWidth())
+                    }
+                }
             }
-            ConnectedChoiceGroup(
-                options = rates,
-                selected = chosen,
-                label = { it.toString() },
-                onSelect = { kbps -> onEncoding { it.copy(bitrateKbps = kbps) } },
-                enabled = enabled,
-            )
-            EncodingNote(
-                title = stringResource(R.string.value_kbps, chosen),
-                text = stringResource(bitrateUse(level, rates.size)),
-                size = if (bytes > 0L) Formatter.formatShortFileSize(context, bytes) else null,
-            )
-        }
-    }
-    if (format.isLosslessAudio) {
-        val bits = if (encoding.bitDepth >= 24) 24 else 16
-        val rate = encoding.sampleRate
-        val bytes = if (durationMs > 0L && rate > 0 && format == OutputFormat.WAV) rate.toLong() * (bits / 8) * 2L * durationMs / 1000L else 0L
-        PanelCard {
-            SectionLabel(stringResource(R.string.export_bit_depth))
-            ConnectedChoiceGroup(
-                options = listOf(16, 24),
-                selected = bits,
-                label = { stringResource(R.string.value_bits, it) },
-                onSelect = { b -> onEncoding { it.copy(bitDepth = b) } },
-                enabled = enabled,
-            )
-            EncodingNote(
-                title = stringResource(R.string.value_bits, bits),
-                text = stringResource(if (bits == 24) R.string.export_depth_24 else R.string.export_depth_16),
-                size = if (bytes > 0L) Formatter.formatShortFileSize(context, bytes) else null,
-            )
-        }
-    }
-    if (format != OutputFormat.OPUS) {
-        val rate = encoding.sampleRate.takeIf { it in SAMPLE_RATES } ?: 0
-        PanelCard {
-            SectionLabel(stringResource(R.string.export_sample_rate))
-            ConnectedChoiceGroup(
-                options = SAMPLE_RATES,
-                selected = rate,
-                label = { r -> if (r == 0) stringResource(R.string.resolution_original) else stringResource(R.string.value_kilohertz, decimal(r / 1000f, if (r % 1000 == 0) 0 else 1)) },
-                onSelect = { r -> onEncoding { it.copy(sampleRate = r) } },
-                enabled = enabled,
-            )
-            PanelHint(stringResource(sampleRateUse(rate)))
-        }
-    }
+            if (format.isLosslessAudio) {
+                val bits = if (encoding.bitDepth >= 24) 24 else 16
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.Equalizer,
+                        badge = MaterialShapes.Clover4Leaf,
+                        colors = tones.sound,
+                        title = stringResource(R.string.export_bit_depth),
+                        value = null,
+                        note = stringResource(if (bits == 24) R.string.export_depth_24 else R.string.export_depth_16),
+                    ) {
+                        ConnectedChoiceGroup(
+                            options = listOf(16, 24),
+                            selected = bits,
+                            label = { stringResource(R.string.value_bits, it) },
+                            onSelect = { b -> onEncoding { it.copy(bitDepth = b) } },
+                            enabled = enabled,
+                        )
+                    }
+                }
+            }
+            if (format != OutputFormat.OPUS) {
+                val rate = encoding.sampleRate.takeIf { it in SAMPLE_RATES } ?: 0
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.Waves,
+                        badge = MaterialShapes.SoftBurst,
+                        colors = tones.sound,
+                        title = stringResource(R.string.export_sample_rate),
+                        value = if (rate == 0) null else stringResource(R.string.value_kilohertz, kilohertz(rate)),
+                        note = stringResource(sampleRateUse(rate)),
+                    ) {
+                        // Numbers only on the buttons (the unit is in the pill), so that none is cut short.
+                        ConnectedChoiceGroup(
+                            options = SAMPLE_RATES,
+                            selected = rate,
+                            label = { r -> if (r == 0) stringResource(R.string.resolution_original) else kilohertz(r) },
+                            onSelect = { r -> onEncoding { it.copy(sampleRate = r) } },
+                            enabled = enabled,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
+
+/** A sample rate in kilohertz, without its unit: "44.1", "48". */
+private fun kilohertz(rate: Int): String = decimal(rate / 1000f, if (rate % 1000 == 0) 0 else 1)
 
 /** What a bitrate is good for, by where it sits among [count] choices. */
 @StringRes
@@ -2557,16 +2699,17 @@ private fun sampleRateUse(rate: Int): Int = when (rate) {
 }
 
 /**
- * Five bars, rising, lit up to [level] (of [levels]): where a bitrate sits.
- * Only a picture: the note beside it says the same in words.
+ * Bars rising across the row, lit up to [level] (of [levels]): where a bitrate
+ * sits, from the smallest file to the best sound. Only a picture: the note
+ * under it says the same in words.
  */
 @Composable
-private fun QualityMeter(level: Int, levels: Int) {
+private fun QualityMeter(level: Int, levels: Int, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Row(
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.height(22.dp).clearAndSetSemantics { },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier.height(18.dp).clearAndSetSemantics { },
     ) {
         repeat(levels) { index ->
             val lit by animateColorAsState(
@@ -2576,35 +2719,10 @@ private fun QualityMeter(level: Int, levels: Int) {
             )
             Box(
                 modifier = Modifier
-                    .width(6.dp)
-                    .height(8.dp + 14.dp * index / (levels - 1).coerceAtLeast(1))
+                    .weight(1f)
+                    .height(6.dp + 12.dp * index / (levels - 1).coerceAtLeast(1))
                     .clip(RoundedCornerShape(3.dp))
                     .background(lit),
-            )
-        }
-    }
-}
-
-/** The chosen setting in words: its value, what it is good for, and the size the file will have. */
-@Composable
-private fun EncodingNote(title: String, text: String, size: String?) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.surfaceContainerHighest)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(title, style = MaterialTheme.typography.titleSmallEmphasized, color = scheme.onSurface)
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        if (size != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.export_size_estimate, size),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.primary,
             )
         }
     }

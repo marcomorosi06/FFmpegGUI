@@ -34,12 +34,12 @@ FFmpeg GUI is in alpha: only the latest release gets fixes.
 
 ## Known issues
 
-The FFmpeg runtime is FFmpegKitNext 6.1.1 (FFmpeg 6.1.6). Some of the
-libraries it bundles are older than their latest releases, which fix known
-vulnerabilities in the reading of media and font files. Meanwhile, beyond the
-limits above, fonts embedded in subtitle files are discarded before subtitles
-are burnt in (fonts are picked in the app instead).
-
-The runtime will move to FFmpegKitNext 7.1 before the app leaves alpha.
+The FFmpeg runtime is FFmpegKitNext 9.0.2, built with FFmpeg 9.0.3 (FFmpeg's
+latest 9.0 release, with its security fixes) and the libraries pinned in
+`scripts/ffmpeg-kit-next.lock`. FFmpeg and those libraries run inside the
+app's process, so a flaw in the reading of a media or font file can reach the
+app: beyond the limits above, fonts embedded in subtitle files are still
+discarded before subtitles are burnt in (fonts are picked in the app instead).
+The runtime is rebuilt when FFmpeg or a library publishes a security fix.
 
 As with any media app processing complex file formats, always prefer files from sources you trust.

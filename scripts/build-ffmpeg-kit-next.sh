@@ -26,6 +26,10 @@
 #     same one: CANONICAL_WORK (see below), the folder .github/workflows/ffmpeg-aar.yml
 #     builds the published AAR in. The script says at the end whether its AAR is
 #     the one pinned in scripts/ffmpeg-kit-next-aar.txt;
+#   - a source built with git submodules (libjxl) has them initialised here, at
+#     the commits it records, and each must be the "sub" line of the lock; a
+#     FFmpegKitNext release whose scripts initialise any other submodule is
+#     refused;
 #   - the AAR is packed by FFmpegKitNext's Android project with Gradle: the
 #     Gradle distribution must have the SHA-256 written in the lock, and every
 #     plugin and library Gradle downloads must match
@@ -35,7 +39,7 @@
 # Usage:
 #   scripts/build-ffmpeg-kit-next.sh                     build
 #   scripts/build-ffmpeg-kit-next.sh --clean             build in an empty work folder
-#   scripts/build-ffmpeg-kit-next.sh -- --enable-libvpx  build with more libraries
+#   scripts/build-ffmpeg-kit-next.sh -- --enable-lib-libaom  build with more libraries
 #   scripts/build-ffmpeg-kit-next.sh --write-gradle-verification
 #       writes scripts/ffmpeg-kit-next.verification-metadata.xml from what Gradle
 #       downloads now (no FFmpeg build). Needed once, and again when FFmpegKitNext
@@ -44,10 +48,10 @@
 #       plugin's aapt2 differs). Read the result before committing it: the hashes
 #       it records are trusted from then on.
 #
-# After "--" only --enable-<library> (any library of the lock), --jobs=N,
-# --rebuild-<library> and --reconf-<library> are accepted: options that would
-# take sources from elsewhere (--version-*, --redownload-*, custom libraries)
-# are refused.
+# After "--" only --enable-lib-<library> (any library of the lock), --jobs=N,
+# --rebuild-lib-<library> and --reconf-lib-<library> are accepted: options that
+# would take sources from elsewhere (--lib-version-*, --redownload-lib-*, custom
+# libraries) or skip a step (--skip=, --disable-lib-*) are refused.
 #
 # Environment:
 #   FFMPEG_KIT_WORKDIR  work folder (default: .ffmpeg-kit-next in the project,
@@ -133,29 +137,58 @@ REFETCHED=0
 # What the app uses, and nothing else (see docs/ARCHITECTURE.md, "FFmpeg runtime").
 # The libraries these depend on (libogg, libpng, expat, libuuid, libiconv) are
 # added by FFmpegKitNext itself.
+# freetype brings libjxl in (FFmpegKitNext 9.0 takes Brotli, for WOFF2 fonts,
+# from libjxl's build), so FFmpeg also reads JPEG XL pictures.
 BUILD_OPTIONS=(
-    --enable-gpl                  # x264, x265, xvidcore and vid.stab are GPL
-    --enable-android-media-codec  # h264_mediacodec, the phone's own video encoder
-    --enable-android-zlib         # the system zlib (PNG, TIFF deflate)
-    --enable-x264                 # MP4 / MKV video
-    --enable-x265                 # HEVC video
-    --enable-xvidcore             # AVI video
-    --enable-lame                 # MP3
-    --enable-libvorbis            # OGG
-    --enable-opus                 # Opus
-    --enable-libass               # subtitles burnt in
-    --enable-fontconfig           # fonts found by name (libass, drawtext)
-    --enable-freetype             # drawtext
-    --enable-fribidi              # right-to-left text
-    --enable-harfbuzz             # text shaping
-    --enable-libvidstab           # stabilisation
-    --enable-zimg                 # zscale (HDR to SDR)
-    --enable-dav1d                # AV1 sources (FFmpeg 6.1 has no software AV1 decoder of its own)
-    --disable-arm-v7a             # the app ships arm64-v8a and x86_64 only
-    --disable-arm-v7a-neon
-    --disable-x86
+    --enable-gpl                      # x264, x265, xvidcore and vid.stab are GPL
+    --enable-lib-android-media-codec  # the phone's own video encoders (h264/hevc/av1_mediacodec)
+    --enable-lib-android-zlib         # the system zlib (PNG, TIFF deflate)
+    --enable-lib-x264                 # H.264 video (MP4, MKV)
+    --enable-lib-x265                 # HEVC video
+    --enable-lib-libsvtav1            # AV1 video
+    --enable-lib-libvpx               # VP9 video (WebM)
+    --enable-lib-xvidcore             # AVI video
+    --enable-lib-lame                 # MP3
+    --enable-lib-libvorbis            # OGG
+    --enable-lib-opus                 # Opus
+    --enable-lib-libass               # subtitles burnt in
+    --enable-lib-fontconfig           # fonts found by name (libass, drawtext)
+    --enable-lib-freetype             # drawtext
+    --enable-lib-fribidi              # right-to-left text
+    --enable-lib-harfbuzz             # text shaping
+    --enable-lib-libvidstab           # stabilisation
+    --enable-lib-zimg                 # zscale (HDR to SDR)
+    --enable-lib-dav1d                # AV1 sources (FFmpeg's own AV1 decoder needs a hardware decoder)
+    --disable-arch-arm-v7a            # the app ships arm64-v8a and x86_64 only
+    --disable-arch-arm-v7a-neon
+    --disable-arch-x86
     "--api-level=$API_LEVEL"
 )
+
+# Sources built at a later release of their own than the one FFmpegKitNext asks
+# for, each with its reason: FFmpegKitNext's --lib-version-<source> option, added
+# to BUILD_OPTIONS below. The lock must name the release written here; once
+# FFmpegKitNext asks for it (or a later one) itself, the line has to go.
+#   ffmpeg n9.0.3: the 9.0 branch's security fixes since 9.0.2, among them a
+#   heap overflow in anlmdn on a short last frame (the app's voice clean-up,
+#   FFmpeg commit 2e70a189b902), which 9.0.2 has.
+VERSION_OVERRIDES=(
+    "ffmpeg n9.0.3"
+)
+for override in "${VERSION_OVERRIDES[@]}"; do
+    BUILD_OPTIONS+=("--lib-version-${override%% *}=${override#* }")
+done
+
+# The release VERSION_OVERRIDES names for source $1, or nothing.
+override_of() {
+    local override
+    for override in "${VERSION_OVERRIDES[@]}"; do
+        if [[ "${override%% *}" == "$1" ]]; then
+            echo "${override#* }"
+            return
+        fi
+    done
+}
 
 die() {
     echo "error: $*" >&2
@@ -187,49 +220,62 @@ lock_field() {
 }
 
 # The sources FFmpegKitNext downloads for one build option (it mirrors set_library
-# in its scripts/function.sh). Fails for an --enable option it does not know.
+# in its scripts/function.sh). Fails for an --enable-lib option it does not know.
 sources_for_option() {
     case "$1" in
-        --enable-gpl | --enable-android-media-codec | --enable-android-zlib) ;;
-        --enable-x264) echo x264 ;;
-        --enable-x265) echo x265 ;;
-        --enable-xvidcore) echo xvidcore ;;
-        --enable-libvidstab) echo libvidstab ;;
-        --enable-lame) echo lame libiconv ;;
-        --enable-libvorbis) echo libvorbis libogg ;;
-        --enable-libtheora) echo libtheora libogg libvorbis ;;
-        --enable-opus) echo opus ;;
-        --enable-freetype) echo freetype libpng ;;
-        --enable-fribidi) echo fribidi ;;
-        --enable-harfbuzz) echo harfbuzz freetype libpng ;;
-        --enable-fontconfig) echo fontconfig expat libiconv libuuid freetype libpng ;;
-        --enable-libass) echo libass expat libuuid freetype libpng fribidi fontconfig harfbuzz libiconv ;;
-        --enable-libiconv) echo libiconv ;;
-        --enable-libxml2) echo libxml2 libiconv ;;
-        --enable-zimg) echo zimg ;;
-        --enable-dav1d) echo dav1d ;;
-        --enable-libaom) echo libaom ;;
-        --enable-libvpx) echo libvpx ;;
-        --enable-libwebp) echo libwebp giflib jpeg tiff libpng ;;
-        --enable-kvazaar) echo kvazaar ;;
-        --enable-libilbc) echo libilbc ;;
-        --enable-opencore-amr) echo opencore-amr ;;
-        --enable-openh264) echo openh264 ;;
-        --enable-shine) echo shine ;;
-        --enable-snappy) echo snappy ;;
-        --enable-soxr) echo soxr ;;
-        --enable-speex) echo speex ;;
-        --enable-twolame) echo twolame libsndfile ;;
-        --enable-vo-amrwbenc) echo vo-amrwbenc ;;
-        --enable-rubberband) echo rubberband libsndfile libsamplerate ;;
-        --enable-chromaprint) echo chromaprint ;;
-        --enable-gmp) echo gmp ;;
-        --enable-gnutls) echo gnutls nettle gmp libiconv ;;
-        --enable-openssl) echo openssl ;;
-        --enable-srt) echo srt openssl ;;
-        --enable-sdl) echo sdl ;;
-        --enable-tesseract) echo tesseract leptonica libwebp giflib jpeg tiff libpng ;;
+        --enable-gpl | --enable-lib-android-media-codec | --enable-lib-android-zlib) ;;
+        --enable-lib-x264) echo x264 ;;
+        --enable-lib-x265) echo x265 ;;
+        --enable-lib-xvidcore) echo xvidcore ;;
+        --enable-lib-libvidstab) echo libvidstab ;;
+        --enable-lib-libsvtav1) echo libsvtav1 ;;
+        --enable-lib-libvpx) echo libvpx ;;
+        --enable-lib-libaom) echo libaom ;;
+        --enable-lib-vvenc) echo vvenc ;;
+        --enable-lib-lame) echo lame libiconv ;;
+        --enable-lib-libvorbis) echo libvorbis libogg ;;
+        --enable-lib-libtheora) echo libtheora libogg libvorbis ;;
+        --enable-lib-opus) echo opus ;;
+        --enable-lib-liblc3) echo liblc3 ;;
+        --enable-lib-libjxl) echo libjxl ;;
+        --enable-lib-freetype) echo freetype libpng libjxl ;;
+        --enable-lib-fribidi) echo fribidi ;;
+        --enable-lib-harfbuzz) echo harfbuzz freetype libpng libjxl ;;
+        --enable-lib-fontconfig) echo fontconfig expat libiconv libuuid freetype libpng libjxl ;;
+        --enable-lib-libass) echo libass expat libuuid freetype libpng libjxl fribidi fontconfig harfbuzz libiconv ;;
+        --enable-lib-libiconv) echo libiconv ;;
+        --enable-lib-libxml2) echo libxml2 libiconv ;;
+        --enable-lib-zimg) echo zimg ;;
+        --enable-lib-dav1d) echo dav1d ;;
+        --enable-lib-libwebp) echo libwebp giflib jpeg tiff libpng ;;
+        --enable-lib-kvazaar) echo kvazaar ;;
+        --enable-lib-libilbc) echo libilbc ;;
+        --enable-lib-opencore-amr) echo opencore-amr ;;
+        --enable-lib-openh264) echo openh264 ;;
+        --enable-lib-shine) echo shine ;;
+        --enable-lib-snappy) echo snappy ;;
+        --enable-lib-soxr) echo soxr ;;
+        --enable-lib-speex) echo speex ;;
+        --enable-lib-twolame) echo twolame libsndfile ;;
+        --enable-lib-vo-amrwbenc) echo vo-amrwbenc ;;
+        --enable-lib-rubberband) echo rubberband libsndfile libsamplerate ;;
+        --enable-lib-chromaprint) echo chromaprint ;;
+        --enable-lib-gmp) echo gmp ;;
+        --enable-lib-gnutls) echo gnutls nettle gmp libiconv ;;
+        --enable-lib-openssl) echo openssl ;;
+        --enable-lib-srt) echo srt openssl ;;
+        --enable-lib-sdl) echo sdl ;;
+        --enable-lib-tesseract) echo tesseract leptonica libwebp giflib jpeg tiff libpng ;;
         --enable-*) return 1 ;;
+        *) ;;
+    esac
+}
+
+# The git submodules FFmpegKitNext's build script initialises for source $1
+# (scripts/android/<source>.sh), each with a "sub" line in the lock.
+submodules_of() {
+    case "$1" in
+        libjxl) echo third_party/brotli third_party/highway third_party/skcms ;;
         *) ;;
     esac
 }
@@ -283,6 +329,7 @@ fetch_source() {
     tag="$(lock_field lib "$name" 4)"
     commit="$(lock_field lib "$name" 5)"
     if [[ -d "$dir/.git" ]] && [[ "$(head_of "$dir")" == "$commit" ]]; then
+        fetch_submodules "$name" "$dir"
         return
     fi
     info "Fetching $name ($tag)"
@@ -301,6 +348,72 @@ fetch_source() {
         rm -rf "$dir"
         die "$name $tag is commit ${actual:-unknown} at $url, the lock says $commit: its source changed. Nothing was built from it."
     fi
+    fetch_submodules "$name" "$dir"
+}
+
+# The commit checked out in submodule $2 of the source in $1, or nothing (also
+# when it is not initialised: git would answer with the source's own commit).
+submodule_head_of() {
+    [[ -e "$1/$2/.git" ]] || return 0
+    git -C "$1/$2" rev-parse HEAD 2>/dev/null || true
+}
+
+# Initialises the submodules of source $1 (in $2) that its FFmpegKitNext build
+# script needs, at the commits the source's own commit records, so that the build
+# only finds them there. Each must be the "sub" line of the lock, from the
+# repository written there; anything else deletes the source before it is built.
+fetch_submodules() {
+    local name="$1" dir="$2" path url commit recorded actual
+    for path in $(submodules_of "$name"); do
+        url="$(lock_field sub "$name:$path" 3)" || die "$name:$path is not in $LOCK"
+        commit="$(lock_field sub "$name:$path" 5)"
+        recorded="$(git -C "$dir" ls-tree HEAD -- "$path" | awk '$2 == "commit" { print $3 }')"
+        if [[ "$recorded" != "$commit" ]]; then
+            rm -rf "$dir"
+            die "$name records ${recorded:-no} commit for $path, the lock says $commit. Nothing was built from it."
+        fi
+        if [[ "$(git -C "$dir" config -f .gitmodules --get "submodule.$path.url")" != "$url" ]]; then
+            rm -rf "$dir"
+            die "$name takes $path from another repository than $url (its .gitmodules). Nothing was built from it."
+        fi
+        [[ "$(submodule_head_of "$dir" "$path")" == "$commit" ]] && continue
+        info "Fetching $name's $path"
+        REFETCHED=1
+        git -C "$dir" submodule --quiet update --init -- "$path" || {
+            rm -rf "$dir"
+            die "cannot fetch $name's $path from $url"
+        }
+        actual="$(submodule_head_of "$dir" "$path")"
+        if [[ "$actual" != "$commit" ]]; then
+            rm -rf "$dir"
+            die "$name's $path is commit ${actual:-unknown}, the lock says $commit. Nothing was built from it."
+        fi
+    done
+}
+
+# The FFmpegKitNext build scripts of the sources $* (and its common ones) must
+# initialise no submodule but the ones submodules_of names (fetch_submodules has
+# already put them in place): any other would be fetched by the build, past the
+# lock. (Sources this script does not build, gnutls or libilbc, have their own.)
+check_kit_submodules() {
+    local script name line
+    for script in "$KIT"/scripts/function*.sh "$KIT"/scripts/main-android.sh "$KIT"/scripts/variable.sh "$KIT"/android.sh; do
+        [[ -f "$script" ]] || continue
+        if grep -q 'submodule' "$script"; then
+            die "${script#"$KIT"/} initialises git submodules: check what it fetches, then teach this script about it"
+        fi
+    done
+    for name in "$@"; do
+        script="$KIT/scripts/android/$name.sh"
+        [[ -f "$script" ]] || continue
+        if [[ -z "$(submodules_of "$name")" ]]; then
+            grep -q 'submodule' "$script" || continue
+        else
+            line="git submodule update --init $(submodules_of "$name") || return 1"
+            [[ "$(grep -c 'submodule' "$script")" == 1 ]] && grep -qxF "$line" "$script" && continue
+        fi
+        die "scripts/android/$name.sh initialises git submodules this script does not know: check them, then update submodules_of and the lock's sub lines"
+    done
 }
 
 # Deletes every source folder that is not a locked commit (an unknown one, or one
@@ -323,8 +436,15 @@ drop_unlocked_sources() {
 # ones deleted. FFmpegKitNext's build scripts clean each library before building
 # it anyway, so nothing they need is lost.
 restore_source() {
+    local path
     git -C "$1" reset -q --hard HEAD
     git -C "$1" clean -q -ffdx
+    # Its submodules too (only the ones fetch_submodules put there).
+    for path in $(submodules_of "$(basename "$1")"); do
+        [[ -e "$1/$path/.git" ]] || continue
+        git -C "$1/$path" reset -q --hard HEAD
+        git -C "$1/$path" clean -q -ffdx
+    done
 }
 
 # FFmpegKitNext at the locked commit, its own files put back as the commit has
@@ -369,7 +489,10 @@ check_lock_against_kit() {
         kit_id="$(kit_source_field "$name" 2)"
         kit_type="$(kit_source_field "$name" 3)"
         [[ "$url" == "$kit_url" ]] || die "the lock takes $name from $url, FFmpegKitNext from ${kit_url:-nowhere}"
-        if [[ "$kit_type" == "COMMIT" ]]; then
+        if [[ -n "$(override_of "$name")" ]]; then
+            [[ "$kit_type" == "TAG" && "$kit_id" != "$(override_of "$name")" ]] || die "FFmpegKitNext now asks for $name $kit_id itself: drop it from VERSION_OVERRIDES"
+            [[ "$tag" == "$(override_of "$name")" ]] || die "VERSION_OVERRIDES asks for $name $(override_of "$name"), the lock says $tag"
+        elif [[ "$kit_type" == "COMMIT" ]]; then
             [[ "$tag" == "-" && "$commit" == "$kit_id" ]] || die "FFmpegKitNext asks for $name commit $kit_id, the lock says $tag $commit"
         else
             [[ "$tag" == "$kit_id" ]] || die "FFmpegKitNext asks for $name $kit_id, the lock says $tag"
@@ -413,18 +536,23 @@ stamp_gradle_distributions() {
 
 # The Gradle settings of the work folder, written anew each run: nothing left in
 # its init.d or gradle.properties takes part. The init script keeps the unit tests
-# of FFmpegKitNext's Android project from running: they do not change the AAR, and
-# a test framework may download what it needs outside Gradle's dependency
-# verification (later FFmpegKitNext releases use Robolectric, which fetches its
-# Android jars by itself and trusts any copy in ~/.m2). What the tests compile is
-# still resolved, and checked, by Gradle.
+# of FFmpegKitNext's Android project from being compiled or run: they do not change
+# the AAR, and their test framework (Robolectric, since FFmpegKitNext 7.1) fetches
+# Android jars by itself, outside Gradle's dependency verification, and trusts any
+# copy in ~/.m2. With every unit test task off, none of it is even resolved.
 prepare_gradle_home() {
     rm -rf "$GRADLE_USER_HOME/init.d" "$GRADLE_USER_HOME/gradle.properties"
     mkdir -p "$GRADLE_USER_HOME/init.d"
     cat >"$GRADLE_USER_HOME/init.d/build-ffmpeg-kit-next.gradle" <<'EOF'
 // Written by scripts/build-ffmpeg-kit-next.sh on each run.
+// No unit test is compiled or run: every task of theirs is off, so nothing
+// they need (Robolectric and the Android jars it fetches) is ever resolved.
 allprojects {
-    tasks.withType(Test).configureEach { enabled = false }
+    tasks.configureEach { task ->
+        if (task instanceof Test || task.name.contains('UnitTest')) {
+            task.enabled = false
+        }
+    }
 }
 EOF
 }
@@ -516,7 +644,7 @@ prepare_prebuilt() {
 # Every source the build used must still be the locked commit. Prints what is
 # wrong, if anything.
 built_sources_problem() {
-    local dir name commit actual
+    local dir name commit actual path
     for dir in "$KIT"/src/*/; do
         [[ -d "$dir" ]] || continue
         name="$(basename "$dir")"
@@ -529,6 +657,14 @@ built_sources_problem() {
             echo "$name was built from ${actual:-an unknown commit}, the lock says $commit"
             return
         fi
+        for path in $(submodules_of "$name"); do
+            commit="$(lock_field sub "$name:$path" 5)"
+            actual="$(submodule_head_of "${dir%/}" "$path")"
+            if [[ "$actual" != "$commit" ]]; then
+                echo "$name's $path was built from ${actual:-an unknown commit}, the lock says $commit"
+                return
+            fi
+        done
     done
     actual="$(head_of "$KIT/.tmp/source/config")"
     if [[ "$actual" != "$(lock_field lib config 5)" ]]; then
@@ -569,13 +705,13 @@ done
 EXTRA_ENABLES=()
 for option in ${EXTRA_OPTIONS[@]+"${EXTRA_OPTIONS[@]}"}; do
     case "$option" in
-        --enable-*)
+        --enable-lib-*)
             sources_for_option "$option" >/dev/null || die "$option is not a library this script knows (see sources_for_option)"
             EXTRA_ENABLES+=("$option")
             ;;
-        --jobs=* | --rebuild-* | --reconf-*) ;;
+        --jobs=[0-9]* | --rebuild-lib-* | --reconf-lib-*) ;;
         *)
-            die "$option is not accepted: only --enable-<library>, --jobs=N, --rebuild-<library> and --reconf-<library>"
+            die "$option is not accepted: only --enable-lib-<library>, --jobs=N, --rebuild-lib-<library> and --reconf-lib-<library>"
             ;;
     esac
 done
@@ -604,8 +740,11 @@ SOURCES="ffmpeg cpu-features"
 for option in "${BUILD_OPTIONS[@]}" ${EXTRA_ENABLES[@]+"${EXTRA_ENABLES[@]}"}; do
     SOURCES="$SOURCES $(sources_for_option "$option")"
 done
+SOURCES="$(echo "$SOURCES" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')"
+# shellcheck disable=SC2086 # one word per source
+check_kit_submodules $SOURCES
 drop_unlocked_sources
-for name in $(echo "$SOURCES" | tr ' ' '\n' | grep -v '^$' | sort -u); do
+for name in $SOURCES; do
     fetch_source "$name" "$KIT/src/$name"
 done
 fetch_source config "$KIT/.tmp/source/config"

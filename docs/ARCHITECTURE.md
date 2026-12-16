@@ -140,7 +140,7 @@ and reversal before they are burnt in. It also drops what a SubStation Alpha
 script carries embedded (its `[Fonts]` and `[Graphics]` sections): FFmpeg's
 `subtitles` filter has libass extract such fonts, and FreeType would parse
 them inside the app's process, where a crafted one could reach a bug of its
-(CVE-2025-27363 affects the FreeType 2.13.0 of FFmpegKitNext 6.1.1). Fonts are
+(CVE-2025-27363 affected the FreeType 2.13.0 of FFmpegKitNext 6.1.1). Fonts are
 picked in the app instead, or come from the phone.
 
 ### Placed sounds
@@ -280,7 +280,20 @@ How an audio file is encoded is `AudioEncoding` (bitrate of the lossy
 formats, bit depth of WAV and FLAC, sample rate; Opus always runs at 48 kHz),
 set in the export sheet: each choice says what it is good for, a five-bar meter shows where
 the bitrate sits, and the file's size is estimated (lossy formats, and WAV at
-a chosen sample rate).
+a chosen sample rate) among the facts of the sheet's header.
+
+The export sheet (`ExportSheet.kt`) is the same for every editor and is drawn
+like the app's lists: a header on a card washed with the colour of the
+format's kind (its badge, "Export" in the display face, and the facts of the
+file in pills: its length, its estimated size, HDR, a .srt beside it, the
+quality of a picture), then the settings in groups of rows that touch (Picture,
+Sound, File: `ExportGroup`, the rows of `ListRows.kt`), each row with a morphing
+badge, its title, the chosen value in a pill when the buttons do not already
+say it, the choices under it and a note on what the choice is good for
+(`ExportSetting`). The switches (Keep HDR, the .srt file) are the settings
+page's own rows. The buttons of a connected choice shrink a long label a little
+rather than cut it ("Original"), and the sample rates show numbers only, their
+unit in the pill.
 
 The audio panels lean on `ValueSlider` (`ui/expressive/Panels.kt`): with a
 `ValueInput` (unit, scale, step) it gets - and + buttons that repeat while held
@@ -2310,8 +2323,8 @@ above guards it like any other dependency.
 
 ## Hardware video encoding
 
-The bundled FFmpeg (n6.1, built with `--enable-mediacodec --enable-jni`) has
-the MediaCodec encoders. FFmpeg 6.1's `h264_mediacodec` copies each frame into
+The bundled FFmpeg (built with `--enable-mediacodec --enable-jni`) has the
+MediaCodec encoders. Its `h264_mediacodec` copies each frame into
 the encoder's input buffer packed its own way; a chip that reads frames
 another way makes a video torn into coloured streaks, with no error anywhere.
 An emulation of FFmpeg's packing in Kotlin did not predict it on a real phone,
@@ -2333,7 +2346,8 @@ through). The first way that passes on both sizes becomes `HardwareEncoder`
 (codec name, pixel format, size step). The switch that turns the chip on can
 only be turned on once a test has passed; a test that passes turns it on, one
 that fails turns it off. The result is kept in the app's preferences, keyed by
-the system build, so a system update asks for a new test. A test cannot start
+the system build and FFmpeg's version, so a system update, or an app update
+with another FFmpeg, asks for a new test. A test cannot start
 while an export runs.
 
 With a calibrated encoder and the setting on, `CommandBuilder` encodes the picture
@@ -3499,25 +3513,33 @@ history entry, laying the command out, renaming a file) can be undone.
 ## FFmpeg runtime
 
 The original FFmpegKit was retired and its binaries removed from Maven Central.
-The project uses **FFmpegKitNext** 6.1.1
+The project uses **FFmpegKitNext** 9.0.2
 ([arthenica/ffmpeg-kit-next](https://github.com/arthenica/ffmpeg-kit-next)),
 the official continuation by FFmpegKit's author: LGPL 3.0, GPL 3.0 with the GPL
 libraries enabled, same `com.arthenica.ffmpegkit` API (now written in Kotlin),
-FFmpeg n6.1.6. It publishes **source only**, so the AAR is built here, from
-pinned sources, and never downloaded:
+built with FFmpeg n9.0.3 (FFmpegKitNext 9.0.2 asks for n9.0.2; 9.0.3 brings the
+9.0 branch's security fixes, among them a heap overflow in `anlmdn`, the voice
+clean-up, on a short last frame, which crashed the app's process). It publishes
+**source only**, so the AAR is built here, from pinned sources, and never
+downloaded:
 
 - `scripts/ffmpeg-kit-next.lock` pins FFmpegKitNext and every source its Android
-  build may download (FFmpeg and each external library) to a commit. The
-  commits of FFmpeg, libass, dav1d, freetype, harfbuzz, fribidi, opus, vorbis,
-  ogg, zimg, vid.stab, expat, libpng, cpu_features and x264 were checked against
-  the upstream projects' own repositories.
+  build may download (FFmpeg and each external library) to a commit, and the
+  git submodules libjxl is built with (Brotli, Highway, skcms) too. The commits
+  of FFmpeg, libass, dav1d, freetype, harfbuzz, fribidi, opus, vorbis, ogg,
+  zimg, vid.stab, expat, libpng, cpu_features, libjxl, SVT-AV1, libvpx and x264
+  were checked against the upstream projects' own repositories. A source can be
+  built at a later release of its own than FFmpegKitNext asks for
+  (`VERSION_OVERRIDES` in the build script, FFmpegKitNext's
+  `--lib-version-<source>`): FFmpeg is, for the reason above.
 - `scripts/build-ffmpeg-kit-next.sh` clones FFmpegKitNext at the locked commit,
   checks that the lock says what its `scripts/source.sh` asks for, fetches the
-  sources the build needs and checks each commit **before** anything is
-  compiled, runs `nix-android.sh -p android-r27d` (the toolchain, Android SDK,
+  sources the build needs (and libjxl's submodules, at the commits libjxl
+  records; a FFmpegKitNext release whose scripts initialise any other submodule
+  is refused) and checks each commit **before** anything is compiled, runs `nix-android.sh -p android-r27d` (the toolchain, Android SDK,
   NDK r27d and CMake, pinned by FFmpegKitNext's `flake.lock`), checks every
   source the build used again and only then copies the AAR to
-  `media/libs/ffmpeg-kit-next-6.1.1.aar`, with a `.provenance.txt` beside it
+  `media/libs/ffmpeg-kit-next-9.0.2.aar`, with a `.provenance.txt` beside it
   (its SHA-256, the commits, the options). `media/libs/` is ignored by git.
 - What could slip past those checks is closed off too:
   - the script runs again with a clean environment (`KEEP_ENV`): FFmpegKitNext
@@ -3559,26 +3581,29 @@ pinned sources, and never downloaded:
     take part;
   - that Gradle home is set up anew each run: its `gradle.properties` only
     sets `org.gradle.dependency.verification=strict` (nothing can make the
-    verification lenient or turn it off), and its only init script keeps the
-    project's unit tests from running. They do not change the AAR, and a test
-    framework can download what it needs outside Gradle's verification (later
-    FFmpegKitNext releases use Robolectric, which fetches Android jars by
-    itself and trusts any copy in `~/.m2`). What the tests compile is still
-    resolved and checked by Gradle.
+    verification lenient or turn it off), and its only init script turns off
+    every unit test task of the project, compiling included. The tests do not
+    change the AAR, and their framework (Robolectric, since FFmpegKitNext 7.1)
+    fetches Android jars by itself, outside Gradle's verification, and trusts
+    any copy in `~/.m2`: with the tasks off, none of it is even resolved.
 - `settings.gradle.kts` serves that AAR as `com.arthenica:ffmpeg-kit-next`, from
   `media/libs` only (`exclusiveContent`). `verifyFfmpegKitNext` (in
   `media/build.gradle.kts`, before every build) fails if the AAR is missing,
   lacks one of the two ABIs, or if FFmpeg's libraries are not aligned for 16 KB
   pages. Its only dependency, `smart-exception-java`, comes from Maven Central.
-- The build enables only what the app uses: x264, x265, xvidcore (GPL), lame,
-  vorbis, opus, libass with fontconfig, freetype, fribidi and harfbuzz
-  (subtitles and `drawtext`), vid.stab, zimg (`zscale`), dav1d (AV1 sources:
-  FFmpeg 6.1 has no AV1 software decoder of its own), Android MediaCodec
-  (`h264_mediacodec`) and the system zlib. Nothing network-related (no gnutls,
-  openssl or srt). A hand-written command can use any of FFmpeg's built-in
-  codecs and filters, but not libraries left out (libvpx, libaom, ...): add
-  one with `scripts/build-ffmpeg-kit-next.sh -- --enable-libvpx`; its source is
-  checked against the lock like the others.
+- The build enables only what the app uses: x264, x265, xvidcore (GPL),
+  SVT-AV1 (AV1 video) and libvpx (VP9, for WebM), lame, vorbis, opus, libass
+  with fontconfig, freetype, fribidi and harfbuzz (subtitles and `drawtext`),
+  vid.stab, zimg (`zscale`), dav1d (AV1 sources: FFmpeg's own AV1 decoder needs
+  a hardware decoder), Android MediaCodec (`h264_mediacodec`, `hevc_mediacodec`,
+  `av1_mediacodec`) and the system zlib. freetype brings libjxl with it
+  (FFmpegKitNext 9.0 takes Brotli, for WOFF2 fonts, from libjxl's build), so
+  FFmpeg reads JPEG XL pictures too. Nothing network-related (no gnutls, openssl
+  or srt). A hand-written command can use any of FFmpeg's built-in codecs and
+  filters, but not libraries left out (libaom, ...): add one with
+  `scripts/build-ffmpeg-kit-next.sh -- --enable-lib-libaom`; its source is
+  checked against the lock like the others. (FFmpegKitNext 9.0 renamed the
+  options: `--enable-lib-<library>`.)
 
 The first build can take an hour or more and needs Nix on Linux (not NixOS) or
 macOS; later builds reuse the checked sources in `.ffmpeg-kit-next/`.
@@ -3638,11 +3663,20 @@ and the release key stays on the maintainer's machine:
   symbols that neither its dependencies nor the Android system libraries define.
 
 The version number selects the FFmpeg line (6.1.x = FFmpeg 6.1, 7.1.x, 8.1.x,
-9.0.x): the filter graphs here were verified against FFmpeg 6.1 (`scale2ref` in
-particular is deprecated in later majors), so moving line means re-running the
-command checks. To move: change the `kit` line of the lock, regenerate its
-`lib` lines from that release's `scripts/source.sh` (the build script refuses a
-lock that disagrees with it), check them, and change `ffmpegKitNext` in
+9.0.x), so moving line means running the commands again. For the move from 6.1
+to 9.0, every command the core tests make (244 different ones: exports, looks,
+keys, stacks, speed, transitions, sound, pictures) was run with FFmpeg 6.1.1 and
+with FFmpeg 9.0 (both built with the app's libraries) on test media, and the
+results compared. 9.0.2 broke one: `anlmdn` wrote past the end of the stream's
+last, shorter frame (heap corruption, then a crash), fixed by FFmpeg in 9.0.3,
+which is the FFmpeg built. Everything else (the `scale2ref` of the keys
+included, deprecated but still there) gives the same result; the commands that
+fail with both are the ones that need the phone (MediaCodec) or files the test
+did not make. To move: change the `kit` line of the lock, regenerate its `lib`
+lines from that release's `scripts/source.sh` (the build script refuses a lock
+that disagrees with it), its `sub` lines, check them, review
+`VERSION_OVERRIDES`, `BUILD_OPTIONS` and `sources_for_option` against its
+`scripts/function.sh`, and change `ffmpegKitNext` in
 `gradle/libs.versions.toml`.
 
 Only `:media` references it (`FfmpegKitExecutor`, `AndroidMetadataReader`,

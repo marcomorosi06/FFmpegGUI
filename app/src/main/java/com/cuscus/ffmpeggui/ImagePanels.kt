@@ -2,6 +2,11 @@
 
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.settings.SettingsRow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.AspectRatio
 import com.cuscus.ffmpeggui.ui.expressive.peeksSheet
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
@@ -912,9 +917,11 @@ internal fun ImageBorderPanel(border: ImageBorder?, onChange: ImageChange) {
 private val OUTPUT_SIDES = listOf(0, 4096, 2048, 1080, 720)
 
 /**
- * Size and quality of the picture file: the longer side ([OUTPUT_SIDES] that
- * make it smaller than [fullWidth] x [fullHeight]), the quality of a lossy
- * format, and the size that comes out.
+ * Size and quality of the picture file, as the export sheet's Picture group:
+ * the longer side ([OUTPUT_SIDES] that make it smaller than [fullWidth] x
+ * [fullHeight]) with the size that comes out in its pill, the quality of a
+ * lossy format (or a row saying that nothing is lost), and a row when Android
+ * writes the file.
  */
 @Composable
 internal fun ImageOutputSettings(
@@ -925,59 +932,80 @@ internal fun ImageOutputSettings(
     onChange: ImageChange,
     enabled: Boolean,
 ) {
+    val tones = exportTones()
     val longer = maxOf(fullWidth, fullHeight)
     val sides = OUTPUT_SIDES.filter { it == 0 || it < longer }
     val (outW, outH) = outputSize(fullWidth, fullHeight, output.maxSide)
-    PanelCard {
-        SectionLabel(stringResource(R.string.image_export_size))
-        ConnectedChoiceGroup(
-            options = sides,
-            selected = output.maxSide.takeIf { it in sides } ?: 0,
-            label = { side -> if (side == 0) stringResource(R.string.image_size_original) else stringResource(R.string.image_size_side, side) },
-            onSelect = { side -> onChange(null) { it.copy(output = it.output.copy(maxSide = side)) } },
-            enabled = enabled,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PanelHint(stringResource(R.string.image_size_hint), modifier = Modifier.weight(1f))
-            Spacer(modifier = Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.image_size_value, outW, outH),
-                    style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+    ExportGroup(
+        title = stringResource(R.string.export_group_picture),
+        rows = buildList<@Composable (Shape) -> Unit> {
+            add { shape ->
+                ExportSetting(
+                    shape = shape,
+                    icon = Icons.Rounded.AspectRatio,
+                    badge = MaterialShapes.Cookie9Sided,
+                    colors = tones.picture,
+                    title = stringResource(R.string.image_export_size),
+                    value = stringResource(R.string.image_size_value, outW, outH),
+                    note = stringResource(R.string.image_size_hint),
+                ) {
+                    ConnectedChoiceGroup(
+                        options = sides,
+                        selected = output.maxSide.takeIf { it in sides } ?: 0,
+                        label = { side -> if (side == 0) stringResource(R.string.image_size_original) else stringResource(R.string.image_size_side, side) },
+                        onSelect = { side -> onChange(null) { it.copy(output = it.output.copy(maxSide = side)) } },
+                        enabled = enabled,
+                    )
+                }
             }
-        }
-    }
-    if (format.hasImageQuality) {
-        PanelCard {
-            ValueSlider(
-                label = stringResource(R.string.image_export_quality),
-                valueText = stringResource(R.string.value_percent, (output.quality * 100).roundToInt()),
-                value = output.quality,
-                onValueChange = { v -> onChange("quality") { it.copy(output = it.output.copy(quality = v)) } },
-                valueRange = 0.1f..1f,
-                defaultValue = 0.9f,
-                enabled = enabled,
-            )
-            PanelHint(stringResource(R.string.image_quality_hint))
-        }
-    } else {
-        PanelCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(12.dp))
-                PanelHint(stringResource(R.string.image_lossless))
+            if (format.hasImageQuality) {
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.Tune,
+                        badge = MaterialShapes.SoftBurst,
+                        colors = tones.picture,
+                        title = null,
+                        value = null,
+                        note = stringResource(R.string.image_quality_hint),
+                    ) {
+                        ValueSlider(
+                            label = stringResource(R.string.image_export_quality),
+                            valueText = stringResource(R.string.value_percent, (output.quality * 100).roundToInt()),
+                            value = output.quality,
+                            onValueChange = { v -> onChange("quality") { it.copy(output = it.output.copy(quality = v)) } },
+                            valueRange = 0.1f..1f,
+                            defaultValue = 0.9f,
+                            enabled = enabled,
+                        )
+                    }
+                }
+            } else {
+                add { shape ->
+                    SettingsRow(
+                        shape = shape,
+                        icon = Icons.Rounded.Verified,
+                        title = stringResource(R.string.image_lossless_title),
+                        summary = stringResource(R.string.image_lossless),
+                        badge = MaterialShapes.Clover4Leaf,
+                        colors = tones.picture,
+                    )
+                }
             }
-        }
-    }
-    if (format.needsPlatformEncoder) {
-        PanelCard { PanelHint(stringResource(R.string.image_webp_note)) }
-    }
+            if (format.needsPlatformEncoder) {
+                add { shape ->
+                    SettingsRow(
+                        shape = shape,
+                        icon = Icons.Rounded.PhoneAndroid,
+                        title = stringResource(R.string.image_webp_title),
+                        summary = stringResource(R.string.image_webp_note),
+                        badge = MaterialShapes.Cookie6Sided,
+                        colors = tones.file,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** Size of a [width] x [height] picture once its longer side is at most [maxSide] (0 = as it is). */
