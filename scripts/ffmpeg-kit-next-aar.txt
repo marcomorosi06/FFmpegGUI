@@ -12,6 +12,6 @@
 # is this very file.
 #
 # "-" means it is not published yet.
-url    -
-sha256 -
-inputs -
+url    https://github.com/marcomorosi06/FFmpegGUI/releases/download/ffmpeg-kit-next-9.0.2-de5175f8d7d5/ffmpeg-kit-next-9.0.2.aar
+sha256 de5175f8d7d58b51d42bebbed0ac3bc1e57f478301f575dae8a3e53d946d0653
+inputs e91cc8358cd1fa3eeb5186cee561c1be688f6f52cbb2115086ea073010fd5888
