@@ -2432,18 +2432,6 @@ internal fun ExportDialog(
         } else if (audioOnly) {
             AudioEncodingSettings(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, tones = tones, durationMs = durationMs)
         } else {
-            if (codecs.isNotEmpty()) {
-                VideoCodecGroup(
-                    format = format,
-                    codecs = codecs,
-                    choice = videoEncoding,
-                    onChoice = onVideoEncoding,
-                    // HDR kept is HEVC in 10 bits, whatever the codec chosen.
-                    hdrKept = hdrKeepable && keepHdr,
-                    enabled = !isManualMode,
-                    tones = tones,
-                )
-            }
             ExportGroup(
                 title = stringResource(R.string.export_group_picture),
                 rows = buildList<@Composable (Shape) -> Unit> {
@@ -2595,6 +2583,23 @@ internal fun ExportDialog(
                 }
             },
         )
+        // The codecs last, just before the command: size, frame rate, quality and
+        // the sound's bitrate matter to most; the codec is in the header's facts.
+        if (!gifMode && audioOnly) {
+            SoundCodecGroup(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, tones = tones)
+        }
+        if (!gifMode && !audioOnly && codecs.isNotEmpty()) {
+            VideoCodecGroup(
+                format = format,
+                codecs = codecs,
+                choice = videoEncoding,
+                onChoice = onVideoEncoding,
+                // HDR kept is HEVC in 10 bits, whatever the codec chosen.
+                hdrKept = hdrKeepable && keepHdr,
+                enabled = !isManualMode,
+                tones = tones,
+            )
+        }
     }
 }
 
@@ -2848,8 +2853,8 @@ private fun audioFileBytes(format: OutputFormat, encoding: AudioEncoding, durati
 private fun lossyBytes(kbps: Int, durationMs: Long): Long = kbps * 1000L / 8L * durationMs / 1000L
 
 /**
- * How an audio file is encoded, as the sheet's Sound group: the bitrate of a
- * lossy format, the bit depth of a lossless one, and the sample rate (Opus
+ * How an audio file is encoded, as the sheet's Sound group (its codec comes
+ * last, in SoundCodecGroup): the bitrate of a lossy format, the bit depth of a lossless one, and the sample rate (Opus
  * always works at 48 kHz). Each says in its pill what is chosen and in its note
  * what that is good for; a meter of five bars shows where the bitrate sits.
  * Bitrates and sample rates are those the format's encoder takes
@@ -2868,29 +2873,8 @@ private fun AudioEncodingSettings(
     ExportGroup(
         title = stringResource(R.string.export_group_sound),
         rows = buildList<@Composable (Shape) -> Unit> {
+            // The codec (AAC or Apple Lossless in an M4A) is chosen in SoundCodecGroup, last.
             val alac = format == OutputFormat.M4A && encoding.alac
-            if (format == OutputFormat.M4A) {
-                // AAC, or the sound exactly in the same file (Apple Lossless).
-                add { shape ->
-                    ExportSetting(
-                        shape = shape,
-                        icon = Icons.Rounded.MusicNote,
-                        badge = MaterialShapes.Cookie12Sided,
-                        colors = tones.sound,
-                        title = stringResource(R.string.export_codec_sound),
-                        value = null,
-                        note = stringResource(if (alac) R.string.codec_note_alac else R.string.codec_note_aac_file),
-                    ) {
-                        ConnectedChoiceGroup(
-                            options = listOf(false, true),
-                            selected = alac,
-                            label = { stringResource(if (it) R.string.codec_alac else R.string.codec_aac) },
-                            onSelect = { lossless -> onEncoding { it.copy(alac = lossless) } },
-                            enabled = enabled,
-                        )
-                    }
-                }
-            }
             val rates = if (alac) emptyList() else EncodingChoices.bitrates(format)
             if (rates.isNotEmpty()) {
                 val chosen = encoding.bitrateKbps.coerceIn(rates.first(), rates.last())
@@ -2993,6 +2977,46 @@ private fun AudioEncodingSettings(
                         )
                     }
                 }
+            }
+        },
+    )
+}
+
+/**
+ * The codec of a sound file, as the sheet's Codec group, the last before the
+ * command (bitrate, depth and rate matter to most): in an M4A, AAC or the
+ * sound exactly as it is (Apple Lossless). Nothing for the other formats,
+ * whose codec is the format.
+ */
+@Composable
+private fun SoundCodecGroup(
+    format: OutputFormat,
+    encoding: AudioEncoding,
+    onEncoding: ((AudioEncoding) -> AudioEncoding) -> Unit,
+    enabled: Boolean,
+    tones: ExportTones,
+) {
+    if (format != OutputFormat.M4A) return
+    val alac = encoding.alac
+    ExportGroup(
+        title = stringResource(R.string.export_group_codec),
+        rows = listOf<@Composable (Shape) -> Unit> { shape ->
+            ExportSetting(
+                shape = shape,
+                icon = Icons.Rounded.MusicNote,
+                badge = MaterialShapes.Cookie12Sided,
+                colors = tones.sound,
+                title = stringResource(R.string.export_codec_sound),
+                value = null,
+                note = stringResource(if (alac) R.string.codec_note_alac else R.string.codec_note_aac_file),
+            ) {
+                ConnectedChoiceGroup(
+                    options = listOf(false, true),
+                    selected = alac,
+                    label = { stringResource(if (it) R.string.codec_alac else R.string.codec_aac) },
+                    onSelect = { lossless -> onEncoding { it.copy(alac = lossless) } },
+                    enabled = enabled,
+                )
             }
         },
     )

@@ -2413,6 +2413,11 @@ done screen says which one made the file (`VideoEncoderUse`).
 
 ## Video codecs
 
+The export sheet puts the codecs last, in a Codec group just before the
+command (the video's picture and sound codecs, an M4A's AAC or Apple
+Lossless): what most people choose (size, frame rate, quality, bitrate) comes
+first, and the codec chosen is in the header's facts at a glance.
+
 An MP4 or MKV is encoded in the codec chosen in the export sheet's Codec group
 (`EncodingSettings.videoCodec`, `VideoCodec`; the app keeps it in
 `ConversionSettings.videoEncoding`): H.264 (x264, or the phone's encoder when it
