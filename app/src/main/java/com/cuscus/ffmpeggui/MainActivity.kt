@@ -912,16 +912,23 @@ class MainActivity : ComponentActivity() {
                             // for it, on top of this one, as many deep as wanted; the map says where one is.
                             val stackSteps by vm.editorStack.collectAsState()
                             val nestedApply by vm.nestedApply.collectAsState()
-                            // Where the user asked to go (the hops from the project), while it is asked
-                            // whether to lose the changes of the editors left on the way.
-                            var goTo by remember { mutableStateOf<List<com.cuscus.ffmpeggui.core.stack.StackHop>?>(null) }
-                            val go: (List<com.cuscus.ffmpeggui.core.stack.StackHop>) -> Unit = { hops ->
-                                if (vm.stackChangedAbove(vm.stackLevelTowards(hops))) {
-                                    goTo = hops
-                                } else {
-                                    vm.navigateStack(hops)
-                                }
+                            // Drafts (see core.stack.Drafts): the parts of this editor they hold, how many
+                            // hold changes not applied, and the last change refused because of one.
+                            val heldParts by vm.heldParts.collectAsState()
+                            val pendingDrafts by vm.pendingDrafts.collectAsState()
+                            var refusal by remember { mutableStateOf<com.cuscus.ffmpeggui.conversion.HeldRefusal?>(null) }
+                            LaunchedEffect(vm) { vm.heldRefusals.collect { refusal = it } }
+                            // The changes not applied about to be thrown away (asked first): the way to their
+                            // editor, its name, and how many further up go with them.
+                            var discardAsk by remember { mutableStateOf<Triple<List<com.cuscus.ffmpeggui.core.stack.StackHop>, String, Int>?>(null) }
+                            val askDiscard: (List<com.cuscus.ffmpeggui.core.stack.StackHop>, String) -> Unit = { way, title ->
+                                discardAsk = Triple(way, title, vm.draftsFurtherUp(way))
                             }
+                            // Applying while editors further up hold changes not applied: asked first.
+                            var applyAsk by remember { mutableStateOf(0) }
+                            // Anywhere on the map (the hops from the project): the editors left on the way are
+                            // kept as drafts, so nothing is lost and nothing needs asking.
+                            val go: (List<com.cuscus.ffmpeggui.core.stack.StackHop>) -> Unit = { hops -> vm.navigateStack(hops) }
                             val stackBack: () -> Unit = { go(vm.stackHops().dropLast(1)) }
                             // The map of the editors, open over the editor.
                             var mapOpen by remember { mutableStateOf(false) }
@@ -931,9 +938,28 @@ class MainActivity : ComponentActivity() {
                                 nested = stackSteps.isNotEmpty(),
                                 canOpen = vm::canOpenNested,
                                 onOpen = { clipId, kind -> vm.openNested(clipId, kind) },
-                                onApply = vm::applyNested,
+                                onApply = {
+                                    val above = vm.draftsAboveHere()
+                                    if (above > 0) applyAsk = above else vm.applyNested()
+                                },
                                 steps = stackSteps,
                                 onShowMap = { mapOpen = true },
+                                held = heldParts,
+                                heldBy = vm::heldBy,
+                                onGo = { way ->
+                                    refusal = null
+                                    go(way)
+                                },
+                                onDiscard = { way ->
+                                    refusal = null
+                                    askDiscard(way, vm.heldBy(
+                                        com.cuscus.ffmpeggui.core.stack.HeldPart(way.last().partId, way.last().kind.part),
+                                    )?.title.orEmpty())
+                                },
+                                refusal = refusal,
+                                onRefusalSeen = { refusal = null },
+                                pendingDrafts = pendingDrafts,
+                                hasMap = remember(stackSteps, s, heldParts, pendingDrafts) { vm.hasMap() },
                             )
                             // Each editor of the stack keeps its own state (the clip selected, the tool open)
                             // while one is open on top of it; what is left for good forgets it.
@@ -1230,8 +1256,8 @@ class MainActivity : ComponentActivity() {
                             )
                             }
                             if (mapOpen) {
-                                // Built again as the editors change (an apply, a clip cut).
-                                val graph = remember(stackSteps, s) { vm.stackGraph() }
+                                // Built again as the editors change (an apply, a clip cut, a draft thrown away).
+                                val graph = remember(stackSteps, s, heldParts, pendingDrafts) { vm.stackGraph() }
                                 StackGraphSheet(
                                     graph = graph,
                                     onDismiss = { mapOpen = false },
@@ -1239,18 +1265,29 @@ class MainActivity : ComponentActivity() {
                                         mapOpen = false
                                         go(hops)
                                     },
+                                    onDiscard = { node -> askDiscard(node.path, node.title) },
                                 )
                             }
-                            goTo?.let { hops ->
-                                val level = vm.stackLevelTowards(hops)
-                                LeaveStackDialog(
-                                    editors = (stackSteps.size - 1 - level).coerceAtLeast(1),
-                                    toTitle = stackSteps.getOrNull(level)?.title.orEmpty(),
-                                    onLeave = {
-                                        goTo = null
-                                        vm.navigateStack(hops)
+                            discardAsk?.let { (way, title, others) ->
+                                DiscardDraftDialog(
+                                    title = title,
+                                    others = others,
+                                    onDiscard = {
+                                        discardAsk = null
+                                        // The editor open now, or a draft elsewhere on the map.
+                                        if (way == vm.stackHops()) vm.discardHere() else vm.discardDraft(way)
                                     },
-                                    onStay = { goTo = null },
+                                    onKeep = { discardAsk = null },
+                                )
+                            }
+                            if (applyAsk > 0) {
+                                ApplyPastDraftsDialog(
+                                    drafts = applyAsk,
+                                    onApply = {
+                                        applyAsk = 0
+                                        vm.applyNested()
+                                    },
+                                    onKeep = { applyAsk = 0 },
                                 )
                             }
                         }

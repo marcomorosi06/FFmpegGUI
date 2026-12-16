@@ -851,7 +851,7 @@ fun ImageEditorScreen(
                 if (applyHere == null) showExport = true
             },
             applies = stack?.nested == true,
-            stackSteps = stack?.steps?.takeIf { it.size >= 2 },
+            stackSteps = stack?.shownPath,
             onStackMap = { stack?.onShowMap?.invoke() },
         )
     }
@@ -1318,17 +1318,12 @@ fun ImageEditorScreen(
                         OpenInPanel(
                             partId = target.first,
                             kinds = target.second,
-                            editing = EditorStackEditing(
-                                nested = editing.nested,
-                                canOpen = editing.canOpen,
-                                // The panel closes first: coming back to this editor, it is not open any more.
+                            // The panel closes first: coming back to this editor, it is not open any more.
+                            editing = editing.copy(
                                 onOpen = { id, kind ->
                                     selectedTool = null
                                     editing.onOpen(id, kind)
                                 },
-                                onApply = editing.onApply,
-                                steps = editing.steps,
-                                onShowMap = editing.onShowMap,
                             ),
                             edited = target.third,
                         )
@@ -1649,6 +1644,17 @@ fun ImageEditorScreen(
                     toolsPane(Modifier.fillMaxWidth().height(toolsHeight))
                 }
             }
+            // A part being edited further up the map (a picture laid over, or the picture itself),
+            // selected or just refused a change: where, and the ways out (see core.stack.Drafts).
+            val selectedHeld = listOfNotNull(
+                selectedSticker?.takeIf { !it.isPhoto }?.id?.let { com.cuscus.ffmpeggui.core.stack.HeldPart(it, com.cuscus.ffmpeggui.core.stack.NestedPart.OVERLAY) },
+                clip?.id?.let { com.cuscus.ffmpeggui.core.stack.HeldPart(it, com.cuscus.ffmpeggui.core.stack.NestedPart.CLIP) },
+            ).firstOrNull { it in stack?.held.orEmpty() }
+            HeldPartNotice(
+                stack = stack,
+                selected = selectedHeld,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = EDITOR_TOP_BAR_HEIGHT + 8.dp),
+            )
         }
 
         if (showExport) {
@@ -1668,6 +1674,7 @@ fun ImageEditorScreen(
                     showExport = false
                     onStart()
                 },
+                unappliedEditors = stack?.takeIf { !it.nested }?.pendingDrafts ?: 0,
             )
         }
     }
@@ -2131,6 +2138,8 @@ private fun ImageExportSheet(
     onResetManualMode: () -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    /** Editors of the map holding changes not applied: this export leaves them out. */
+    unappliedEditors: Int = 0,
 ) {
     ExportSheet(
         format = format,
@@ -2148,6 +2157,7 @@ private fun ImageExportSheet(
             )
         },
     ) {
+        UnappliedEditorsCard(unappliedEditors)
         ImageOutputSettings(
             format = format,
             output = output,

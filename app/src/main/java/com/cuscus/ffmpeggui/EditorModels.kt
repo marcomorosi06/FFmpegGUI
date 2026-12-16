@@ -82,6 +82,29 @@ data class NestedEdit(
 )
 
 /**
+ * An editor of the stack left without being applied (see core.stack.DraftTree):
+ * the editor at [path] (the hops from the project to it; its last one, the
+ * part it was opened on and how), its file's name [title], made from
+ * [fromUri] (named [fromName], begun at [offsetMs] of it), its project
+ * [settings] as they were left, edited as [format]; [changed]: it holds
+ * changes not applied (false: it was kept only because drafts lie further up
+ * its way, or it was open when the project was saved). It opens again from
+ * there, until it is applied or thrown away. Only in what is saved: a
+ * project lists its drafts flat, each with its whole path, in its own
+ * settings (never in those of an editor of the stack, nor of a nested edit).
+ */
+data class PartDraft(
+    val path: List<com.cuscus.ffmpeggui.core.stack.StackHop>,
+    val title: String,
+    val fromUri: Uri,
+    val fromName: String,
+    val offsetMs: Long,
+    val format: com.cuscus.ffmpeggui.core.model.OutputFormat,
+    val settings: ConversionSettings,
+    val changed: Boolean = true,
+)
+
+/**
  * An editor of the stack left open on top of the project when it was saved
  * (see core.stack): [kind] of part [partId] of the editor below, its file's
  * name [title], made from [fromUri] (named [fromName], begun at [offsetMs]

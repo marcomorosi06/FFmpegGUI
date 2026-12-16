@@ -99,3 +99,8 @@ val SheetItemStyle: TextStyle
 val PanelTitleStyle: TextStyle
     @Composable @ReadOnlyComposable
     get() = MaterialTheme.typography.titleLargeEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760))
+
+/** The name on a small card (an editor on the map, a notice's title). */
+val CardTitleStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = MaterialTheme.typography.titleSmallEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(640))

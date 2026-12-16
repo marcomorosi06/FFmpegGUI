@@ -3420,12 +3420,34 @@
     <string name="stack_apply_failed_text">What you made here could not be made into the clip. Nothing changed in the editor below: try again, or go back without applying.</string>
     <string name="stack_apply_retry">Try again</string>
     <string name="stack_keep_editing">Keep editing</string>
-    <string name="stack_leave_title">Go back without applying?</string>
-    <plurals name="stack_leave_text">
-        <item quantity="one">The changes of this editor are not applied to %2$s: they are lost.</item>
-        <item quantity="other">The changes of %1$d editors are not applied to %2$s: they are lost.</item>
+    <string name="stack_held_title">Being edited in %1$s</string>
+    <string name="stack_held_text">Its changes there are not applied yet, so it stays as it is here. Go there to apply them, or throw them away to edit it here.</string>
+    <string name="stack_held_refused">It cannot change here while its changes there are not applied. Go there to apply them, or throw them away.</string>
+    <string name="stack_held_go">Go there</string>
+    <string name="stack_held_discard">Throw away</string>
+    <string name="stack_held_close">Close</string>
+    <string name="stack_discard_title">Throw away the changes?</string>
+    <string name="stack_discard_text">What was done in %1$s and not applied will be lost. This cannot be undone.</string>
+    <plurals name="stack_discard_text_more">
+        <item quantity="one">What was done in %1$s and not applied will be lost, with %2$d editor opened from it. This cannot be undone.</item>
+        <item quantity="other">What was done in %1$s and not applied will be lost, with %2$d editors opened from it. This cannot be undone.</item>
     </plurals>
-    <string name="stack_leave_confirm">Go back</string>
+    <string name="stack_discard_confirm">Throw away</string>
+    <string name="stack_discard_here">Throw away the changes</string>
+    <string name="stack_apply_past_title">Apply without the changes above?</string>
+    <plurals name="stack_apply_past_text">
+        <item quantity="one">%1$d editor opened from this one holds changes not applied: what you apply leaves them out. They stay, to be applied later.</item>
+        <item quantity="other">%1$d editors opened from this one hold changes not applied: what you apply leaves them out. They stay, to be applied later.</item>
+    </plurals>
+    <string name="stack_draft">Changes not applied</string>
+    <string name="stack_draft_chip">Draft</string>
+    <string name="stack_part_clip">Clip %1$d</string>
+    <string name="stack_part_layer">Layer %1$d</string>
+    <string name="stack_part_sound">Sound %1$d</string>
+    <plurals name="export_unapplied_editors">
+        <item quantity="one">%1$d editor holds changes not applied: they are not in this export. Apply them from the map first to have them.</item>
+        <item quantity="other">%1$d editors hold changes not applied: they are not in this export. Apply them from the map first to have them.</item>
+    </plurals>
     <string name="stack_map_title">Where you are</string>
     <string name="stack_map_close">Close the map</string>
     <string name="stack_level_project">Project</string>

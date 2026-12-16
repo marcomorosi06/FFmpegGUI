@@ -1026,28 +1026,141 @@ starts in its file and padded to the file's length, FLAC in Matroska. The
 view model keeps the editors below as frames (settings, history, facts learnt
 about files, project id) and brings them back exactly; background work is
 stopped when the stack moves. A nested editor is never saved apart: the
-project is saved with every editor open on top of it
-(`ConversionSettings.openAbove`, an `OpenEditor` holding the part, the
-editor's project and the one on top of it in turn, only in what is saved),
-and when the editors have to be left without being applied (another project
-opening, another window taking this one, the app going) they are kept so
-(`keptStack`); opened again, the project opens them again, edits and all
-(`reopenStack`; one whose part is gone stops there). The editors show a
+project is saved with every editor open on top of it, as drafts (see
+"Drafts" below), and the way to the one open now (`openAt`); when the editors
+have to be left (another project opening, another window taking this one,
+the app going) they are put aside as drafts and the way kept (`openAtLeft`);
+opened again, the project opens there again, edits and all (`reopenAt`; one
+whose part is gone stops there). Projects saved by older versions held the
+editors open as a chain (`openAbove`, an `OpenEditor` in turn): read back,
+they become drafts and the way. The editors show a
 first, different tool on a selected part (`OpenInEditorButton`; in the photo
 editor the picture itself too, with nothing selected), which opens a panel
 like any tool (`EditorTool.OPEN_IN`, `ImageTool.OPEN_IN`, `OpenInPanel`);
 Apply in place of Export; the way through the stack as badges in the top bar
 under the file's name (`StackPath`, the close button then going back down),
-which opens the map of the editors, a tidy tree drawn top down, editors only,
-the part on each link with what it is, a clip, a layer or a sound
+which opens the map of the editors (offered from the project's own editor too
+when the map has more than it, `hasMap`: drafts, parts applied), a tidy tree
+drawn top down, editors only, each a card (`MapNode`: the badge of its editor,
+morphing round under the finger, beside its name; the one open now lit in the
+primary tone and breathing an outline; a draft with a "Draft" `Badge` on its
+corner; one never applied with a dashed edge; corners tightening when picked),
+linked as an org chart's from card to card (down, across on a rail, down; the
+stack open now the strong line, drafts dashed in the tertiary tone), each named
+by the part it was opened on ("Clip 2", `nodeNames`) over its kind of editor;
+names the app
+made up (random ids) are never shown (`friendlyName`), the project falling
+back to "Project"
 (`StackGraphSheet` on `core/stack/TreeLayout`, built by
 `ConversionViewModel.stackGraph`, a node tapped leading to its editor by
 `navigateStack` and `StackGraph.route`); each editor a shape and a colour
 (the project a four-sided cookie, video nine-sided, audio a soft burst, photo
-a flower, GIF a sun); the render's progress (`NestedApplyOverlay`) and a
-question before changes are lost (`LeaveStackDialog`); each level keeps its
+a flower, GIF a sun); the render's progress (`NestedApplyOverlay`); each level keeps its
 own UI state (`SaveableStateHolder` keyed by level, in `MainActivity`'s
 editor route, around the video, audio, GIF and photo editors alike).
+
+### Drafts: editors left without being applied
+
+Going from one editor of the map to another keeps what was done in those left
+on the way: each is put aside as a draft of the part it was opened on, and
+opens again from there until it is applied or thrown away on purpose
+(`core/stack/Drafts.kt`, tested). A draft is found by its path, the hops from
+the project to its editor (`StackHop`), kept in a `DraftTree` (immutable, in
+the order they were put aside; at most `MAX_DEPTH` hops, as deep as the stack,
+and `MAX_DRAFTS` read back). The rules the tree keeps:
+
+- the project itself is no draft (paths are never empty);
+- one part holds one draft at most, of one kind, at every step of every way
+  (`conflict`): a clip edited as a video and, meanwhile, its sound in the
+  audio editor would each be made from a clip the other is about to replace;
+- a part is held (`held`, `holder`) when a draft lies on it or anywhere
+  further up its way: taken away, the drafts above could no longer be
+  reached. The editor it lies in may change anything but what a draft depends
+  on (its file, the part of it it plays): `PartGuard.broken` compares the
+  editor's fingerprints of its held parts before and after a change;
+- thrown away, a draft goes with every draft further up its way
+  (`withoutBranch`, which also returns them, to let go of the files only they
+  used); a whole branch moves (`moved`) when a part comes back under another
+  id or kind;
+- a draft whose way cannot be followed any longer (a part on it is gone from
+  the editor it opens from, `unreachable`, every step checked once) is known as
+  such.
+
+In the view model (`ConversionViewModel`, "Editors in a stack"), each draft is
+a `Parked` editor: its project, file and format, its name on the map, where
+its part began, and its history, kept for the last `MAX_DRAFT_HISTORIES` put
+aside (older ones keep their changes, marked as not in a history, and the
+files only that history used are let go). Then:
+
+- leaving an editor without applying it (going down the stack, Back, a node of
+  the map, `navigateStack`) puts it aside (`putAside`) when it holds changes
+  not applied or drafts lie further up its way (it is the way to them); one
+  with neither is simply let go, as before. Nothing is asked: nothing is lost;
+- opening a part that holds a draft opens the draft (`openNested`), history
+  and all; the draft is then live on the stack, and a draft again once left.
+  A part held as another kind does not open (`openRefusal`, `canOpenNested`);
+- the held parts of the editor open now (`heldParts`) may not be taken away
+  nor changed: a step that would (`mutate`), or an undo or redo that would
+  (`travel`), is not made and is told (`heldRefusals`, a `HeldRefusal` with
+  the way to the editor that holds the part and its name; the same refusal is
+  told once in `REFUSAL_GAP_MS`). What a draft depends on is the part's
+  fingerprint (`partPrint`): a clip's file and its range in it, a picture or
+  video laid over's file and range, a sound's file and range; where it lies,
+  how long it shows, how it looks or sounds stay free. Facts learnt in the
+  background are never refused, and applying an editor may change the part it
+  was opened on (`mutate`'s `allow`), drafts further up its way kept: its part
+  keeps its id, so their ways still hold;
+- Apply with nothing changed, drafts further up its way, puts the editor
+  aside rather than letting it go (it is the way to them);
+- throwing a draft away (`discardDraft`, never one on the stack open now) or
+  the editor open now's changes (`discardHere`) takes every draft further up
+  its way with it, and the files only they used (`releaseUnused`: nothing the
+  editor open now, its history, the editors under it or any draft uses);
+- read back (`restoreDrafts`), drafts that can no longer be reached (a part
+  on their way gone, or an editor on it that would open afresh, its parts new)
+  are dropped, and so, at the next save, from the project;
+- saved, the drafts and the editors of the stack are listed flat
+  (`savedDrafts`, each with `changed`), the drafts' files counted as the
+  project's (`inUse`, and the cache copies let go once saved, as the
+  project's own); a project whose drafts alone changed is saved too
+  (`draftsTouched`).
+
+As the editors show them (`EditorStackUi.kt`, `EditorStackEditing` carrying
+`held`, `heldBy`, `onGo`, `onDiscard`, the last `refusal` and `pendingDrafts`):
+
+- the timeline veils a held clip, picture or video laid over, or sound, a pen
+  on it (`EditorTimeline`'s `heldParts`, `drawHeldMark`); it can still be
+  selected, moved and given another look;
+- `HeldPartNotice`, over the editor under its top bar, says which editor holds
+  a part, when a held part is selected (until closed, or another one is) and
+  when a change to one was refused (for `REFUSAL_SHOWN_MS`), with "Go there"
+  (the map's way to it) and "Throw away"; the video, audio and GIF editors
+  (`ConfigScreen`) and the photo editor (`ImageEditorScreen`, its pictures laid
+  over and its own picture) alike;
+- throwing changes away is always asked first (`DiscardDraftDialog`, which
+  says how many editors further up go with them): from the notice, or from
+  the map (a draft, or the editor open now; never one under it);
+- the map marks the editors holding changes not applied (a pen on the
+  badge, "Changes not applied" under the name and in the node's card, read
+  out with the name), the editors on the stack as they are now;
+- Apply, while editors further up the way hold changes not applied, asks
+  first (`ApplyPastDraftsDialog`): what is applied leaves them out, and they
+  stay;
+- the export sheets (`ExportDialog`, the photo editor's) say how many editors
+  hold changes not applied, which the export leaves out
+  (`UnappliedEditorsCard`).
+
+Saved, drafts are listed flat in the project's own settings
+(`ConversionSettings.drafts`, each a `PartDraft` with its whole path, its file
+and its project as it was left; `openAt`, the way to the editor open when the
+project was saved), never nested in one another: a project file grows no
+deeper however far up they lie (`Json.MAX_DEPTH`). Read back, they are checked
+as a tree (`DraftTree.of`): an empty way, one deeper than the stack, a kind
+this version does not know on the way, a second draft at the same way, or one
+holding a part another holds as another kind is left out, the nearest the
+project kept first. The settings of a draft, of a nested edit and of an editor
+left open never hold drafts nor a way of their own. Their files are the
+project's (`ProjectJson.uris` and `mapUris` follow them).
 
 ## Recent projects
 

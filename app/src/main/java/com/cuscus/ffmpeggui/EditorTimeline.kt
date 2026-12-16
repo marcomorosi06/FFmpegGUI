@@ -141,6 +141,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import com.cuscus.ffmpeggui.core.stack.HeldPart
+import com.cuscus.ffmpeggui.core.stack.NestedPart
+import androidx.compose.material.icons.rounded.EditNote
 
 /*
  * The editor's timeline, laid out like the mobile video editors people know:
@@ -259,6 +262,12 @@ fun EditorTimeline(
      * "add" buttons (see AddBar), so that nothing is offered twice.
      */
     addKinds: Set<LaneKind> = kinds.toSet(),
+    /**
+     * The parts held by drafts further up the map (see core.stack.Drafts):
+     * drawn veiled, with a pen, as being edited elsewhere. They may still be
+     * tapped (the editor says where they are being edited).
+     */
+    heldParts: Set<HeldPart> = emptySet(),
     /** The clips are drawn as their sound's waveform rather than as frames. */
     soundClips: Boolean = false,
     /**
@@ -787,6 +796,11 @@ fun EditorTimeline(
     // The mark of a clip with a denoise of its own: the preview's badge, small (see DenoiseBadge).
     val denoiseMark = remember { unitCookie() }
     val grainPainter = rememberVectorPainter(Icons.Rounded.Grain)
+    val heldPainter = rememberVectorPainter(Icons.Rounded.EditNote)
+    val heldMark = colors.tertiary
+    val onHeldMark = colors.onTertiary
+    val heldClips = heldParts.filter { it.part == NestedPart.CLIP }.mapTo(HashSet()) { it.partId }
+    val heldItems = heldParts.filter { it.part != NestedPart.CLIP }.mapTo(HashSet()) { it.partId }
     val onPrimary = colors.onPrimary
     val trimBadgeStyle = remember(onPrimary) { TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = onPrimary) }
     val clipShape = remember { Path() }
@@ -1323,6 +1337,11 @@ fun EditorTimeline(
                         }
                     }
                 }
+                // Held by a draft further up the map: veiled, a pen in its corner.
+                if (clip.id in heldClips) {
+                    clipPath(clipShape) { drawRect(veil, topLeft = Offset(rect.left, rect.top), size = Size(rect.width, rect.height)) }
+                    drawHeldMark(heldPainter, Offset(rect.left + 6.dp.toPx(), rect.top + 6.dp.toPx()), heldMark, onHeldMark)
+                }
                 // A clip with effects of its own carries a dot; a clip at another speed says so.
                 // A denoise, which the preview cannot show, has a mark of its own in that corner
                 // (where the clip is wide enough), and the dot moves beside it for the rest.
@@ -1562,11 +1581,17 @@ fun EditorTimeline(
                             startOnLeft = currentClock.timelineMs(span.startMs) <= currentClock.timelineMs(span.endMs),
                         )
                     }
+                    // Held by a draft further up the map (a picture or video laid over, a sound): veiled, with a pen.
+                    val heldItem = item.kind != LaneKind.TEXT && item.kind != LaneKind.EFFECT && item.id in heldItems
+                    if (heldItem) {
+                        drawRoundRect(veil, Offset(left, top), Size(right - left, height), CornerRadius(8.dp.toPx()))
+                        drawHeldMark(heldPainter, Offset(max(left, 0f) + 4.dp.toPx(), top + (height - HELD_MARK.toPx()) / 2f), heldMark, onHeldMark)
+                    }
                     val label = if (sound != null && span is SoundSpan) soundLabel(sound, span) else item.label
                     val fill = (if (selected) selectedColors.getValue(item.kind) else itemColors.getValue(item.kind)).faded(item.hidden)
                     drawLabel(
                         textMeasurer, label,
-                        Offset(max(left, 0f) + (if (selected) 14.dp else 6.dp).toPx(), top + (height - 14.dp.toPx()) / 2f),
+                        Offset(max(left, 0f) + (if (selected) 14.dp else 6.dp).toPx() + (if (heldItem) HELD_MARK.toPx() + 4.dp.toPx() else 0f), top + (height - 14.dp.toPx()) / 2f),
                         maxWidth = right - max(left, 0f) - 28.dp.toPx(),
                         background = null,
                         // A sound's name has a soft halo of its own fill, so it reads over the
@@ -1709,6 +1734,19 @@ private fun laneItems(
  * A text or picture on its row: a rounded block with its fades shaded; when
  * [selected], a white outline and a grip at each end, the handles that trim it.
  */
+/** The mark of a part held by a draft further up the map: a pen in a small circle at [topLeft]. */
+private fun DrawScope.drawHeldMark(pen: androidx.compose.ui.graphics.painter.Painter, topLeft: Offset, color: Color, onColor: Color) {
+    val side = HELD_MARK.toPx()
+    drawCircle(color, radius = side / 2f, center = Offset(topLeft.x + side / 2f, topLeft.y + side / 2f))
+    val icon = side * 0.62f
+    translate(topLeft.x + (side - icon) / 2f, topLeft.y + (side - icon) / 2f) {
+        with(pen) { draw(Size(icon, icon), colorFilter = ColorFilter.tint(onColor)) }
+    }
+}
+
+/** How large the held mark is. */
+private val HELD_MARK = 16.dp
+
 private fun DrawScope.drawOverlayItem(
     left: Float,
     right: Float,

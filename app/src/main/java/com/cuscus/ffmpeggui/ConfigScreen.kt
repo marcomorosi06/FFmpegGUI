@@ -1378,7 +1378,7 @@ fun ConfigScreen(
                 if (applyHere == null) showExportDialog = true
             },
             applies = stack?.nested == true,
-            stackSteps = stack?.steps?.takeIf { it.size >= 2 },
+            stackSteps = stack?.shownPath,
             onStackMap = { stack?.onShowMap?.invoke() },
             playerRight = playerSide,
             onSwapSides = { right -> onLandscapeLayout(if (right) LandscapeLayout.PLAYER_LEFT else LandscapeLayout.PLAYER_RIGHT) },
@@ -1640,6 +1640,7 @@ fun ConfigScreen(
                     onScrub = scrubTimeline,
                     onAddClip = if (AddButtons.MEDIA in addShownKeys) null else addMedia,
                     addKinds = laneAddKinds,
+                    heldParts = stack?.held.orEmpty(),
                     onAdd = { kind ->
                         when (kind) {
                             LaneKind.EFFECT -> effectPickerOpen = true
@@ -2445,17 +2446,12 @@ fun ConfigScreen(
                         OpenInPanel(
                             partId = target.first,
                             kinds = target.second,
-                            editing = EditorStackEditing(
-                                nested = editing.nested,
-                                canOpen = editing.canOpen,
-                                // The panel closes first: coming back to this editor, it is not open any more.
+                            // The panel closes first: coming back to this editor, it is not open any more.
+                            editing = editing.copy(
                                 onOpen = { id, kind ->
                                     selectedTool = null
                                     editing.onOpen(id, kind)
                                 },
-                                onApply = editing.onApply,
-                                steps = editing.steps,
-                                onShowMap = editing.onShowMap,
                             ),
                             edited = target.third,
                         )
@@ -2723,6 +2719,20 @@ fun ConfigScreen(
                     }
                 }
             }
+            // A part being edited further up the map, selected or just refused a change: where, and
+            // the ways out (see core.stack.Drafts).
+            if (!full) {
+                val selectedHeld = listOfNotNull(
+                    selectedClipId?.let { com.cuscus.ffmpeggui.core.stack.HeldPart(it, com.cuscus.ffmpeggui.core.stack.NestedPart.CLIP) },
+                    selectedImage?.id?.let { com.cuscus.ffmpeggui.core.stack.HeldPart(it, com.cuscus.ffmpeggui.core.stack.NestedPart.OVERLAY) },
+                    selectedSoundId?.let { com.cuscus.ffmpeggui.core.stack.HeldPart(it, com.cuscus.ffmpeggui.core.stack.NestedPart.SOUND) },
+                ).firstOrNull { it in stack?.held.orEmpty() }
+                HeldPartNotice(
+                    stack = stack,
+                    selected = selectedHeld,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = EDITOR_TOP_BAR_HEIGHT + 8.dp),
+                )
+            }
             if (full) {
                 FullscreenControls(
                     playback = playback,
@@ -2763,6 +2773,7 @@ fun ConfigScreen(
                 keepHdr = keepHdr,
                 onKeepHdr = onKeepHdr,
                 subtitleSidecar = subtitles.sidecar.takeIf { subtitles.canWriteFile },
+                unappliedEditors = stack?.takeIf { !it.nested }?.pendingDrafts ?: 0,
                 onSubtitleSidecar = subtitles.onSidecar,
                 onManualCommandChange = onManualCommandChange,
                 onResetManualMode = onResetManualMode,
@@ -3016,9 +3027,10 @@ internal fun EditorTopBar(
     applies: Boolean = false,
     /**
      * The editors of the stack (see core.stack), shown under the file's name
-     * as a row of badges; tapped, the map opens ([onStackMap]). Null: not
-     * stacked (the output format shows there instead), and the close button
-     * closes; stacked, it goes back to the editor below.
+     * as a row of badges; tapped, the map opens ([onStackMap]). Null: no
+     * map (the output format shows there instead). The project alone (its
+     * map has more to show: drafts, parts applied), the close button closes;
+     * stacked, it goes back to the editor below.
      */
     stackSteps: List<com.cuscus.ffmpeggui.core.stack.StackStep>? = null,
     onStackMap: () -> Unit = {},
@@ -3045,7 +3057,8 @@ internal fun EditorTopBar(
             .padding(6.dp),
     ) {
         FilledTonalIconButton(onClick = onClose, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
-            if (stackSteps != null) {
+            // Back down the stack from an editor on top; the project's own (its way only the project) closes.
+            if (stackSteps != null && stackSteps.size >= 2) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.stack_back_below))
             } else {
                 Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close))

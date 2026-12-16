@@ -8,6 +8,10 @@ import com.cuscus.ffmpeggui.EditorSource
 import com.cuscus.ffmpeggui.ImageOverlay
 import com.cuscus.ffmpeggui.NestedEdit
 import com.cuscus.ffmpeggui.OpenEditor
+import com.cuscus.ffmpeggui.PartDraft
+import com.cuscus.ffmpeggui.core.stack.DraftTree
+import com.cuscus.ffmpeggui.core.stack.NestedKind
+import com.cuscus.ffmpeggui.core.stack.StackHop
 import com.cuscus.ffmpeggui.ShapeLayer
 import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.model.AudioEffects
@@ -129,7 +133,75 @@ object ProjectJson {
         put("tags", ModelJson.write(s.tags))
         put("coverUri", s.coverUri?.toString())
         put("openAbove", s.openAbove, ::writeOpen)
+        // Flat, each with its whole path: the file grows no deeper however far up they lie.
+        if (s.drafts.isNotEmpty()) putList("drafts", s.drafts) { writeDraft(it) }
+        if (s.openAt.isNotEmpty()) putList("openAt", s.openAt) { writeHop(it) }
     }
+
+    /** A draft (see PartDraft): its path, its file, and its project as it was left. */
+    private fun writeDraft(d: PartDraft): Json.Obj = jsonObject {
+        putList("path", d.path) { writeHop(it) }
+        put("title", d.title)
+        put("fromUri", d.fromUri.toString())
+        put("fromName", d.fromName)
+        put("offsetMs", d.offsetMs)
+        put("format", d.format.name)
+        put("changed", d.changed)
+        put("settings", write(d.settings))
+    }
+
+    /**
+     * A draft read back; null when this version does not know a kind on its
+     * way, or it is incomplete. Its project's own drafts and way, which a
+     * draft never has, are left out if a file has them.
+     */
+    private fun draft(o: Json.Obj): PartDraft? {
+        val path = hops(o, "path") ?: return null
+        if (path.isEmpty()) return null
+        val from = o.stringOrNull("fromUri") ?: return null
+        val format = OutputFormat.entries.firstOrNull { it.name == o.stringOrNull("format") } ?: path.last().kind.format
+        val settings = o.obj("settings")?.let(::innerSettings) ?: return null
+        return PartDraft(
+            path = path,
+            title = o.string("title", ""),
+            fromUri = Uri.parse(from),
+            fromName = o.string("fromName", ""),
+            offsetMs = o.long("offsetMs", 0L).coerceAtLeast(0L),
+            format = format,
+            settings = settings,
+            changed = o.bool("changed", true),
+        )
+    }
+
+    private fun writeHop(h: StackHop): Json.Obj = jsonObject {
+        put("partId", h.partId)
+        put("kind", h.kind.name)
+    }
+
+    /**
+     * The hops listed at [key]; null when one of them is of a kind this
+     * version does not know or lacks its part (the whole way is then unknown),
+     * or when the way is deeper than the stack goes.
+     */
+    private fun hops(o: Json.Obj, key: String): List<StackHop>? {
+        val items = (o.fields[key] as? Json.Arr)?.items ?: return emptyList()
+        if (items.size > DraftTree.MAX_DEPTH) return null
+        return items.map { item ->
+            val h = item as? Json.Obj ?: return null
+            val part = h.stringOrNull("partId")?.takeIf { it.isNotEmpty() } ?: return null
+            val kind = NestedKind.named(h.stringOrNull("kind")) ?: return null
+            StackHop(part, kind)
+        }
+    }
+
+    /** The drafts of a project read back, checked as a tree (see DraftTree.of): what cannot be one is left out. */
+    private fun drafts(o: Json.Obj): List<PartDraft> {
+        val read = o.list("drafts", emptyList()) { (it as? Json.Obj)?.let(::draft) }
+        return DraftTree.of(read.map { it.path to it }).all.map { it.second }
+    }
+
+    /** The settings of an editor that is not the project (nested, left open, a draft): no drafts nor way of their own. */
+    private fun innerSettings(o: Json.Obj): ConversionSettings = settings(o).copy(drafts = emptyList(), openAt = emptyList())
 
     /** An editor left open on top (see OpenEditor), the one on top of it inside its settings. */
     private fun writeOpen(e: OpenEditor): Json.Obj = jsonObject {
@@ -149,7 +221,7 @@ object ProjectJson {
         val part = o.stringOrNull("partId") ?: return null
         val from = o.stringOrNull("fromUri") ?: return null
         val format = OutputFormat.entries.firstOrNull { it.name == o.stringOrNull("format") } ?: kind.format
-        val settings = o.obj("settings")?.let(::settings) ?: return null
+        val settings = o.obj("settings")?.let(::innerSettings) ?: return null
         return OpenEditor(
             partId = part,
             kind = kind,
@@ -216,6 +288,8 @@ object ProjectJson {
             tags = o.obj("tags")?.let(ModelJson::metadataTags) ?: d.tags,
             coverUri = o.stringOrNull("coverUri")?.let(Uri::parse),
             openAbove = o.obj("openAbove")?.let(::openEditor),
+            drafts = drafts(o),
+            openAt = hops(o, "openAt").orEmpty(),
         )
     }
 
@@ -241,7 +315,7 @@ object ProjectJson {
     private fun nested(o: Json.Obj): NestedEdit? {
         val kind = com.cuscus.ffmpeggui.core.stack.NestedKind.named(o.stringOrNull("kind")) ?: return null
         val from = o.stringOrNull("fromUri") ?: return null
-        val settings = o.obj("settings")?.let(::settings) ?: return null
+        val settings = o.obj("settings")?.let(::innerSettings) ?: return null
         return NestedEdit(
             kind = kind,
             fromUri = Uri.parse(from),
@@ -428,7 +502,7 @@ object ProjectJson {
      * Every file the project refers to: its footage, sounds, pictures,
      * subtitles and cover, what its nested edits were made of with every file
      * of their projects (opened again, they need them), and those of the
-     * editors left open on top of it.
+     * editors left open on top of it, and of its drafts.
      */
     fun uris(s: ConversionSettings): List<Uri> = (
         s.sources.map { it.uri } +
@@ -437,7 +511,8 @@ object ProjectJson {
             s.audioClips.map { it.uri } +
             s.imageOverlays.mapNotNull { it.uri } +
             listOfNotNull(s.subtitleUri, s.coverUri) +
-            s.openAbove?.let { listOf(it.fromUri) + uris(it.settings) }.orEmpty()
+            s.openAbove?.let { listOf(it.fromUri) + uris(it.settings) }.orEmpty() +
+            s.drafts.flatMap { listOf(it.fromUri) + uris(it.settings) }
         ).distinct()
 
     /** [s] with every file URI passed through [map]. */
@@ -453,6 +528,7 @@ object ProjectJson {
         subtitleUri = s.subtitleUri?.let(map),
         coverUri = s.coverUri?.let(map),
         openAbove = s.openAbove?.let { it.copy(fromUri = map(it.fromUri), settings = mapUris(it.settings, map)) },
+        drafts = s.drafts.map { it.copy(fromUri = map(it.fromUri), settings = mapUris(it.settings, map)) },
     )
 
     private fun mapNested(n: NestedEdit, map: (Uri) -> Uri): NestedEdit = n.copy(fromUri = map(n.fromUri), settings = mapUris(n.settings, map))

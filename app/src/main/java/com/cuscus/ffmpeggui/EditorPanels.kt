@@ -2362,6 +2362,8 @@ internal fun ExportDialog(
     /** Whether a video's subtitles are also written as a .srt file beside it; null when it has none to write. */
     subtitleSidecar: Boolean? = null,
     onSubtitleSidecar: (Boolean) -> Unit = {},
+    /** Editors of the map holding changes not applied: this export leaves them out (see UnappliedEditorsCard). */
+    unappliedEditors: Int = 0,
 ) {
     val audioOnly = format.isAudioOnly
     val gifMode = format == OutputFormat.GIF
@@ -2384,6 +2386,7 @@ internal fun ExportDialog(
             )
         },
     ) {
+        UnappliedEditorsCard(unappliedEditors)
         if (showResolution) {
             PanelCard {
                 SectionLabel(stringResource(R.string.export_resolution))

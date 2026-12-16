@@ -3,3 +3,4 @@
 * Simple shapes: round icons, compact lists
 * Editor: steady layout, All tools, pins
 * Editor: add buttons, preview size by hand
+* Nested editors: move around the map, nothing is lost

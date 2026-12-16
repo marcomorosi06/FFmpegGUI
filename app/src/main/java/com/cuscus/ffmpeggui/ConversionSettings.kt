@@ -141,6 +141,12 @@ data class ConversionSettings(
     // The editor left open on top of this one when the project was saved (see OpenEditor):
     // only in what is saved, never in the editor's own settings
     val openAbove: OpenEditor? = null,
+
+    // The editors of the stack left without being applied (see PartDraft), each with its whole
+    // path, and the way to the editor open when the project was saved (empty: the project's own).
+    // Only in what is saved, and only in the project's own settings.
+    val drafts: List<PartDraft> = emptyList(),
+    val openAt: List<com.cuscus.ffmpeggui.core.stack.StackHop> = emptyList(),
 ) {
     /**
      * The clips that actually play: the timeline with the whole-sequence trim

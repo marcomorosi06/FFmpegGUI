@@ -28,7 +28,8 @@ enum class GraphNodeKind {
  * editor open now. [applied]: the part's edits are in the clip below (false
  * for a part open now and never applied yet). [number] counts, from 1, the
  * part among those of its kind in the editor below (its clips, its pictures
- * laid over, its sounds; 0 for the project).
+ * laid over, its sounds; 0 for the project). [draft]: the editor was left
+ * with changes not applied, kept as a draft (see Drafts.kt).
  */
 data class GraphNode(
     val id: String,
@@ -41,6 +42,7 @@ data class GraphNode(
     val current: Boolean,
     val applied: Boolean = true,
     val number: Int = 0,
+    val draft: Boolean = false,
 )
 
 /** The map of the editors: [nodes], each linked to its parent. */

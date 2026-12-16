@@ -17,15 +17,20 @@ import com.cuscus.ffmpeggui.ConversionSettings
 import com.cuscus.ffmpeggui.ConversionState
 import com.cuscus.ffmpeggui.EditorSource
 import com.cuscus.ffmpeggui.NestedEdit
-import com.cuscus.ffmpeggui.OpenEditor
+import com.cuscus.ffmpeggui.PartDraft
 import com.cuscus.ffmpeggui.isGif
+import com.cuscus.ffmpeggui.core.stack.DraftTree
 import com.cuscus.ffmpeggui.core.stack.GraphNode
 import com.cuscus.ffmpeggui.core.stack.GraphNodeKind
+import com.cuscus.ffmpeggui.core.stack.HeldPart
 import com.cuscus.ffmpeggui.core.stack.NestedKind
 import com.cuscus.ffmpeggui.core.stack.NestedPart
+import com.cuscus.ffmpeggui.core.stack.PartGuard
 import com.cuscus.ffmpeggui.core.stack.StackGraph
 import com.cuscus.ffmpeggui.core.stack.StackHop
 import com.cuscus.ffmpeggui.core.stack.StackStep
+import com.cuscus.ffmpeggui.core.stack.held
+import com.cuscus.ffmpeggui.core.stack.startsWith
 import com.cuscus.ffmpeggui.core.voice.VoiceStem
 import com.cuscus.ffmpeggui.core.dub.DubTiming
 import com.cuscus.ffmpeggui.core.preview.onTimeline as cuesOnTimeline
@@ -139,7 +144,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -772,9 +781,9 @@ class ConversionViewModel(
 
     private fun restore(project: SavedProject) {
         abandonStack()
-        // The editors left open on top of it open again once it is in (see OpenEditor).
-        val above = project.settings.openAbove
-        val settings = project.settings.copy(openAbove = null)
+        // Its drafts, and the editors that were open on top of it, come back once it is in.
+        val saved = project.settings
+        val settings = saved.copy(openAbove = null, drafts = emptyList(), openAt = emptyList())
         val main = settings.source(EditorSource.MAIN_ID) ?: settings.sources.firstOrNull()
         conversion?.cancel()
         conversion = null
@@ -803,7 +812,8 @@ class ConversionViewModel(
             val uri = overlay.uri
             if (shape != null && uri != null) renderedShapes[uri] = shape
         }
-        projects?.inUse = ProjectJson.uris(settings).toSet()
+        // Its drafts' files too: they are the project's.
+        projects?.inUse = ProjectJson.uris(saved).toSet()
         // The app's effects it uses are copied out of the app, if they are not yet.
         val effects = (settings.imageOverlays.mapNotNull { it.effect } + settings.timeline.clips.mapNotNull { it.effects.transition?.effect }).distinct()
         if (effects.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { effects.forEach(EffectLibrary::ensure) }
@@ -819,7 +829,8 @@ class ConversionViewModel(
             }
         }
         updateCommandPreview()
-        reopenStack(above)
+        val way = restoreDrafts(saved, settings)
+        reopenAt(way)
     }
 
     /** Goes back one editing step. */
@@ -3447,15 +3458,62 @@ class ConversionViewModel(
     private var currentStep: StackStep? = null
 
     /**
-     * The editors that were open on top of the project when they had to be
-     * left without being applied (another project opening, another window
-     * taking this one, the app going): saved with the project, they open
-     * again with it (see OpenEditor).
+     * An editor of the stack put aside without being applied: a draft of the
+     * part it was opened on (see core.stack.Drafts), as it was left, its
+     * history too (dropped for all but the last [MAX_DRAFT_HISTORIES] put
+     * aside, and when the app goes). [resumed]: it holds changes that are
+     * not in [undo] (it was opened again from a save, or its history dropped).
      */
-    private var keptStack: OpenEditor? = null
+    private class Parked(
+        val uri: Uri,
+        val name: String,
+        val info: MediaInfo?,
+        val settings: ConversionSettings,
+        val format: OutputFormat,
+        val title: String,
+        val offsetMs: Long,
+        val undo: List<ConversionSettings>,
+        val redo: List<ConversionSettings>,
+        val resumed: Boolean,
+    ) {
+        /** It holds changes not applied. */
+        val changed: Boolean get() = undo.isNotEmpty() || resumed
 
-    /** The last save of the project held editors open on top of it: once they are left, it is saved without them. */
-    private var stackSaved = false
+        /** Every file it refers to, its history's too. */
+        fun uris(): List<Uri> = listOf(uri) + (undo + redo + settings).flatMap { ProjectJson.uris(it) }
+    }
+
+    /** The drafts of the project open now (none for editors on the stack: those are live). */
+    private var drafts: DraftTree<Parked> = DraftTree.empty()
+
+    /**
+     * The way to the editor that was open when the stack had to be left (another
+     * project opening, another window taking this one, the app going): saved
+     * with the project, which opens there again. Empty while the stack is in use.
+     */
+    private var openAtLeft: List<StackHop> = emptyList()
+
+    /** The drafts changed since the project opened: it is worth saving. */
+    private var draftsTouched = false
+
+    private val _heldParts = MutableStateFlow<Set<HeldPart>>(emptySet())
+
+    /**
+     * The parts of the editor open now that are held: a draft lies on them,
+     * or further up their way (see core.stack.Drafts). They may not be taken
+     * away nor changed; the rest of the editor may.
+     */
+    val heldParts: StateFlow<Set<HeldPart>> = _heldParts.asStateFlow()
+
+    private val _pendingDrafts = MutableStateFlow(0)
+
+    /** How many editors hold changes not applied, besides the one open now and those under it. */
+    val pendingDrafts: StateFlow<Int> = _pendingDrafts.asStateFlow()
+
+    private val _heldRefusals = MutableSharedFlow<HeldRefusal>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A change, an undo, a redo or an editor to open that was refused: a part it needs is held (see [heldParts]). */
+    val heldRefusals: SharedFlow<HeldRefusal> = _heldRefusals.asSharedFlow()
 
     private val _editorStack = MutableStateFlow<List<StackStep>>(emptyList())
 
@@ -3476,11 +3534,13 @@ class ConversionViewModel(
      * Whether [kind] can open for part [partId] now: the part is there, of
      * the kind [kind] opens (a picture for the photo editor, a video for the
      * video editor, something heard for the audio editor), with its end
-     * known; the stack has room, and nothing is being exported or applied.
+     * known; the stack has room, nothing is being exported or applied, and
+     * the part holds no draft of another kind (see [openRefusal]).
      */
     fun canOpenNested(partId: String, kind: NestedKind): Boolean {
         if (nestedRenderer == null || frames.size >= MAX_STACK_DEPTH) return false
         if (conversion?.isActive == true || applyJob?.isActive == true) return false
+        if (openRefusal(partId, kind) != null) return false
         val settings = _settings.value
         val part = partOf(settings, partId, kind) ?: return false
         return when (kind) {
@@ -3503,25 +3563,44 @@ class ConversionViewModel(
     }
 
     /**
-     * Opens [kind] of part [partId] in the editor made for it, on top of the
-     * one open now (see core.stack): the part's range of its file, or, edited
-     * that way before, its nested project as it was left; [resume], an editor
-     * left open when the project was saved, opens as it was then. The editor
-     * below is saved and put aside, its background work stopped. False when
-     * it cannot open (see [canOpenNested]).
+     * Why [kind] of part [partId] cannot open now although it is there: the
+     * part holds a draft of another kind (a clip being edited as a video
+     * cannot open in the audio editor too); null when nothing stands in its
+     * way. See core.stack.DraftTree.conflict.
      */
-    fun openNested(partId: String, kind: NestedKind): Boolean = openNested(partId, kind, resume = null)
+    fun openRefusal(partId: String, kind: NestedKind): HeldRefusal? {
+        val here = stackHops()
+        val holder = drafts.conflict(here + StackHop(partId, kind)) ?: return null
+        return HeldRefusal(holder.held, here + holder, holdingTitle(here, holder))
+    }
 
-    private fun openNested(partId: String, kind: NestedKind, resume: OpenEditor?): Boolean {
+    /**
+     * Opens [kind] of part [partId] in the editor made for it, on top of the
+     * one open now (see core.stack): as it was left when it holds a draft
+     * (its history too, when it was put aside in this session), else its
+     * nested project as it was last applied that way, else the part's range of
+     * its file. The editor below is saved and put aside, its background work
+     * stopped. False when it cannot open (see [canOpenNested]; a draft of
+     * another kind on the part is told in [heldRefusals]).
+     */
+    fun openNested(partId: String, kind: NestedKind): Boolean {
+        openRefusal(partId, kind)?.let { refusal ->
+            tell(refusal)
+            return false
+        }
         if (!canOpenNested(partId, kind)) return false
         val settings = _settings.value
         val part = partOf(settings, partId, kind) ?: return false
+        val path = stackHops() + StackHop(partId, kind)
+        val parked = drafts[path]
         quietForStack()
         saveNow()
+        // Moving on the map: the way to reopen once left for good is the stack again.
+        openAtLeft = emptyList()
         val here = currentStep ?: StackStep(_inputFileName.value, null, _selectedFormat.value)
-        // Edited this way before: as it was left, from what it was made of.
-        val again = part.nested?.takeIf { it.kind == kind && resume == null }
-        val offset = resume?.offsetMs ?: again?.offsetMs ?: part.fromMs
+        // Edited this way before: as it was last applied, from what it was made of.
+        val again = part.nested?.takeIf { it.kind == kind && parked == null }
+        val offset = parked?.offsetMs ?: again?.offsetMs ?: part.fromMs
         frames += EditorFrame(
             inputUri = _inputUri.value,
             inputFileName = _inputFileName.value,
@@ -3539,9 +3618,11 @@ class ConversionViewModel(
             projectTouched = projectTouched,
             step = here,
             // A sound with no picture to lay it back under (an audio file's clip) is the part itself.
-            link = NestedLink(kind, partId, part.sourceId, offset, swap = kind.swapsSound && part.video, resumed = resume != null),
+            link = NestedLink(kind, partId, part.sourceId, offset, swap = kind.swapsSound && part.video, resumed = parked?.resumed == true),
         )
-        val child = resume?.settings?.copy(openAbove = null) ?: again?.settings ?: ConversionSettings(
+        // Live on the stack now: no longer a draft (it is one again when it is left).
+        if (parked != null) drafts = drafts.without(path)
+        val child = parked?.settings ?: again?.settings ?: ConversionSettings(
             // The part's file, with how it was made in turn: the graph goes on from there.
             sources = listOf(EditorSource(EditorSource.MAIN_ID, part.uri, part.name, part.info, nested = part.nested)),
             timeline = Timeline(
@@ -3556,10 +3637,23 @@ class ConversionViewModel(
             ),
         )
         val main = child.source(EditorSource.MAIN_ID) ?: child.sources.firstOrNull()
-        val name = resume?.fromName?.ifBlank { null } ?: again?.fromName?.ifBlank { null } ?: part.name
-        currentStep = StackStep(resume?.title?.ifBlank { null } ?: name, kind, kind.format)
-        enterFrame(resume?.fromUri ?: again?.fromUri ?: main?.uri ?: part.uri, name, main?.info ?: part.info, child, resume?.format ?: kind.format)
+        val name = parked?.name?.ifBlank { null } ?: again?.fromName?.ifBlank { null } ?: part.name
+        currentStep = StackStep(parked?.title?.ifBlank { null } ?: name, kind, kind.format)
+        enterFrame(
+            parked?.uri ?: again?.fromUri ?: main?.uri ?: part.uri,
+            name,
+            parked?.info ?: main?.info ?: part.info,
+            child,
+            parked?.format ?: kind.format,
+        )
+        if (parked != null) {
+            // Its history, as it was left in this session.
+            undoStack.addAll(parked.undo)
+            redoStack.addAll(parked.redo)
+            refreshHistory()
+        }
         publishStack()
+        scheduleSave()
         return true
     }
 
@@ -3576,10 +3670,11 @@ class ConversionViewModel(
         val parent = frames.lastOrNull() ?: return
         val renderer = nestedRenderer ?: return
         if (applyJob?.isActive == true || conversion?.isActive == true) return
-        // Not one change since it opened: the part is as it was, no render needed.
+        // Not one change since it opened: the part is as it was, no render needed. Drafts
+        // further up its way are kept, and so is this editor, the way to them.
         if (undoStack.isEmpty() && !parent.link.resumed) {
             stopApplying()
-            leaveFrame(discardChild = true)
+            putAside()
             return
         }
         val link = parent.link
@@ -3640,6 +3735,7 @@ class ConversionViewModel(
                 val nested = NestedEdit(kind = link.kind, fromUri = childUri, fromName = childName, settings = child, offsetMs = link.offsetMs)
                 leaveFrame(discardChild = false)
                 swapIn(link, Uri.parse(result), childName, nested, info)
+                publishStack()
             }
         }
     }
@@ -3656,87 +3752,261 @@ class ConversionViewModel(
         if (_nestedApply.value is NestedApply.Failed) _nestedApply.value = NestedApply.Idle
     }
 
-    /**
-     * True when the editors above the [level]-th of the stack (0: the
-     * project's) have changes that leaving them without applying would lose.
-     */
-    fun stackChangedAbove(level: Int): Boolean {
-        if (level >= frames.size) return false
-        // The editor at stack level j (1: the first on top of the project) was opened by frames[j - 1].
-        return ((level.coerceAtLeast(0) + 1)..frames.size).any { j ->
-            val history = if (j == frames.size) undoStack else frames[j].undo
-            history.isNotEmpty() || frames[j - 1].link.resumed
-        }
-    }
-
-    /** Back to the [level]-th editor of the stack (0: the project's), those above it left without applying. */
+    /** Back to the [level]-th editor of the stack (0: the project's), those above it put aside (see [putAside]). */
     fun jumpToStackLevel(level: Int) {
         if (level >= frames.size) return
         stopApplying()
-        while (frames.size > level.coerceAtLeast(0)) leaveFrame(discardChild = true)
+        while (frames.size > level.coerceAtLeast(0)) putAside()
     }
 
     /**
-     * Every editor of the stack left without applying, back to the project's
-     * (it is closing or let go). Their edits are not lost: kept as they are
-     * ([keptStack]), they are saved with the project and open again with it.
+     * Leaves the editor open now without applying it. With changes not
+     * applied, or drafts further up its way (the way to them), it is put
+     * aside as a draft of its part, history and all, and opens again as it
+     * is; else it is simply let go, the files only it used deleted.
+     */
+    private fun putAside() {
+        val frame = frames.lastOrNull() ?: return
+        val path = stackHops()
+        val uri = _inputUri.value
+        val changed = undoStack.isNotEmpty() || frame.link.resumed
+        val keep = changed || drafts.hasAbove(path)
+        if (!keep || uri == null || drafts.conflict(path) != null) {
+            // Nothing to keep (or, never so, nowhere to keep it): it goes, and what only it used.
+            leaveFrame(discardChild = keep.not())
+            return
+        }
+        drafts = drafts.with(
+            path,
+            Parked(
+                uri = uri,
+                name = _inputFileName.value,
+                info = _mediaInfo.value,
+                settings = _settings.value,
+                format = _selectedFormat.value ?: frame.link.kind.format,
+                title = currentStep?.title ?: _inputFileName.value,
+                offsetMs = frame.link.offsetMs,
+                undo = undoStack.toList(),
+                redo = redoStack.toList(),
+                resumed = frame.link.resumed,
+            ),
+        )
+        if (changed) draftsTouched = true
+        leaveFrame(discardChild = false)
+        forgetOldHistories()
+    }
+
+    /**
+     * Drafts keep their history only for the last [MAX_DRAFT_HISTORIES] put
+     * aside (a project's history can be large); older ones keep what they
+     * are, their changes marked as not in a history, and the files only their
+     * history used are let go.
+     */
+    private fun forgetOldHistories() {
+        val withHistory = drafts.all.filter { (_, d) -> d.undo.isNotEmpty() || d.redo.isNotEmpty() }
+        if (withHistory.size <= MAX_DRAFT_HISTORIES) return
+        val dropped = ArrayList<Uri>()
+        withHistory.dropLast(MAX_DRAFT_HISTORIES).forEach { (path, d) ->
+            dropped.addAll((d.undo + d.redo).flatMap { ProjectJson.uris(it) })
+            drafts = drafts.with(
+                path,
+                Parked(d.uri, d.name, d.info, d.settings, d.format, d.title, d.offsetMs, emptyList(), emptyList(), resumed = d.changed),
+            )
+        }
+        releaseUnused(dropped)
+    }
+
+    /**
+     * Throws away the draft at [path] and every draft further up its way (they
+     * were made from it, or are reached through it), with the files only they
+     * used. Not one on the stack open now, nor under it (leave it first, or
+     * see [discardHere]). False when there is nothing there to throw away.
+     */
+    fun discardDraft(path: List<StackHop>): Boolean {
+        if (path.isEmpty() || stackHops().startsWith(path)) return false
+        val (rest, gone) = drafts.withoutBranch(path)
+        if (gone.isEmpty()) return false
+        drafts = rest
+        draftsTouched = true
+        releaseUnused(gone.flatMap { (_, d) -> d.uris() })
+        publishStack()
+        scheduleSave()
+        return true
+    }
+
+    /** How many drafts lie further up the way of [path] (they go with it when it is thrown away). */
+    fun draftsFurtherUp(path: List<StackHop>): Int = drafts.above(path).size
+
+    /**
+     * How many editors further up the way of the one open now hold changes
+     * not applied: applying it leaves them out (they stay as drafts).
+     */
+    fun draftsAboveHere(): Int = drafts.above(stackHops()).count { drafts[it]?.changed == true }
+
+    /** Whether the editor at [level] of the stack (1: the first on top of the project) holds changes not applied. */
+    private fun changedAt(level: Int): Boolean {
+        if (level < 1 || level > frames.size) return false
+        val history = if (level == frames.size) undoStack else frames[level].undo
+        return history.isNotEmpty() || frames[level - 1].link.resumed
+    }
+
+    /**
+     * Leaves the editor open now throwing its changes away, with every draft
+     * further up its way: its part is as it was last applied (or as it came)
+     * and no longer held. The files only they used are deleted.
+     */
+    fun discardHere() {
+        if (frames.isEmpty()) return
+        stopApplying()
+        val (rest, gone) = drafts.withoutBranch(stackHops())
+        drafts = rest
+        val goneFiles = gone.flatMap { (_, d) -> d.uris() }
+        draftsTouched = true
+        leaveFrame(discardChild = true)
+        releaseUnused(goneFiles)
+        publishStack()
+        scheduleSave()
+    }
+
+    /**
+     * Every editor of the stack left without being applied, back to the
+     * project's (it is closing or let go): each put aside as a draft as
+     * usual, and the way to the editor open now kept ([openAtLeft]), so that
+     * the project saved opens there again, edits and all.
      */
     private fun abandonStack() {
         if (frames.isEmpty()) return
         applyJob?.cancel()
         applyJob = null
         _nestedApply.value = NestedApply.Idle
-        val kept = openChain(1)
-        val touched = frames.first().projectTouched || stackChangedAbove(0)
-        // Their files stay: the save keeps them with the project.
-        while (frames.isNotEmpty()) leaveFrame(discardChild = false)
-        keptStack = kept
-        if (kept != null && touched) projectTouched = true
+        val way = stackHops()
+        if (stackChanged()) draftsTouched = true
+        while (frames.isNotEmpty()) putAside()
+        openAtLeft = way
     }
 
-    /**
-     * The editor at [level] of the stack (1: the first on top of the
-     * project) and every editor on top of it, as a project saves them (see
-     * OpenEditor); null above the one open now.
-     */
-    private fun openChain(level: Int): OpenEditor? {
-        if (level < 1 || level > frames.size) return null
-        val link = frames[level - 1].link
-        val top = level == frames.size
-        val live = if (top) _settings.value else frames[level].settings
-        val uri = (if (top) _inputUri.value else frames[level].inputUri) ?: return null
-        val name = if (top) _inputFileName.value else frames[level].inputFileName
-        val format = (if (top) _selectedFormat.value else frames[level].format) ?: link.kind.format
-        val title = if (top) currentStep?.title else frames[level].step.title
-        return OpenEditor(
-            partId = link.partId,
-            kind = link.kind,
-            title = title ?: name,
-            fromUri = uri,
-            fromName = name,
-            offsetMs = link.offsetMs,
-            format = format,
-            settings = live.copy(openAbove = openChain(level + 1)),
-        )
-    }
-
-    /**
-     * Opens again the editors [chain] left open on top of the project just
-     * restored, each on the part it was opened on, with its edits; it stops
-     * at one that can no longer open (its part is gone).
-     */
-    private fun reopenStack(chain: OpenEditor?) {
-        if (chain == null) return
-        // Saved as it is while it opens again, then with the editors open.
-        keptStack = chain
-        var next: OpenEditor? = chain
-        while (next != null) {
-            val level = next
-            if (!openNested(level.partId, level.kind, resume = level)) break
-            next = level.settings.openAbove
+    /** True when an editor on the stack holds changes not applied. */
+    private fun stackChanged(): Boolean =
+        (1..frames.size).any { j ->
+            // The editor at stack level j (1: the first on top of the project) was opened by frames[j - 1].
+            val history = if (j == frames.size) undoStack else frames[j].undo
+            history.isNotEmpty() || frames[j - 1].link.resumed
         }
-        keptStack = null
+
+    /**
+     * The drafts of the project [saved] (its root [settings] already in place):
+     * read back, editors left open by older versions (a chain of them) taken
+     * as drafts too, and those that can no longer be reached left out. The
+     * way to open again.
+     */
+    private fun restoreDrafts(saved: ConversionSettings, settings: ConversionSettings): List<StackHop> {
+        var tree = DraftTree.of(
+            saved.drafts.map { d ->
+                d.path to Parked(
+                    uri = d.fromUri,
+                    name = d.fromName,
+                    info = null,
+                    settings = d.settings.copy(openAbove = null, drafts = emptyList(), openAt = emptyList()),
+                    format = d.format,
+                    title = d.title,
+                    offsetMs = d.offsetMs,
+                    undo = emptyList(),
+                    redo = emptyList(),
+                    resumed = d.changed,
+                )
+            },
+        )
+        var way = saved.openAt
+        // Saved by an older version: the editors open on top of it, as a chain.
+        var path = emptyList<StackHop>()
+        var next = saved.openAbove
+        while (next != null && path.size < DraftTree.MAX_DEPTH) {
+            path = path + StackHop(next.partId, next.kind)
+            if (path !in tree && tree.conflict(path) == null && tree.size < DraftTree.MAX_DRAFTS) {
+                tree = tree.with(
+                    path,
+                    Parked(
+                        uri = next.fromUri,
+                        name = next.fromName,
+                        info = null,
+                        settings = next.settings.copy(openAbove = null, drafts = emptyList(), openAt = emptyList()),
+                        format = next.format,
+                        title = next.title,
+                        offsetMs = next.offsetMs,
+                        undo = emptyList(),
+                        redo = emptyList(),
+                        resumed = true,
+                    ),
+                )
+            }
+            next = next.settings.openAbove
+        }
+        if (way.isEmpty()) way = path
+        // A draft whose way cannot be followed can never open again: it is dropped (and so,
+        // at the next save, from the project).
+        val lost = tree.unreachable { parent, hop ->
+            settingsAt(tree, settings, parent)?.let { partOf(it, hop.partId, hop.kind) != null } ?: false
+        }
+        if (lost.isNotEmpty()) {
+            android.util.Log.w("ConversionViewModel", "Dropped ${lost.size} drafts that can no longer be reached")
+            lost.forEach { tree = tree.without(it) }
+            draftsTouched = true
+        }
+        drafts = tree
+        publishStack()
+        return way
+    }
+
+    /**
+     * The project of the editor at [path] as it would open now: its draft,
+     * else what its part was last applied as, that way; null when it would open
+     * afresh from its part (its parts then new, so that nothing further up its
+     * way could be found) or a part on the way is gone.
+     */
+    private fun settingsAt(tree: DraftTree<Parked>, root: ConversionSettings, path: List<StackHop>): ConversionSettings? {
+        var settings = root
+        path.forEachIndexed { i, hop ->
+            val draft = tree[path.subList(0, i + 1)]
+            settings = draft?.settings
+                ?: partOf(settings, hop.partId, hop.kind)?.nested?.takeIf { it.kind == hop.kind }?.settings
+                ?: return null
+        }
+        return settings
+    }
+
+    /** Opens again the editors on [way] from the project, each as it was left; it stops at one that cannot open. */
+    private fun reopenAt(way: List<StackHop>) {
+        for (hop in way) if (!openNested(hop.partId, hop.kind)) break
         saveNow()
+    }
+
+    /**
+     * Deletes the files of [candidates] that nothing of the project uses any
+     * longer: not the editor open now nor its history, not an editor under it,
+     * not a draft. Only the app's own files are ever deleted (see scratch).
+     */
+    private fun releaseUnused(candidates: Collection<Uri>) {
+        if (candidates.isEmpty()) return
+        val used = HashSet<Uri>()
+        (undoStack + redoStack + _settings.value).forEach { settings -> used.addAll(ProjectJson.uris(settings)) }
+        frames.forEach { frame ->
+            (frame.undo + frame.redo + frame.settings).forEach { settings -> used.addAll(ProjectJson.uris(settings)) }
+            frame.inputUri?.let { used.add(it) }
+        }
+        _inputUri.value?.let { used.add(it) }
+        drafts.all.forEach { (_, d) -> used.addAll(d.uris()) }
+        candidates.distinct().filter { it !in used }.forEach { scratch.discard(it.toString()) }
+    }
+
+    /**
+     * The part [hop] of the editor at [path] is held through: the name of the
+     * editor that holds it (its draft's, else what it was applied as, else the
+     * part's own).
+     */
+    private fun holdingTitle(path: List<StackHop>, hop: StackHop): String {
+        drafts[path + hop]?.title?.ifBlank { null }?.let { return it }
+        val part = if (path == stackHops()) partOf(_settings.value, hop.partId, hop.kind) else null
+        return part?.nested?.fromName?.ifBlank { null } ?: part?.name.orEmpty()
     }
 
     /**
@@ -3747,11 +4017,13 @@ class ConversionViewModel(
      * for a picture or video laid over, or a sound of the timeline, the file
      * it plays, the whole of what was made. Each keeps how it was made
      * ([nested]). One step of the history; [info] is what was made, looked at.
+     * The part may be held (drafts lie further up the way of the editor just
+     * applied): taking what was made is the one change a held part allows.
      */
     private fun swapIn(link: NestedLink, uri: Uri, name: String, nested: NestedEdit, info: MediaInfo?) {
         when (link.kind.part) {
             NestedPart.CLIP -> swapClip(link, uri, name, nested, info)
-            NestedPart.OVERLAY -> mutate { settings ->
+            NestedPart.OVERLAY -> mutate(allow = HeldPart(link.partId, link.kind.part)) { settings ->
                 settings.copy(
                     imageOverlays = settings.imageOverlays.map { overlay ->
                         if (overlay.id != link.partId) return@map overlay
@@ -3780,7 +4052,7 @@ class ConversionViewModel(
                 )
             }
             NestedPart.SOUND -> {
-                mutate { settings ->
+                mutate(allow = HeldPart(link.partId, link.kind.part)) { settings ->
                     settings.copy(
                         audioClips = settings.audioClips.map { sound ->
                             if (sound.id != link.partId) return@map sound
@@ -3804,7 +4076,7 @@ class ConversionViewModel(
         val id = newId()
         // The sound laid back under the same picture: the clip keeps its times in the file.
         val keepsTimes = link.swap || link.kind == NestedKind.CLIP_PHOTO
-        mutate { settings ->
+        mutate(allow = HeldPart(link.partId, link.kind.part)) { settings ->
             if (settings.timeline.clips.none { it.id == link.partId }) return@mutate settings
             val old = settings.source(link.sourceId)
             val source = EditorSource(id, uri, old?.fileName ?: name, info = info ?: if (keepsTimes) old?.info else null, nested = nested)
@@ -3886,12 +4158,8 @@ class ConversionViewModel(
     private fun leaveFrame(discardChild: Boolean) {
         val frame = frames.removeLastOrNull() ?: return
         quietForStack()
-        if (discardChild) {
-            val kept = (frame.undo + frame.redo + frame.settings).flatMap { ProjectJson.uris(it) }.toSet()
-            (undoStack + redoStack + _settings.value).flatMap { ProjectJson.uris(it) }.distinct()
-                .filter { it !in kept }
-                .forEach { scratch.discard(it.toString()) }
-        }
+        // What the closed editor used, let go once the one under it is back (see releaseUnused).
+        val childFiles = if (discardChild) (undoStack + redoStack + _settings.value).flatMap { ProjectJson.uris(it) } else emptyList()
         _inputUri.value = frame.inputUri
         _inputFileName.value = frame.inputFileName
         _mediaInfo.value = frame.mediaInfo
@@ -3918,12 +4186,10 @@ class ConversionViewModel(
         currentStep = if (frames.isEmpty()) null else frame.step
         refreshHistory()
         updateCommandPreview()
+        releaseUnused(childFiles)
         publishStack()
-        // Saved with editors open on it: saved again as it is now (they are gone, or fewer).
-        if (stackSaved) {
-            if (frames.isEmpty()) projectTouched = true
-            scheduleSave()
-        }
+        // Saved with the stack as it was: saved again as it is now.
+        scheduleSave()
     }
 
     /** The hops from the project to the editor open now. */
@@ -3950,9 +4216,10 @@ class ConversionViewModel(
      * the parts of it (clips, pictures and videos laid over, sounds) edited
      * in editors of their own (applied: kept in their parts; open now: as
      * they are now, applied or not), theirs in turn, as deep as they go (at
-     * most [MAX_GRAPH_NODES] nodes). The stack open now is marked on it, the
+     * most [MAX_GRAPH_NODES] nodes), and those left as drafts (marked when
+     * they hold changes not applied). The stack open now is marked on it, the
      * editor open now as the current one; the editors on it are read as they
-     * are now, the others as they were last applied.
+     * are now, drafts as they were left, the others as they were last applied.
      */
     fun stackGraph(): StackGraph {
         val hops = stackHops()
@@ -3978,47 +4245,48 @@ class ConversionViewModel(
         fun expand(settings: ConversionSettings, at: Int, id: String, path: List<StackHop>, level: Int?) {
             mapPartsOf(settings).forEach { part ->
                 if (nodes.size >= MAX_GRAPH_NODES) return
+                val nested = part.nested?.takeIf { it.kind.part == part.part }
                 // The part open on the stack now, if any.
                 val open = level?.let { hops.getOrNull(it) }?.takeIf { it.partId == part.id && it.kind.part == part.part }
-                val nested = part.nested
-                if (nested != null && nested.kind.part == part.part) {
-                    val hop = StackHop(part.id, nested.kind)
-                    val inner = if (open == hop && level != null) level + 1 else null
-                    val nodeId = "$id/${part.id}/${nested.kind.name}"
+                // The way a draft lies on, or further up of: one kind at most (see DraftTree.conflict).
+                val kept = drafts.holder(path, HeldPart(part.id, part.part))
+                // Each way this part was edited: as it was applied, as it is open now, as it was left.
+                listOfNotNull(nested?.let { StackHop(part.id, it.kind) }, open, kept).distinct().forEach { hop ->
+                    if (nodes.size >= MAX_GRAPH_NODES) return
+                    val way = path + hop
+                    val inner = if (hop == open && level != null) level + 1 else null
+                    val draft = drafts[way]
+                    val title = when {
+                        inner != null -> titles.getOrNull(inner).orEmpty()
+                        draft != null -> draft.title.ifBlank { draft.name }
+                        nested != null && nested.kind == hop.kind -> nested.fromName.ifBlank { part.name }
+                        else -> part.name
+                    }
+                    val nodeId = "$id/${part.id}/${hop.kind.name}"
                     val node = add(
                         GraphNode(
                             id = nodeId,
-                            title = nested.fromName.ifBlank { part.name },
+                            title = title,
                             kind = GraphNodeKind.NESTED,
-                            nested = nested.kind,
+                            nested = hop.kind,
                             parent = at,
-                            path = path + hop,
+                            path = way,
                             level = inner,
                             current = inner == hops.size,
+                            applied = nested?.kind == hop.kind,
                             number = part.number,
+                            // On the stack, as it is now; else as it was left.
+                            draft = if (inner != null) changedAt(inner) else draft?.changed == true,
                         ),
                     )
-                    expand(if (inner != null) live[inner] else nested.settings, node, nodeId, path + hop, inner)
-                }
-                if (open != null && level != null && (nested == null || nested.kind != open.kind)) {
-                    // Open now and never applied this way.
-                    val inner = level + 1
-                    val nodeId = "$id/${part.id}/${open.kind.name}/open"
-                    val node = add(
-                        GraphNode(
-                            id = nodeId,
-                            title = titles.getOrNull(inner).orEmpty(),
-                            kind = GraphNodeKind.NESTED,
-                            nested = open.kind,
-                            parent = at,
-                            path = path + open,
-                            level = inner,
-                            current = inner == hops.size,
-                            applied = false,
-                            number = part.number,
-                        ),
-                    )
-                    expand(live[inner], node, nodeId, path + open, inner)
+                    // What lies further up: as it is open now, as it was left, or as it was applied.
+                    val above = when {
+                        inner != null -> live[inner]
+                        draft != null -> draft.settings
+                        nested != null && nested.kind == hop.kind -> nested.settings
+                        else -> null
+                    }
+                    if (above != null) expand(above, node, nodeId, way, inner)
                 }
             }
         }
@@ -4026,20 +4294,41 @@ class ConversionViewModel(
         return StackGraph(nodes)
     }
 
-    /** The level of the stack a way to [target] goes back down to first (see StackGraph.route). */
-    fun stackLevelTowards(target: List<StackHop>): Int = StackGraph.route(stackHops(), target).first
-
     /**
      * Goes to the editor at [target] (hops from the project): back down to
-     * what the stack open now shares with it, its editors above left without
-     * applying, then up again, opening each part on the way. False when a
-     * part on the way cannot open (it stops there).
+     * what the stack open now shares with it, its editors above put aside
+     * (nothing done in them is lost: see [putAside]), then up again, opening
+     * each part on the way as it was left. False when a part on the way
+     * cannot open (it stops there).
      */
     fun navigateStack(target: List<StackHop>): Boolean {
         val (level, toOpen) = StackGraph.route(stackHops(), target)
         if (level < frames.size) jumpToStackLevel(level)
         for (hop in toOpen) if (!openNested(hop.partId, hop.kind)) return false
         return true
+    }
+
+    /**
+     * Where to go to free part [part] of the editor open now: the way to the
+     * editor that holds it (see [heldParts]); null when it is not held.
+     */
+    fun holderOf(part: HeldPart): List<StackHop>? {
+        val here = stackHops()
+        return drafts.holder(here, part)?.let { here + it }
+    }
+
+    /**
+     * Whether the map of the editors has more than the project to show: an
+     * editor open on top of it, a draft, or a part of it applied from an
+     * editor of its own. The project's own editor then offers the map too.
+     */
+    fun hasMap(): Boolean = frames.isNotEmpty() || !drafts.isEmpty() || mapPartsOf(_settings.value).any { it.nested?.kind?.part == it.part }
+
+    /** Who holds part [part] of the editor open now: the way to that editor and its name; null when it is not held. */
+    fun heldBy(part: HeldPart): HeldRefusal? {
+        val here = stackHops()
+        val holder = drafts.holder(here, part) ?: return null
+        return HeldRefusal(part, here + holder, holdingTitle(here, holder))
     }
 
     /** The background work of the editor open now, stopped: it would land in another editor's project. */
@@ -4061,6 +4350,8 @@ class ConversionViewModel(
     private fun publishStack() {
         val now = currentStep
         _editorStack.value = if (frames.isEmpty() || now == null) emptyList() else frames.map { it.step } + now
+        _heldParts.value = drafts.held(stackHops())
+        _pendingDrafts.value = drafts.all.count { (_, d) -> d.changed }
     }
 
     override fun onCleared() {
@@ -4077,8 +4368,10 @@ class ConversionViewModel(
 
     /** A new open project: [id] in [projects], kept from its first change unless [touched] already. */
     private fun startProject(id: String?, createdAtMs: Long, touched: Boolean) {
-        keptStack = null
-        stackSaved = false
+        drafts = DraftTree.empty()
+        openAtLeft = emptyList()
+        draftsTouched = false
+        publishStack()
         projectId = id
         handedOver = null
         if (id != null) projects?.claim(id, holder)
@@ -4096,7 +4389,8 @@ class ConversionViewModel(
     private fun closeProject(keep: Uri?) {
         // Listening to the files of a project that is closing would be for nothing.
         stopSpeech()
-        val discards = (undoStack + redoStack + _settings.value)
+        // The drafts' too: saved, the project keeps copies of what they use.
+        val discards = (undoStack + redoStack + _settings.value + drafts.all.flatMap { (_, d) -> d.undo + d.redo + d.settings })
             .flatMap { settings ->
                 settings.sources.map { it.uri } + listOfNotNull(settings.coverUri) +
                     // The pictures of its shapes (only those the app drew are ever deleted).
@@ -4120,13 +4414,19 @@ class ConversionViewModel(
             discards.forEach { scratch.discard(it.toString()) }
             return
         }
-        if (id != null && projectTouched) {
+        // Changed, or only its drafts (an editor of the stack left with changes): saved.
+        if (id != null && savedTouched()) {
             saveNow()
             store.close(id)
         }
         if (id != null) store.release(id, holder)
         projectId = null
         projectTouched = false
+        // Its drafts went with it into the save.
+        drafts = DraftTree.empty()
+        openAtLeft = emptyList()
+        draftsTouched = false
+        publishStack()
         store.inUse = emptySet()
         store.afterPending { discards.forEach { scratch.discard(it.toString()) } }
     }
@@ -4151,11 +4451,18 @@ class ConversionViewModel(
         val bottom = frames.firstOrNull()
         val format = (if (bottom != null) bottom.format else _selectedFormat.value) ?: return
         if (!savedTouched()) return
-        // The project itself, with the editors open on top of it (or left open: see keptStack).
-        val above = if (bottom != null) openChain(1) else keptStack
-        val settings = (bottom?.settings ?: _settings.value).copy(openAbove = above)
-        // What an undo may bring back stays readable too, in every editor of the stack.
-        store.inUse = (frames.flatMap { it.undo + it.redo } + undoStack + redoStack + settings).flatMap { ProjectJson.uris(it) }.toSet()
+        // The project itself, with its drafts and the editors open on top of it (as drafts too),
+        // and the way to the one open now (or to the one open when the stack was left).
+        val settings = (bottom?.settings ?: _settings.value).copy(
+            openAbove = null,
+            drafts = savedDrafts(),
+            openAt = if (frames.isEmpty()) openAtLeft else stackHops(),
+        )
+        // What an undo may bring back stays readable too, in every editor of the stack and every draft.
+        store.inUse = (
+            frames.flatMap { it.undo + it.redo } + undoStack + redoStack + settings +
+                drafts.all.flatMap { (_, d) -> d.undo + d.redo }
+            ).flatMap { ProjectJson.uris(it) }.toSet()
         store.save(
             SavedProject(
                 id = id,
@@ -4166,7 +4473,35 @@ class ConversionViewModel(
                 settings = settings,
             ),
         )
-        stackSaved = above != null
+    }
+
+    /**
+     * The drafts as a project saves them (see PartDraft): those put aside, and
+     * every editor of the stack open now, each at its way, as it is.
+     */
+    private fun savedDrafts(): List<PartDraft> {
+        val hops = stackHops()
+        val open = (1..frames.size).mapNotNull { j ->
+            // The editor at stack level j (1: the first on top of the project) was opened by frames[j - 1].
+            val link = frames[j - 1].link
+            val top = j == frames.size
+            val uri = (if (top) _inputUri.value else frames[j].inputUri) ?: return@mapNotNull null
+            val name = if (top) _inputFileName.value else frames[j].inputFileName
+            PartDraft(
+                path = hops.take(j),
+                title = (if (top) currentStep?.title else frames[j].step.title) ?: name,
+                fromUri = uri,
+                fromName = name,
+                offsetMs = link.offsetMs,
+                format = (if (top) _selectedFormat.value else frames[j].format) ?: link.kind.format,
+                settings = if (top) _settings.value else frames[j].settings,
+                changed = (if (top) undoStack else frames[j].undo).isNotEmpty() || link.resumed,
+            )
+        }
+        val kept = drafts.all.map { (path, d) ->
+            PartDraft(path, d.title, d.uri, d.name, d.offsetMs, d.format, d.settings, d.changed)
+        }
+        return open + kept
     }
 
     /** The id of the project saved: the one at the bottom of the stack. */
@@ -4174,7 +4509,7 @@ class ConversionViewModel(
 
     /** Whether the project is worth saving: it, or an editor on top of it, was changed. */
     private fun savedTouched(): Boolean =
-        if (frames.isEmpty()) projectTouched else frames.any { it.projectTouched } || projectTouched || stackChangedAbove(0)
+        draftsTouched || if (frames.isEmpty()) projectTouched else frames.any { it.projectTouched } || projectTouched || stackChanged()
 
     /** Measures the input once per file; the preview uses it to audition loudness normalisation. */
     private fun measureSourceLoudness() {
@@ -4249,15 +4584,23 @@ class ConversionViewModel(
      * that follow each other quickly make a single step; a change without a key
      * (split, delete, add...) is always a step of its own. Facts learnt in the
      * background (file lengths) are not steps.
+     *
+     * A step that would take away or change a held part (see [heldParts]) is
+     * not made, and told in [heldRefusals]; [allow] is the one held part it
+     * may change (an editor of the stack just applied to it). Facts learnt in
+     * the background are never refused.
      */
     private fun mutate(
         record: Boolean = true,
         stepKey: Any? = null,
+        allow: HeldPart? = null,
         block: (ConversionSettings) -> ConversionSettings,
     ) {
         val before = _settings.value
-        _settings.update { block(it).withValidWindow() }
-        val after = _settings.value
+        val proposed = block(before).withValidWindow()
+        if (record && refuseIfHeldBroken(before, proposed, allow)) return
+        _settings.value = proposed
+        val after = proposed
         if (record && after != before) {
             val now = System.nanoTime()
             val continuesStep = stepKey != null && stepKey == lastStepKey &&
@@ -4281,6 +4624,50 @@ class ConversionViewModel(
     }
 
     /**
+     * True (and told in [heldRefusals]) when going from [before] to [after]
+     * would take away or change a held part of the editor open now, other
+     * than [allow]: see core.stack.PartGuard.
+     */
+    private fun refuseIfHeldBroken(before: ConversionSettings, after: ConversionSettings, allow: HeldPart?): Boolean {
+        if (drafts.isEmpty() || before === after) return false
+        val here = stackHops()
+        val held = drafts.held(here).let { if (allow != null) it - allow else it }
+        if (held.isEmpty()) return false
+        val broken = PartGuard.broken(held, { before.partPrint(it) }, { after.partPrint(it) }).firstOrNull() ?: return false
+        val holder = drafts.holder(here, broken) ?: return false
+        tell(HeldRefusal(broken, here + holder, holdingTitle(here, holder)))
+        return true
+    }
+
+    /** The last refusal told, and when: a handle dragged over a held part is refused on every frame, told once. */
+    private var lastRefusal: Pair<HeldRefusal, Long>? = null
+
+    private fun tell(refusal: HeldRefusal) {
+        val now = SystemClock.elapsedRealtime()
+        val last = lastRefusal
+        if (last != null && last.first == refusal && now - last.second < REFUSAL_GAP_MS) return
+        lastRefusal = refusal to now
+        _heldRefusals.tryEmit(refusal)
+    }
+
+    /**
+     * What a draft of [part] depends on, as one string (see core.stack.PartGuard):
+     * the file it plays and the part of it, null when it is not there. Where
+     * it lies, how long it shows, how it looks or sounds may change.
+     */
+    private fun ConversionSettings.partPrint(part: HeldPart): String? = when (part.part) {
+        NestedPart.CLIP -> timeline.clips.firstOrNull { it.id == part.partId }?.let { clip ->
+            "${clip.sourceId}|${source(clip.sourceId)?.uri}|${clip.startMs}|${clip.endMs}"
+        }
+        NestedPart.OVERLAY -> imageOverlays.firstOrNull { it.id == part.partId }?.let { overlay ->
+            "${overlay.uri}|${overlay.video?.trimStartMs}|${overlay.video?.trimEndMs}|${overlay.opensNested}"
+        }
+        NestedPart.SOUND -> audioClips.firstOrNull { it.id == part.partId }?.let { sound ->
+            "${sound.uri}|${sound.span.trimStartMs}|${sound.span.trimEndMs}"
+        }
+    }
+
+    /**
      * The whole-video trim kept inside the sequence: a timeline that got shorter
      * (a clip deleted or trimmed) must not leave the trim pointing past its end.
      * Left alone while a clip still waits for its length.
@@ -4300,10 +4687,13 @@ class ConversionViewModel(
 
     /** Moves one step from [from] to [to], keeping what has been learnt about the files since. */
     private fun travel(from: ArrayDeque<ConversionSettings>, to: ArrayDeque<ConversionSettings>) {
-        val target = from.removeLastOrNull() ?: return
+        val target = from.lastOrNull() ?: return
         val current = _settings.value
-        to.addLast(current)
         val restored = target.withKnownFacts(current).withValidWindow()
+        // A step back or forth that would take away or change a held part waits where it is.
+        if (refuseIfHeldBroken(current, restored, allow = null)) return
+        from.removeLast()
+        to.addLast(current)
         _settings.value = restored
         lastRecordNanos = 0L
         lastStepKey = null
@@ -4388,6 +4778,12 @@ class ConversionViewModel(
 
         /** Most editors the map shows. */
         const val MAX_GRAPH_NODES = 200
+
+        /** Drafts that keep their history, the last put aside (see forgetOldHistories). */
+        const val MAX_DRAFT_HISTORIES = 8
+
+        /** The same refusal is told again only after this long (see heldRefusals). */
+        private const val REFUSAL_GAP_MS = 2_000L
 
         /** The share of applying a clip's sound taken by rendering it (the rest lays it back). */
         private const val RENDER_SHARE = 0.85f

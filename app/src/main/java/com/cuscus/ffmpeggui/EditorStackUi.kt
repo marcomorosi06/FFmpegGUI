@@ -63,6 +63,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
@@ -122,6 +123,23 @@ import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
 import com.cuscus.ffmpeggui.ui.expressive.springPress
+import com.cuscus.ffmpeggui.core.stack.HeldPart
+import com.cuscus.ffmpeggui.conversion.HeldRefusal
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import androidx.compose.material3.Badge
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.animateDpAsState
+import com.cuscus.ffmpeggui.ui.theme.CardTitleStyle
+import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
+import com.cuscus.ffmpeggui.ui.theme.PanelTitleStyle
+import com.cuscus.ffmpeggui.ui.theme.SheetItemStyle
+import com.cuscus.ffmpeggui.ui.theme.SheetTitleStyle
 
 /*
  * Editors in a stack (see core.stack and ARCHITECTURE.md), as the
@@ -142,8 +160,13 @@ import com.cuscus.ffmpeggui.ui.expressive.springPress
  *    an editor tapped lights its neighbours and says what it is, with the
  *    way to it;
  *  - NestedApplyOverlay: what "Apply" is doing, and why it failed;
- *  - LeaveStackDialog: leaving editors without applying them, asked first
- *    when that loses changes.
+ *  - HeldPartNotice: a part being edited further up the map (a draft holds
+ *    it, see core.stack.Drafts), with the way there and the way to throw
+ *    those changes away; DiscardDraftDialog asks first, ApplyPastDraftsDialog
+ *    asks before applying without the drafts further up.
+ *
+ * Leaving an editor without applying it loses nothing: it is kept as a
+ * draft of its part, so there is nothing to ask.
  *
  * Shapes and colours tell the editors apart everywhere: the project a
  * four-sided cookie, the video editor a nine-sided one, the audio editor a
@@ -155,7 +178,7 @@ import com.cuscus.ffmpeggui.ui.expressive.springPress
  * What an editor needs to open parts of its project (a clip, a picture or
  * video laid over, a sound) on top of itself, to apply, and to show the stack.
  */
-class EditorStackEditing(
+data class EditorStackEditing(
     /** This editor is open on top of another: it applies instead of exporting. */
     val nested: Boolean,
     /** Whether [NestedKind] can open for a part now. */
@@ -166,7 +189,30 @@ class EditorStackEditing(
     val steps: List<StackStep> = emptyList(),
     /** Opens the map of the editors. */
     val onShowMap: () -> Unit = {},
-)
+    /** The parts of this editor held by drafts further up the map (see core.stack.Drafts). */
+    val held: Set<HeldPart> = emptySet(),
+    /** Who holds a held part (the way to that editor and its name); null when it is not held. */
+    val heldBy: (HeldPart) -> HeldRefusal? = { null },
+    /** Goes to the editor at a way of the map. */
+    val onGo: (List<StackHop>) -> Unit = {},
+    /** Throws away the draft at a way and those further up it (asked first). */
+    val onDiscard: (List<StackHop>) -> Unit = {},
+    /** The last change refused because a part it touches is held, until it is seen. */
+    val refusal: HeldRefusal? = null,
+    val onRefusalSeen: () -> Unit = {},
+    /** How many editors of the map hold changes not applied (an export leaves them out). */
+    val pendingDrafts: Int = 0,
+    /** The map has more than the project to show (see ConversionViewModel.hasMap): offered from the project too. */
+    val hasMap: Boolean = false,
+) {
+    /**
+     * The way shown in the top bar, tapped for the map: the stack, or the
+     * project alone when only it is open and the map has more to show; null
+     * for no way.
+     */
+    val shownPath: List<StackStep>?
+        get() = steps.takeIf { it.size >= 2 } ?: if (hasMap && steps.isEmpty()) listOf(StackStep("", null, null)) else null
+}
 
 /** The shape of the editor of [kind] (null: the project's): one per editor, the same everywhere. */
 internal fun stackShapeOf(kind: NestedKind?): RoundedPolygon = when (kind?.editor) {
@@ -183,13 +229,6 @@ internal fun stackIconOf(kind: NestedKind?): ImageVector = when (kind?.editor) {
     NestedEditor.AUDIO -> Icons.Rounded.GraphicEq
     NestedEditor.PHOTO -> Icons.Rounded.Photo
     NestedEditor.GIF -> Icons.Rounded.Gif
-}
-
-/** The kind of part a link of the map comes from: a clip, something laid over, a sound. */
-private fun partIconOf(kind: NestedKind?): ImageVector = when (kind?.part) {
-    null, NestedPart.CLIP -> Icons.Rounded.ViewWeek
-    NestedPart.OVERLAY -> Icons.Rounded.Layers
-    NestedPart.SOUND -> Icons.Rounded.MusicNote
 }
 
 @StringRes
@@ -255,7 +294,7 @@ fun OpenInEditorButton(onClick: () -> Unit) {
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             stringResource(R.string.stack_open),
-            style = MaterialTheme.typography.labelMediumEmphasized,
+            style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFamily = DisplayFamily),
             color = scheme.tertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -326,7 +365,7 @@ private fun OpenInCard(kind: NestedKind, enabled: Boolean, again: Boolean, onOpe
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 stringResource(title),
-                style = MaterialTheme.typography.titleMediumEmphasized,
+                style = SheetItemStyle,
                 color = scheme.onSurface,
             )
             Text(
@@ -403,15 +442,21 @@ private const val MAX_PATH_BADGES = 4
 /**
  * The map of the editors ([graph]) over the editor, as a calm tree, top
  * down (core.stack.TreeLayout): the project at the top, each editor opened
- * from a part under the editor it was opened from, the part told on the
- * link ("#3" with the icon of a clip, a layer or a sound). The stack open now is the strong line,
- * the editor open now breathes; a part open but never applied says so.
+ * from a part under the editor it was opened from, named by that part
+ * ("Clip 3") over its kind of editor, the links as an org chart's. The stack
+ * open now is the strong line, the editor open now breathes; a draft (changes
+ * not applied) has a pen and a dashed link, a part never applied says so.
  * Nothing moves by itself: the map is dragged and pinched, a node tapped
  * lights it and the editors next to it and says what it is, with the way
  * to it ([onGo]: the hops from the project to the editor to open).
  */
 @Composable
-fun StackGraphSheet(graph: StackGraph, onDismiss: () -> Unit, onGo: (List<StackHop>) -> Unit) {
+fun StackGraphSheet(
+    graph: StackGraph,
+    onDismiss: () -> Unit,
+    onGo: (List<StackHop>) -> Unit,
+    onDiscard: (GraphNode) -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -445,7 +490,7 @@ fun StackGraphSheet(graph: StackGraph, onDismiss: () -> Unit, onGo: (List<StackH
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.stack_map_title), style = MaterialTheme.typography.titleLargeEmphasized, color = scheme.onSurface)
+                        Text(stringResource(R.string.stack_map_title), style = PanelTitleStyle, color = scheme.onSurface)
                         val editors = graph.nodes.size
                         Text(
                             pluralStringResource(R.plurals.stack_map_count, editors, editors),
@@ -482,10 +527,14 @@ fun StackGraphSheet(graph: StackGraph, onDismiss: () -> Unit, onGo: (List<StackH
                     val shown = remember { arrayOfNulls<GraphNode>(1) }
                     if (picked != null) shown[0] = picked
                     shown[0]?.let { node ->
-                        NodeCard(node = node, onGo = { hops ->
-                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onGo(hops)
-                        })
+                        NodeCard(
+                            node = node,
+                            onGo = { hops ->
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                onGo(hops)
+                            },
+                            onDiscard = { onDiscard(node) },
+                        )
                     }
                 }
             }
@@ -547,7 +596,7 @@ private fun accentOf(kind: NestedKind, scheme: androidx.compose.material3.ColorS
 
 /** The node picked: its badge, what it is, where it stands, and the way to it. */
 @Composable
-private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit) {
+private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit, onDiscard: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -564,7 +613,7 @@ private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit) {
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(node.title, style = MaterialTheme.typography.titleMediumEmphasized, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    Text(nodeNames(node).first, style = SheetItemStyle, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     val what = stringResource(labelOf(node.nested))
                     Text(
                         if (node.number > 0) {
@@ -582,25 +631,41 @@ private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Its file, when it has a name a person gave it.
+                    friendlyName(node.title)?.takeIf { node.nested != null }?.let { file ->
+                        Text(file, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    }
                 }
             }
             // Where it stands: open now, on the stack, applied or not yet.
             val chips = buildList {
                 if (node.current) add(R.string.stack_here) else if (node.level != null) add(R.string.stack_on_stack)
                 if (node.kind == GraphNodeKind.NESTED) add(if (node.applied) R.string.stack_applied else R.string.stack_not_applied)
+                if (node.draft) add(R.string.stack_draft)
             }
             if (chips.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     chips.forEach { label ->
                         val here = label == R.string.stack_here
+                        val draft = label == R.string.stack_draft
                         Text(
                             stringResource(label),
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (here) scheme.onPrimary else scheme.onSecondaryContainer,
+                            color = when {
+                                here -> scheme.onPrimary
+                                draft -> scheme.onTertiary
+                                else -> scheme.onSecondaryContainer
+                            },
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (here) scheme.primary else scheme.secondaryContainer)
+                                .background(
+                                    when {
+                                        here -> scheme.primary
+                                        draft -> scheme.tertiary
+                                        else -> scheme.secondaryContainer
+                                    },
+                                )
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
@@ -612,6 +677,15 @@ private fun NodeCard(node: GraphNode, onGo: (List<StackHop>) -> Unit) {
             } else {
                 Button(onClick = { onGo(node.path) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(if (node.level != null) R.string.stack_go_back else R.string.stack_go_open))
+                }
+            }
+            // Its changes not applied, thrown away (asked first): here, or kept as a draft; not one
+            // under the editor open now (leaving it first is the way).
+            if (node.draft && node.kind == GraphNodeKind.NESTED && (node.current || node.level == null)) {
+                TextButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp), tint = scheme.error)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.stack_discard_here), color = scheme.error)
                 }
             }
         }
@@ -637,7 +711,7 @@ private fun TreeMap(graph: StackGraph, selected: Int, onSelect: (Int) -> Unit, m
     fun centreOf(i: Int): Offset = with(density) {
         Offset(
             (COLUMN * (placed.x[i] - placed.minX) + COLUMN / 2).toPx(),
-            (TOP_ROOM + ROW * placed.depth[i] + BADGE / 2).toPx(),
+            (TOP_ROOM + ROW * placed.depth[i] + CARD_HEIGHT / 2).toPx(),
         )
     }
     var zoom by remember(graph) { mutableFloatStateOf(1f) }
@@ -690,41 +764,47 @@ private fun TreeMap(graph: StackGraph, selected: Int, onSelect: (Int) -> Unit, m
             // A node picked lights it and its neighbours; the rest steps back.
             fun lit(i: Int): Boolean = selected < 0 || i == selected || graph.linked(i, selected)
             Canvas(modifier = Modifier.matchParentSize()) {
-                val half = BADGE.toPx() / 2f
+                val half = CARD_HEIGHT.toPx() / 2f
+                val radius = 14.dp.toPx()
                 links.forEach { (from, to) ->
-                    val onStack = nodes[from].level != null && nodes[to].level != null
+                    val child = nodes[to]
+                    val onStack = nodes[from].level != null && child.level != null
+                    // From the bottom of the parent's card to the top of the child's, as an org chart:
+                    // down, across on a rail halfway, down again, the corners rounded.
                     val start = centreOf(from) + Offset(0f, half)
-                    val end = centreOf(to) - Offset(0f, half + 4.dp.toPx())
-                    val bend = (end.y - start.y) / 2f
+                    val end = centreOf(to) - Offset(0f, half + 6.dp.toPx())
+                    val rail = (start.y + end.y) / 2f
+                    val dx = end.x - start.x
                     val path = androidx.compose.ui.graphics.Path().apply {
                         moveTo(start.x, start.y)
-                        cubicTo(start.x, start.y + bend, end.x, end.y - bend, end.x, end.y)
+                        if (abs(dx) < 1f) {
+                            lineTo(end.x, end.y)
+                        } else {
+                            val r = minOf(radius, abs(dx) / 2f, (rail - start.y).coerceAtLeast(0f), (end.y - rail).coerceAtLeast(0f))
+                            val side = if (dx > 0f) 1f else -1f
+                            lineTo(start.x, rail - r)
+                            quadraticTo(start.x, rail, start.x + side * r, rail)
+                            lineTo(end.x - side * r, rail)
+                            quadraticTo(end.x, rail, end.x, rail + r)
+                            lineTo(end.x, end.y)
+                        }
                     }
                     val strength = if (lit(from) && lit(to)) 1f else 0.3f
+                    val color = when {
+                        onStack -> scheme.primary
+                        child.draft -> scheme.tertiary
+                        else -> scheme.outlineVariant
+                    }
                     drawPath(
                         path,
-                        color = (if (onStack) scheme.primary else scheme.outlineVariant).copy(alpha = strength),
+                        color = color.copy(alpha = strength),
                         style = Stroke(
                             width = (if (onStack) 3.dp else 2.dp).toPx(),
                             cap = StrokeCap.Round,
-                            pathEffect = if (nodes[to].applied) null else PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx())),
+                            pathEffect = if (child.applied && !child.draft) null else PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
                         ),
                     )
                 }
-            }
-            // On each link, the clip of the editor above it came from.
-            links.forEach { (from, to) ->
-                val node = nodes[to]
-                if (node.number <= 0) return@forEach
-                val mid = (centreOf(from) + centreOf(to)) / 2f
-                val dim = !(lit(from) && lit(to))
-                LinkLabel(
-                    number = node.number,
-                    kind = node.nested,
-                    modifier = Modifier
-                        .offset { androidx.compose.ui.unit.IntOffset((mid.x - with(density) { LABEL_WIDTH.toPx() } / 2f).toInt(), (mid.y - with(density) { 12.dp.toPx() }).toInt()) }
-                        .alpha(if (dim) 0.3f else 1f),
-                )
             }
             nodes.forEachIndexed { i, node ->
                 val centre = centreOf(i)
@@ -737,8 +817,8 @@ private fun TreeMap(graph: StackGraph, selected: Int, onSelect: (Int) -> Unit, m
                     onClick = { currentOnSelect(i) },
                     modifier = Modifier.offset {
                         androidx.compose.ui.unit.IntOffset(
-                            (centre.x - with(density) { NODE_WIDTH.toPx() } / 2f).toInt(),
-                            (centre.y - with(density) { BADGE.toPx() } / 2f).toInt(),
+                            (centre.x - with(density) { CARD_WIDTH.toPx() } / 2f).toInt(),
+                            (centre.y - with(density) { CARD_HEIGHT.toPx() } / 2f).toInt(),
                         )
                     },
                 )
@@ -747,26 +827,45 @@ private fun TreeMap(graph: StackGraph, selected: Int, onSelect: (Int) -> Unit, m
     }
 }
 
-/** The part an editor was opened on, on its link: what kind of part it is (a clip, a layer, a sound) and "#3", on a small pill. */
+/**
+ * What a node is called on the map: the project by its name (its own, unless
+ * that is only a file name the app made up), an editor by the part it was
+ * opened on ("Clip 2"); and, under it, what kind of editor it is.
+ */
 @Composable
-private fun LinkLabel(number: Int, kind: NestedKind?, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Box(contentAlignment = Alignment.Center, modifier = modifier.width(LABEL_WIDTH)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clip(CircleShape).background(scheme.surfaceContainerHighest).padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-        ) {
-            Icon(partIconOf(kind), contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-            Spacer(modifier = Modifier.width(3.dp))
-            Text("#$number", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
-        }
+private fun nodeNames(node: GraphNode): Pair<String, String?> {
+    val kind = node.nested ?: return (friendlyName(node.title) ?: stringResource(R.string.stack_level_project)) to
+        friendlyName(node.title)?.let { stringResource(R.string.stack_level_project) }
+    val part = when (kind.part) {
+        NestedPart.CLIP -> R.string.stack_part_clip
+        NestedPart.OVERLAY -> R.string.stack_part_layer
+        NestedPart.SOUND -> R.string.stack_part_sound
     }
+    val editor = when (kind.editor) {
+        NestedEditor.VIDEO -> R.string.stack_legend_video
+        NestedEditor.AUDIO -> R.string.stack_legend_sound
+        NestedEditor.PHOTO -> R.string.stack_legend_photo
+        NestedEditor.GIF -> R.string.stack_legend_gif
+    }
+    return stringResource(part, node.number.coerceAtLeast(1)) to stringResource(editor)
 }
 
+/** [name] as a person would call it; null when it is only a name the app made up (a random id). */
+internal fun friendlyName(name: String): String? {
+    val bare = name.trim()
+    if (bare.isEmpty()) return null
+    return if (MADE_UP_NAME.containsMatchIn(bare)) null else bare
+}
+
+/** A name the app made up: a random id, before any extension. */
+private val MADE_UP_NAME = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
 /**
- * An editor on the map: its badge (the shape of its editor, blooming into a
- * circle when picked; the one open now larger, lit, breathing a ring), its
- * name under it and what it is.
+ * An editor on the map, as a card: the badge of its editor on the left (its
+ * shape, blooming into a circle under the finger and when picked), its name
+ * and its kind of editor beside it. The one open now is lit in the primary
+ * tone and breathes an outline; a draft carries a "Draft" badge on its corner;
+ * one never applied has a dashed edge. Picked, its corners tighten.
  */
 @Composable
 private fun MapNode(
@@ -783,76 +882,129 @@ private fun MapNode(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val fade by animateFloatAsState(if (dim) 0.32f else 1f, motion.defaultEffectsSpec(), label = "mapNodeFade")
-    val description = stringResource(labelOf(node.nested)) + ", " + node.title
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    val corner by animateDpAsState(if (picked || pressed) 14.dp else 26.dp, motion.fastSpatialSpec(), label = "mapNodeCorner")
+    val (name, under) = nodeNames(node)
+    val description = listOfNotNull(
+        name,
+        under,
+        friendlyName(node.title)?.takeIf { node.nested != null },
+        when {
+            node.draft -> stringResource(R.string.stack_draft)
+            !node.applied -> stringResource(R.string.stack_not_applied)
+            else -> null
+        },
+    ).joinToString(", ")
+    val container = when {
+        node.current -> scheme.primaryContainer
+        picked -> scheme.secondaryContainer
+        else -> scheme.surfaceContainerHigh
+    }
+    val content = when {
+        node.current -> scheme.onPrimaryContainer
+        picked -> scheme.onSecondaryContainer
+        else -> scheme.onSurface
+    }
+    val shape = RoundedCornerShape(corner)
+    val dashed = !node.applied && !node.draft && node.kind == GraphNodeKind.NESTED
+    val edge = scheme.outline
+    Box(
         modifier = modifier
-            .width(NODE_WIDTH)
+            .size(CARD_WIDTH, CARD_HEIGHT)
             .popIn(true, order)
             .alpha(fade)
-            .springPress(interaction, pressedScale = 0.92f)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = description, onClick = onClick)
-            .semantics { contentDescription = description },
+            .springPress(interaction, pressedScale = 0.95f),
     ) {
-        val side = if (node.current) BADGE else BADGE - 10.dp
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(BADGE)) {
-            if (node.current) {
-                // The editor open now breathes out a ring.
-                Box(
-                    modifier = Modifier
-                        .size(BADGE)
-                        .graphicsLayer {
-                            val grow = 0.9f + 0.45f * pulse
-                            scaleX = grow
-                            scaleY = grow
-                            alpha = 0.45f * (1f - pulse)
-                        }
-                        .clip(CircleShape)
-                        .background(scheme.primary),
-                )
-            }
+        if (node.current) {
+            // The editor open now breathes out an outline.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val grow = 1f + 0.12f * pulse
+                        scaleX = grow
+                        scaleY = grow
+                        alpha = 0.6f * (1f - pulse)
+                    }
+                    .border(2.dp, scheme.primary, shape),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .matchParentSize()
+                .shadow(if (node.current || picked) 6.dp else 1.dp, shape)
+                .clip(shape)
+                .background(container)
+                .then(if (node.current) Modifier.border(2.dp, scheme.primary, shape) else Modifier)
+                .drawBehind {
+                    if (dashed) {
+                        drawRoundRect(
+                            edge,
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
+                            style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
+                        )
+                    }
+                }
+                .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClickLabel = description, onClick = onClick)
+                .semantics { contentDescription = description }
+                .padding(horizontal = 10.dp),
+        ) {
             MorphingContainer(
                 from = stackShapeOf(node.nested),
                 to = MaterialShapes.Circle,
                 morphed = picked || pressed,
                 color = if (node.current) scheme.primary else nodeColor(node.nested, scheme),
-                modifier = Modifier.size(side),
+                modifier = Modifier.size(NODE_BADGE),
             ) {
                 Icon(
                     stackIconOf(node.nested),
                     contentDescription = null,
                     tint = if (node.current) scheme.onPrimary else nodeContentColor(node.nested, scheme),
-                    modifier = Modifier.size(side * 0.45f),
+                    modifier = Modifier.size(NODE_BADGE * 0.5f),
                 )
             }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = CardTitleStyle,
+                    color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                if (under != null) {
+                    Text(
+                        under,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = content.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            node.title,
-            style = if (node.current) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-            color = if (node.current) scheme.primary else scheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        if (!node.applied) {
-            Text(
-                stringResource(R.string.stack_not_applied),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.tertiary,
-                maxLines = 1,
-            )
+        // Changes not applied: a badge on its corner, as the app's other badges are.
+        if (node.draft) {
+            Badge(
+                containerColor = scheme.tertiary,
+                contentColor = scheme.onTertiary,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-8).dp),
+            ) {
+                Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(12.dp))
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(stringResource(R.string.stack_draft_chip), style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }
 
-/** A column and a row of the tree, and the room above it and around it. */
-private val COLUMN = 132.dp
-private val ROW = 150.dp
-private val TOP_ROOM = 16.dp
-private val BADGE = 64.dp
-private val NODE_WIDTH = 120.dp
-private val LABEL_WIDTH = 64.dp
+/** A column and a row of the tree (a card and the room around it), and the room above it. */
+private val COLUMN = 192.dp
+private val ROW = 132.dp
+private val TOP_ROOM = 24.dp
+private val CARD_WIDTH = 172.dp
+private val CARD_HEIGHT = 68.dp
+private val NODE_BADGE = 44.dp
 private val HEADER = 84.dp
 private val FOOTER = 96.dp
 private const val MIN_ZOOM = 0.4f
@@ -884,7 +1036,7 @@ fun NestedApplyOverlay(state: NestedApply, onStop: () -> Unit, onRetry: () -> Un
                         LoadingIndicator(color = scheme.onPrimaryContainer, modifier = Modifier.size(56.dp))
                     }
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(stringResource(R.string.stack_applying), style = MaterialTheme.typography.titleMediumEmphasized, color = scheme.onSurface)
+                    Text(stringResource(R.string.stack_applying), style = SheetItemStyle, color = scheme.onSurface)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(stringResource(R.string.stack_applying_text), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(16.dp))
@@ -902,7 +1054,7 @@ fun NestedApplyOverlay(state: NestedApply, onStop: () -> Unit, onRetry: () -> Un
     if (state is NestedApply.Failed) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(stringResource(R.string.stack_apply_failed_title)) },
+            title = { Text(stringResource(R.string.stack_apply_failed_title), style = SheetTitleStyle) },
             text = { Text(state.message ?: stringResource(R.string.stack_apply_failed_text)) },
             confirmButton = {
                 Button(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.stack_apply_retry)) }
@@ -914,21 +1066,188 @@ fun NestedApplyOverlay(state: NestedApply, onStop: () -> Unit, onRetry: () -> Un
     }
 }
 
+// -- Drafts --------------------------------------------------------------------------------------------
+
 /**
- * Asks before editors of the stack are left without applying them, when
- * that loses changes: [editors] of them ([toTitle]: where it goes back to).
+ * A part being edited further up the map, not applied yet: a draft holds it,
+ * so it cannot be taken away nor changed here (see core.stack.Drafts). Shown
+ * over the editor when such a part is selected, or when a change to it was
+ * refused ([stack]'s refusal, seen after a while); the way to the editor that
+ * holds it, and the way to throw those changes away.
  */
 @Composable
-fun LeaveStackDialog(editors: Int, toTitle: String, onLeave: () -> Unit, onStay: () -> Unit) {
+fun HeldPartNotice(stack: EditorStackEditing?, selected: HeldPart?, modifier: Modifier = Modifier) {
+    val refusal = stack?.refusal
+    // The selected part, once closed, stays closed until another one is selected.
+    var closedFor by remember { mutableStateOf<HeldPart?>(null) }
+    if (selected == null && closedFor != null) closedFor = null
+    val fromSelection = selected?.takeIf { it != closedFor && it in stack?.held.orEmpty() }?.let { stack?.heldBy?.invoke(it) }
+    val shown = refusal ?: fromSelection
+    LaunchedEffect(refusal) {
+        if (refusal != null) {
+            delay(REFUSAL_SHOWN_MS)
+            stack?.onRefusalSeen?.invoke()
+        }
+    }
+    val motion = MaterialTheme.motionScheme
+    // Kept while it leaves, so that it does not change on its way out.
+    val last = remember { arrayOfNulls<Pair<HeldRefusal, Boolean>>(1) }
+    if (shown != null) last[0] = shown to (shown === refusal)
+    AnimatedVisibility(
+        visible = shown != null && stack != null,
+        enter = slideInVertically(motion.defaultSpatialSpec()) { -it } + fadeIn(motion.defaultEffectsSpec()),
+        exit = slideOutVertically(motion.fastSpatialSpec()) { -it } + fadeOut(motion.fastEffectsSpec()),
+        modifier = modifier,
+    ) {
+        val (held, refused) = last[0] ?: return@AnimatedVisibility
+        val scheme = MaterialTheme.colorScheme
+        val haptic = LocalHapticFeedback.current
+        val close: () -> Unit = {
+            if (refused) stack?.onRefusalSeen?.invoke() else closedFor = held.part
+        }
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.tertiaryContainer,
+            shadowElevation = 6.dp,
+            modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(40.dp).clip(badgeShape(MaterialShapes.Cookie6Sided)).background(scheme.tertiary),
+                    ) {
+                        Icon(Icons.Rounded.EditNote, contentDescription = null, tint = scheme.onTertiary, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f).padding(top = 2.dp)) {
+                        Text(
+                            stringResource(R.string.stack_held_title, held.title),
+                            style = CardTitleStyle,
+                            color = scheme.onTertiaryContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(if (refused) R.string.stack_held_refused else R.string.stack_held_text),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onTertiaryContainer.copy(alpha = 0.85f),
+                        )
+                    }
+                    IconButton(onClick = close) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.stack_held_close), tint = scheme.onTertiaryContainer)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    TextButton(onClick = {
+                        close()
+                        stack?.onDiscard?.invoke(held.way)
+                    }) {
+                        Text(stringResource(R.string.stack_held_discard), color = scheme.onTertiaryContainer)
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            close()
+                            stack?.onGo?.invoke(held.way)
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.stack_held_go))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How long a refusal stays over the editor. */
+private const val REFUSAL_SHOWN_MS = 6_000L
+
+/**
+ * Asks before the changes not applied of [title] are thrown away, with
+ * [others] drafts further up its way that go with it.
+ */
+@Composable
+fun DiscardDraftDialog(title: String, others: Int, onDiscard: () -> Unit, onKeep: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onStay,
-        title = { Text(stringResource(R.string.stack_leave_title)) },
-        text = { Text(pluralStringResource(R.plurals.stack_leave_text, editors, editors, toTitle)) },
+        onDismissRequest = onKeep,
+        icon = { Icon(Icons.Rounded.DeleteSweep, contentDescription = null) },
+        title = { Text(stringResource(R.string.stack_discard_title), style = SheetTitleStyle) },
+        text = {
+            Text(
+                if (others > 0) {
+                    pluralStringResource(R.plurals.stack_discard_text_more, others, title, others)
+                } else {
+                    stringResource(R.string.stack_discard_text, title)
+                },
+            )
+        },
         confirmButton = {
-            Button(onClick = onLeave, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.stack_leave_confirm)) }
+            Button(
+                onClick = onDiscard,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            ) { Text(stringResource(R.string.stack_discard_confirm)) }
         },
         dismissButton = {
-            TextButton(onClick = onStay) { Text(stringResource(R.string.stack_keep_editing)) }
+            TextButton(onClick = onKeep) { Text(stringResource(R.string.stack_keep_editing)) }
         },
     )
+}
+
+/**
+ * Asks before applying the editor open now while [drafts] editors further up
+ * its way hold changes not applied: what is applied leaves them out (they
+ * stay, as drafts, to be applied later).
+ */
+@Composable
+fun ApplyPastDraftsDialog(drafts: Int, onApply: () -> Unit, onKeep: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onKeep,
+        icon = { Icon(Icons.Rounded.EditNote, contentDescription = null) },
+        title = { Text(stringResource(R.string.stack_apply_past_title), style = SheetTitleStyle) },
+        text = { Text(pluralStringResource(R.plurals.stack_apply_past_text, drafts, drafts)) },
+        confirmButton = {
+            Button(onClick = onApply, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.stack_apply)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeep) { Text(stringResource(R.string.stack_keep_editing)) }
+        },
+    )
+}
+
+/**
+ * In the export sheet: [count] editors of the map hold changes not applied,
+ * which this export leaves out. Shown only when there are some.
+ */
+@Composable
+fun UnappliedEditorsCard(count: Int) {
+    if (count <= 0) return
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(scheme.tertiaryContainer)
+            .padding(14.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(36.dp).clip(badgeShape(MaterialShapes.Cookie6Sided)).background(scheme.tertiary),
+        ) {
+            Icon(Icons.Rounded.EditNote, contentDescription = null, tint = scheme.onTertiary, modifier = Modifier.size(20.dp))
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            pluralStringResource(R.plurals.export_unapplied_editors, count, count),
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onTertiaryContainer,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
