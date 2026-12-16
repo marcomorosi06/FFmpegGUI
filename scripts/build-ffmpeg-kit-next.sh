@@ -76,6 +76,9 @@ set -euo pipefail
 # could make it fetch or compile other sources, or skip a step and pack an old
 # binary. So the script starts again with these alone. Add a name here only if
 # the build cannot work without it.
+# Lines of build.log shown when the build fails.
+FAILED_LOG_LINES=120
+
 KEEP_ENV=(
     HOME USER LOGNAME PATH SHELL TERM LANG LC_ALL LC_CTYPE TZ TMPDIR
     XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR
@@ -768,7 +771,16 @@ if [[ -n "$PROBLEM" ]]; then
     rm -rf "$KIT/prebuilt"
     die "$PROBLEM: everything built from it was deleted and the AAR was not copied"
 fi
-((BUILD_STATUS == 0)) || die "the build failed: see $KIT/build.log (a Gradle dependency verification failure means a download differs from scripts/$(basename "$GRADLE_METADATA"))"
+if ((BUILD_STATUS != 0)); then
+    # The end of the log says why, where the build's own output does not (a CI
+    # run shows it without having to download anything).
+    if [[ -f "$KIT/build.log" ]]; then
+        echo "---- the last $FAILED_LOG_LINES lines of $KIT/build.log ----" >&2
+        tail -n "$FAILED_LOG_LINES" "$KIT/build.log" >&2
+        echo "---- end of build.log ----" >&2
+    fi
+    die "the build failed: see $KIT/build.log (a Gradle dependency verification failure means a download differs from scripts/$(basename "$GRADLE_METADATA"))"
+fi
 stamp_gradle_distributions
 
 VERSION="$(sed -n 's/.*#define FFMPEG_KIT_VERSION "\([^"]*\)".*/\1/p' "$KIT/android/ffmpeg-kit-next-android-lib/src/main/cpp/ffmpegkit.h")"

@@ -134,7 +134,10 @@ jobs:
 
       - name: Keep the build log
         if: failure()
-        run: cp "$FFMPEG_KIT_WORKDIR/ffmpeg-kit-next/build.log" media/libs/ || true
+        run: |
+          # media/libs exists only once an AAR is made: a failed build needs it made here.
+          mkdir -p media/libs
+          cp "$FFMPEG_KIT_WORKDIR/ffmpeg-kit-next/build.log" media/libs/ || true
 
       - name: Upload the AAR
         if: always()

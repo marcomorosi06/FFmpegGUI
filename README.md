@@ -90,13 +90,13 @@ When a file holds what an AI model made (a dub's voice, a picture the magic eras
 
 The marks say only that ("AI-generated voice", "AI-generated inpainting"; the invisible marks carry a fixed payload, the same for everyone): not which model or voice, not which app, no date, nothing about you or your phone, nothing random. They are the same in every file of every user: they are **made to carry no fingerprint of any kind**, so as not to tell one file, phone or person from another.
 
-**That they carry none is not certain**, and you should take it into account before sharing what must not lead back to you. The fixed payload and the metadata say that a file was made with software that marks this way, and with few people using it that alone narrows down who made it. The invisible marks come from neural models that nobody can fully see into: no one can prove that a mark says nothing more than its bits, nor that it does not tell which version of the models or of the app wrote it. And much else in a file can point to its maker: the place and the device in its metadata (kept unless you choose "Remove sensitive"), the names and settings of the encoders FFmpeg writes, its dates, what it shows.
+**What the rest of a file says about you.** That the marks carry nothing more can be checked only so far: the invisible ones come from neural models that nobody can fully see into, so no one can prove that a mark holds nothing beyond its bits, or that it does not tell which version of the models or of the app wrote it. The marks also say that a file was made with software that marks this way, which says more while few people use it. And a file tells more about itself than its marks: the place and the phone in its metadata (kept unless you choose "Remove sensitive"), the names and settings of the encoders FFmpeg writes, its dates, what it shows. Worth knowing whenever your privacy matters, before you share a file.
 
 **Please do not remove these marks** from the files you share: they tell people what was not recorded.
 
 ## Security
 
-FFmpeg GUI is in alpha, and its FFmpeg runtime is due for an update: some of the libraries it bundles are older than their fixed releases. What that means, what is already in place, and how to report a vulnerability privately: **[SECURITY.md](SECURITY.md)**.
+FFmpeg GUI is in alpha. Its FFmpeg runtime (FFmpeg 9.0.3 and the libraries pinned with it) runs inside the app, and is rebuilt when they publish security fixes. What is in place, and how to report a vulnerability privately: **[SECURITY.md](SECURITY.md)**.
 
 ## Development transparency
 AI tools were extensively used during development. System architecture, technical decisions, code review, and verification were handled by a human.
