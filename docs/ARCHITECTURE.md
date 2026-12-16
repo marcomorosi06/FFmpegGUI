@@ -1414,6 +1414,15 @@ pixels from the clip's left end, not from the screen's edge, so they no longer
 shimmer); the dark band under a clip's sound reuses one gradient
 (`BandShade`); the ruler writes its times without `String.format`.
 
+The waveforms (`WaveformCache` in `EditorTimeline.kt`) are read whole, however
+long the file, half a minute at a time (`WaveformReader` in
+`preview/Waveforms.kt`). The parts the timeline shows go first, so a moment
+hours into a recording can be seen and trimmed without waiting for the rest; the
+rest is read on from there. A part elsewhere is sought, except in an MP3, whose
+time after a seek is only guessed: it is read on to, frame by frame, without
+decoding. Each part also keeps the peak of every second, so a zoomed-out
+timeline measures a long file quickly on every frame.
+
 What a live preview cannot be: reversed *audio* is not audible (muted), loudness
 normalisation is a constant gain rather than loudnorm's dynamic processing, and
 the styling of .ass files is not reproduced (libass does that at export; the

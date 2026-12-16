@@ -16,6 +16,7 @@ import com.cuscus.ffmpeggui.ui.expressive.springPress
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -107,8 +108,11 @@ import com.cuscus.ffmpeggui.core.preview.OutputClock
 import com.cuscus.ffmpeggui.core.timeline.LaneSpan
 import com.cuscus.ffmpeggui.core.timeline.SoundSpan
 import com.cuscus.ffmpeggui.core.timeline.TimeSpan
+import com.cuscus.ffmpeggui.preview.WAVEFORM_BUCKET_MS
+import com.cuscus.ffmpeggui.preview.WAVEFORM_PART_BUCKETS
 import com.cuscus.ffmpeggui.preview.Waveform
-import com.cuscus.ffmpeggui.preview.decodeWaveform
+import com.cuscus.ffmpeggui.preview.WaveformReader
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.core.timeline.Timeline
@@ -1315,11 +1319,13 @@ fun EditorTimeline(
                 } else clipPath(clipShape) {
                     drawRect(surfaceColor, topLeft = Offset(stripLeft, rect.top), size = Size(stripRight - stripLeft, rect.height))
                     if (source != null && soundClips) {
+                        showClipPart(viewState.waveforms, source.uri, clip, rect.left, rect.right, pxPerMs)
                         drawClipWaveform(bars, viewState.waveform(source.uri), clip, rect.left, rect.right, trackTop, trackHeight, pxPerMs, primary, faint = clip.id in quietClips)
                     } else if (source != null) {
                         drawFilmstrip(cache, source.uri, source.isStill, clip, stripLeft, stripRight, trackTop, trackHeight, pxPerMs)
                         // Its own sound along the bottom (a picture, or a file without sound, has none).
                         if (clipWaveforms && !source.isStill && source.info?.hasAudio != false) {
+                            showClipPart(viewState.waveforms, source.uri, clip, rect.left, rect.right, pxPerMs)
                             drawClipSoundBand(
                                 bars = bars,
                                 shade = bandShade,
@@ -1544,6 +1550,10 @@ fun EditorTimeline(
                     val height = layout.height(item.kind)
                     val sound = if (item.kind == LaneKind.SOUND) soundsById[item.id] else null
                     if (sound != null && span is SoundSpan) {
+                        // Not when its row is scrolled out of the lanes.
+                        if (top + height > lanesTop && top < size.height) {
+                            showSoundPart(viewState.waveforms, sound, span, currentClock, left, right, positionMs, pxPerMs)
+                        }
                         drawSound(
                             bars = bars,
                             sound = sound,
@@ -1646,6 +1656,7 @@ fun EditorTimeline(
                 size = grip,
                 cornerRadius = CornerRadius(grip.width / 2f),
             )
+            viewState.waveforms.frameDrawn()
         }
 
         // Add a file at the end, always at hand like in other editors: a four-sided
@@ -2462,6 +2473,49 @@ private fun DrawScope.drawFilmstrip(
     }
 }
 
+/** Tells [waveforms] which part of [clip]'s file is on screen, the clip lying from [left] to [right]. */
+private fun DrawScope.showClipPart(waveforms: WaveformCache, uri: Uri, clip: Clip, left: Float, right: Float, pxPerMs: Float) {
+    val from = max(left, 0f)
+    val to = min(right, size.width)
+    if (to <= from) return
+    waveforms.show(uri, clip.startMs + ((from - left) / pxPerMs).toLong(), clip.startMs + ((to - left) / pxPerMs).toLong())
+}
+
+/** Tells [waveforms] which part of [sound]'s file is on screen, from [left] to [right] (see [drawSound]). */
+private fun DrawScope.showSoundPart(
+    waveforms: WaveformCache,
+    sound: AudioClip,
+    span: SoundSpan,
+    clock: OutputClock,
+    left: Float,
+    right: Float,
+    positionMs: Float,
+    pxPerMs: Float,
+) {
+    val from = max(left, 0f)
+    val to = min(right, size.width)
+    if (to <= from) return
+    fun outputMsAt(px: Float): Long = clock.outputMs((positionMs + (px - size.width / 2f) / pxPerMs).toDouble())
+    val atFrom = outputMsAt(from)
+    val atTo = outputMsAt(to)
+    // Played backwards, the right edge is the earlier one.
+    val fromMs = min(atFrom, atTo)
+    val toMs = max(atFrom, atTo)
+    val a = span.fileMsAt(fromMs)
+    val b = span.fileMsAt(toMs)
+    when {
+        span.loops == 1 -> waveforms.show(sound.uri, a, b)
+        // As long on screen as its part, or longer: all of it.
+        (toMs - fromMs) * span.rate >= span.rangeMs -> waveforms.show(sound.uri, span.trimStartMs, span.trimEndMs)
+        a <= b -> waveforms.show(sound.uri, a, b)
+        // Across where it starts again: its end, then its start.
+        else -> {
+            waveforms.show(sound.uri, a, span.trimEndMs)
+            waveforms.show(sound.uri, span.trimStartMs, b)
+        }
+    }
+}
+
 /**
  * A clip of an audio project: its sound's outline, mirrored about the middle of
  * the track, one bar every few pixels; flat bars while the file is being read.
@@ -2767,26 +2821,29 @@ internal class FilmstripCache(private val context: Context) {
 }
 
 /**
- * Waveforms of the project's sound files, decoded in the background one file at
- * a time. Asking for one that is not ready returns null and queues it; the
- * composition that asked is run again when it arrives. A file that cannot be
- * decoded is not asked for again.
+ * Waveforms of the project's sound files, read whole in the background a part at a
+ * time ([WaveformReader]), the parts the timeline shows ([show]) first. Asking for one
+ * that is not ready returns null and queues it; the composition that asked is run
+ * again as its parts arrive. A file that cannot be decoded is not asked for again.
  */
 internal class WaveformCache(private val context: Context) {
 
     private val lock = Any()
-    /** Decoded waveforms; a null value marks a file that could not be decoded. */
+    /** Waveforms, whole or as far as they are read; a null value marks a file that could not be decoded. */
     private val waveforms = HashMap<Uri, Waveform?>()
     private val pending = ArrayDeque<Uri>()
     private val queued = HashSet<Uri>()
+    /** The frame of the timeline that last showed each part of the files being read, 0 for never. */
+    private val shownAt = HashMap<Uri, LongArray>()
+    /** The frame the timeline is drawing, and the last it drew whole: parts shown in those are on screen. */
+    private var frame = 1L
+    private var drawnFrame = 0L
 
-    /** Bumped when a waveform arrives; read by [waveform], so its readers recompose. */
+    /** Bumped when parts arrive; read by [waveform], so its readers recompose. */
     private val arrivals = mutableIntStateOf(0)
+    private val arrived = Channel<Unit>(Channel.CONFLATED)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** The outline read so far of the files being read, drawn until they are done. */
-    private val partial = HashMap<Uri, Waveform>()
 
     init {
         // A few files at once, so that a long one does not hold back the others.
@@ -2797,21 +2854,17 @@ internal class WaveformCache(private val context: Context) {
                         val uri = synchronized(lock) { pending.removeFirstOrNull() } ?: break
                         // More may be waiting: wake another worker for them.
                         wake.trySend(Unit)
-                        // Interruptible: leaving the editor stops a long decode at once.
-                        val waveform = runInterruptible {
-                            decodeWaveform(context, uri) { soFar ->
-                                synchronized(lock) { partial[uri] = soFar }
-                                scope.launch(Dispatchers.Main) { arrivals.intValue++ }
-                            }
-                        }
-                        synchronized(lock) {
-                            waveforms[uri] = waveform
-                            partial.remove(uri)
-                            queued.remove(uri)
-                        }
-                        withContext(Dispatchers.Main) { arrivals.intValue++ }
+                        // Interruptible: leaving the editor stops a long read at once.
+                        runInterruptible { read(uri) }
                     }
                 }
+            }
+        }
+        // The parts read are drawn at most every WAVEFORM_ARRIVAL_MS, and the last ones always.
+        scope.launch(Dispatchers.Main) {
+            for (signal in arrived) {
+                arrivals.intValue++
+                delay(WAVEFORM_ARRIVAL_MS)
             }
         }
     }
@@ -2824,7 +2877,6 @@ internal class WaveformCache(private val context: Context) {
         arrivals.intValue
         synchronized(lock) {
             if (uri in waveforms) return waveforms[uri]
-            partial[uri]?.let { return it }
             if (!queued.add(uri)) return null
             pending.addLast(uri)
         }
@@ -2832,14 +2884,120 @@ internal class WaveformCache(private val context: Context) {
         return null
     }
 
+    /** The timeline shows [uri] from [fromMs] to [toMs] of the file: that part is read before the rest. */
+    fun show(uri: Uri, fromMs: Long, toMs: Long) {
+        if (toMs < fromMs) return
+        synchronized(lock) {
+            val shown = shownAt[uri] ?: return
+            shown.fill(frame, partAt(fromMs, shown.size), partAt(toMs, shown.size) + 1)
+        }
+    }
+
+    /** The timeline has drawn a frame: what it showed in it is what is on screen. */
+    fun frameDrawn() {
+        synchronized(lock) { drawnFrame = frame++ }
+    }
+
+    /**
+     * Reads the parts of [uri] not read yet until it is whole. Off screen, it gives way
+     * after a part to a file waiting, so that a long recording does not hold back the others.
+     */
+    private fun read(uri: Uri) {
+        val reader = WaveformReader.open(context, uri, WAVEFORM_BUCKET_MS, WAVEFORM_PART_BUCKETS)
+        if (reader == null) {
+            finish(uri)
+            return
+        }
+        reader.use {
+            var waveform: Waveform
+            val shown: LongArray
+            synchronized(lock) {
+                // Back after waiting its turn: what was read stays.
+                waveform = waveforms[uri]?.takeIf { it.partCount == reader.partCount }
+                    ?: Waveform(reader.durationMs, WAVEFORM_BUCKET_MS)
+                shown = shownAt[uri]?.takeIf { it.size == reader.partCount } ?: LongArray(reader.partCount)
+                shownAt[uri] = shown
+            }
+            var turnTaken = false
+            try {
+                while (true) {
+                    val part = synchronized(lock) {
+                        val next = nextPart(waveform, shown, reader.position) ?: return@synchronized null
+                        // Another file is waiting and this one is not on screen: its turn again later.
+                        if (turnTaken && pending.isNotEmpty() && !onScreen(shown, next)) {
+                            pending.addLast(uri)
+                            return
+                        }
+                        next
+                    } ?: break
+                    val peaks = reader.read(part) {
+                        // Left as soon as the timeline shows a part not read yet, and not this one.
+                        synchronized(lock) {
+                            !onScreen(shown, part) && shown.indices.any { !waveform.hasPart(it) && onScreen(shown, it) }
+                        }
+                    } ?: continue
+                    waveform = waveform.withPart(part, peaks, reader.ended)
+                    synchronized(lock) { waveforms[uri] = waveform }
+                    arrived.trySend(Unit)
+                    turnTaken = true
+                }
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: Exception) {
+                // Its sound stops decoding part of the way: what was read stays.
+                Log.w(TAG, "Waveform cut short: ${e.message}")
+            }
+            finish(uri)
+        }
+    }
+
+    /** [uri] is read as far as it can be. */
+    private fun finish(uri: Uri) {
+        synchronized(lock) {
+            if (uri !in waveforms) waveforms[uri] = null
+            queued.remove(uri)
+            shownAt.remove(uri)
+        }
+        arrived.trySend(Unit)
+    }
+
+    /**
+     * The part of [waveform] to read next: of those on screen, the one the reader is
+     * at, or else the first; then on from where the reader is, round to the start.
+     * Null when every part is read.
+     */
+    private fun nextPart(waveform: Waveform, shown: LongArray, position: Int): Int? {
+        if (position in shown.indices && !waveform.hasPart(position) && onScreen(shown, position)) return position
+        for (part in shown.indices) if (!waveform.hasPart(part) && onScreen(shown, part)) return part
+        val count = waveform.partCount
+        val from = position.coerceAtLeast(0)
+        for (step in 0 until count) {
+            val part = (from + step) % count
+            if (!waveform.hasPart(part)) return part
+        }
+        return null
+    }
+
+    /** Whether part [index] is on the timeline: shown in the frame it drew last, or in the one it is drawing. */
+    private fun onScreen(shown: LongArray, index: Int): Boolean = shown[index] > 0L && shown[index] >= drawnFrame
+
     fun release() {
         wake.close()
         scope.cancel()
     }
 }
 
+/** The part of a file of [count] parts that [ms] falls in. */
+private fun partAt(ms: Long, count: Int): Int =
+    (ms.coerceAtLeast(0L) / (WAVEFORM_PART_BUCKETS.toLong() * WAVEFORM_BUCKET_MS)).coerceAtMost(count - 1L).toInt()
+
 /** Files whose outline is read at the same time. */
 private const val WAVEFORM_WORKERS = 2
+
+/** How often at most the parts read are drawn while a file is being read. */
+private const val WAVEFORM_ARRIVAL_MS = 100L
+
+private const val TAG = "EditorTimeline"
 
 private val RULER_HEIGHT = 20.dp
 private val TRACK_HEIGHT = 56.dp
