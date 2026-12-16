@@ -206,8 +206,21 @@ data class Stroke(
     val eraser: Boolean = false,
 )
 
-/** Output size and quality: [maxSide] 0 keeps the size; [quality] 0..1 for JPG and WEBP. */
-data class ImageOutput(val maxSide: Int = 0, val quality: Float = 0.9f)
+/**
+ * Output size and quality: [maxSide] is the longer side, 0 keeps the size; a
+ * picture is only made smaller to it, unless [enlarge] (then its longer side
+ * becomes [maxSide] whatever its size); [quality] 0..1 for JPG and WEBP.
+ */
+data class ImageOutput(val maxSide: Int = 0, val quality: Float = 0.9f, val enlarge: Boolean = false) {
+    companion object {
+        /** The longer sides offered, smallest first: from 640 to 8K. */
+        val SIDES: List<Int> = listOf(640, 1080, 1440, 2048, 2560, 3840, 5120, 7680)
+
+        /** Smallest and largest longer side that can be asked for. */
+        const val MIN_SIDE = 16
+        const val MAX_SIDE = 8192
+    }
+}
 
 /**
  * The HDR look of a picture, saved as an Ultra HDR JPG: the picture as it is

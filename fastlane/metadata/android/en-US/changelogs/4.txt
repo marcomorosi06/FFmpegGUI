@@ -1,8 +1,8 @@
-* Subtitles to .srt after Make them texts
-* .srt beside the exported video
-* Simple shapes: round icons, compact lists
-* Editor: steady layout, All tools, pins
-* Editor: add buttons, preview size by hand
+* Subtitles to .srt after Make them texts, .srt beside the video
+* Simple shapes: round icons, compact lists, plain export
+* Editor: steady layout, All tools, pins, add buttons, preview size
 * Nested editors: move around the map, nothing is lost
-* Waveforms of long recordings whole, the part on screen first
-* Export sheet redrawn: grouped settings, what each choice gives
+* Waveforms of long recordings whole
+* Export redrawn: sizes up to 8K, any frame rate, more bitrates
+* Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
+* Smooth seeking: a key frame every two seconds

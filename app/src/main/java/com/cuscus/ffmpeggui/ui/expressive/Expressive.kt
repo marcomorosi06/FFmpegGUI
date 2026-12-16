@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -75,6 +78,25 @@ import kotlin.math.min
  * by the app's theme; read with [badgeShape] and by [MorphingContainer].
  */
 val LocalSimpleShapes = compositionLocalOf { false }
+
+/**
+ * Something is being worked out, for how long is not known: Material 3
+ * Expressive's LoadingIndicator, shapes morphing into one another, or with the
+ * plain look ([LocalSimpleShapes]) a spinning ring, as thin as the size asks.
+ */
+@Composable
+fun BusyIndicator(color: Color, modifier: Modifier = Modifier) {
+    if (LocalSimpleShapes.current) {
+        Box(contentAlignment = Alignment.Center, modifier = modifier) {
+            CircularProgressIndicator(color = color, modifier = Modifier.fillMaxSize(BUSY_RING_FILL))
+        }
+    } else {
+        LoadingIndicator(color = color, modifier = modifier)
+    }
+}
+
+/** How much of a [BusyIndicator]'s box its ring fills: LoadingIndicator's shapes leave a margin too. */
+private const val BUSY_RING_FILL = 0.7f
 
 /**
  * The shape of a badge, a button or a picture cut into [polygon] (turned by

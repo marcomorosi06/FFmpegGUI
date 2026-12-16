@@ -1,5 +1,7 @@
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.core.model.VideoSoundCodec
+import com.cuscus.ffmpeggui.core.model.VideoCodec
 import android.net.Uri
 import com.cuscus.ffmpeggui.core.model.AudioEffects
 import com.cuscus.ffmpeggui.core.model.Compression
@@ -47,6 +49,8 @@ data class ConversionSettings(
     val qualityLevel: Float = 0.7f,
     /** HDR footage stays HDR in an MP4 or MKV (see EncodingSettings.keepHdr). */
     val keepHdr: Boolean = true,
+    /** The codecs of an MP4 or MKV, and where its key frames fall. */
+    val videoEncoding: VideoEncodingChoice = VideoEncodingChoice(),
 
     // Effects of the whole video: geometry, colour, speed, fades, sound
     val wholeEffects: Effects = Effects(),
@@ -165,3 +169,14 @@ data class ConversionSettings(
     fun effectsOf(clipId: String?): Effects =
         if (clipId == null) wholeEffects else timeline.clips.firstOrNull { it.id == clipId }?.effects ?: Effects.NONE
 }
+
+/**
+ * How the picture and sound of an MP4 or MKV are encoded: the picture's
+ * [codec], the sound's [sound] codec, and [smoothSeeking] (a key frame every
+ * two seconds, on by default: players jump anywhere at once).
+ */
+data class VideoEncodingChoice(
+    val codec: VideoCodec = VideoCodec.H264,
+    val sound: VideoSoundCodec = VideoSoundCodec.AAC,
+    val smoothSeeking: Boolean = true,
+)

@@ -92,6 +92,15 @@ class HardwareEncoderTest {
     }
 
     @Test
+    fun `a frame beyond 4K is the processor's`() {
+        val big = request().let { it.copy(encoding = it.encoding.copy(resolution = Resolution.P4320)) }
+        assertFalse(builder.usesHardwareEncoder(big))
+        assertEquals("libx264", args(big).valueOf("-vcodec"))
+        val fourK = request().let { it.copy(encoding = it.encoding.copy(resolution = Resolution.P2160)) }
+        assertTrue(builder.usesHardwareEncoder(fourK))
+    }
+
+    @Test
     fun `without the phone's encoder the command is the processor's`() {
         val fallback = builder.withoutHardwareEncoder(request())
         assertEquals(args(request(hardware = false)), args(fallback))

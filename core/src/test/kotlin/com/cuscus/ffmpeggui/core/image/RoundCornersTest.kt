@@ -56,6 +56,14 @@ class RoundCornersTest {
     }
 
     @Test
+    fun `a picture is made smaller to its longer side, or enlarged to it when asked`() {
+        val smaller = graph(photo(OutputFormat.PNG, ImageEdit(output = com.cuscus.ffmpeggui.core.model.ImageOutput(maxSide = 200))))
+        assertTrue(smaller, smaller.contains("scale=w='if(gte(iw,ih),min(iw,200),-1)':h='if(gte(iw,ih),-1,min(ih,200))'"))
+        val larger = graph(photo(OutputFormat.PNG, ImageEdit(output = com.cuscus.ffmpeggui.core.model.ImageOutput(maxSide = 7680, enlarge = true))))
+        assertTrue(larger, larger.contains("scale=w='if(gte(iw,ih),7680,-1)':h='if(gte(iw,ih),-1,7680)':flags=lanczos"))
+    }
+
+    @Test
     fun `a jpg fills the corners black by default, or with the colour chosen`() {
         val request = photo(OutputFormat.JPG, ImageEdit(corners = 1f))
         val g = graph(request)

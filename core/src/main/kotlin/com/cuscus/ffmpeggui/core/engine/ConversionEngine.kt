@@ -410,7 +410,7 @@ class ConversionEngine(
     ): ConversionOutcome? {
         val sealer = soundSealer ?: return null
         val extension = path.substringAfterLast('.', "").lowercase()
-        val codec = SoundSeal.codecFor(extension, job.request.encoding.audio)
+        val codec = SoundSeal.codecFor(extension, job.request.encoding.audio, job.request.encoding.soundCodec)
         if (codec == null) {
             onEvent(ConversionEvent.LogLine("Sound not marked again: .$extension"))
             return null

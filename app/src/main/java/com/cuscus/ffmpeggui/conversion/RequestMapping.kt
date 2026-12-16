@@ -157,6 +157,9 @@ private fun ConversionSettings.toRequestOf(
         keepHdr = keepHdr,
         audio = audioEncoding,
         gif = gif,
+        videoCodec = videoEncoding.codec,
+        soundCodec = videoEncoding.sound,
+        smoothSeeking = videoEncoding.smoothSeeking,
     ),
     // A speed curve is a clip's alone.
     effects = wholeEffects.copy(speedCurve = null),

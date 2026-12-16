@@ -614,7 +614,7 @@ fun ImageEditorScreen(
     val pictureFull = pictureSize(imageEdit, wholeEffects, sourceWidth, sourceHeight)
     val border = borderPixels(imageEdit, edited.first, edited.second)
     val fullSize = (edited.first + 2 * border) to (edited.second + 2 * border)
-    val resultSize = outputSize(fullSize.first, fullSize.second, imageEdit.output.maxSide)
+    val resultSize = outputSize(fullSize.first, fullSize.second, imageEdit.output.maxSide, imageEdit.output.enlarge)
 
     var cropAspect by rememberSaveable(inputUri) { mutableStateOf(CropAspect.FREE) }
     // A locked shape is kept when the frame turns or straightens.

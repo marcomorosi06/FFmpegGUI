@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.core.provenance
 
 import com.cuscus.ffmpeggui.core.command.FfmpegCommand
 import com.cuscus.ffmpeggui.core.model.AudioEncoding
+import com.cuscus.ffmpeggui.core.model.VideoSoundCodec
 import java.io.File
 
 /**
@@ -50,15 +51,27 @@ object SoundSeal {
 
     /**
      * How the marked sound is written back into a file with [extension]: the
-     * codec its sound has (what the app writes there), at [audio]'s bitrate,
-     * a little more for a video's AAC (it is encoded a second time); null when
-     * such a file holds no sound the mark can go in.
+     * codec its sound has (what the app writes there: a video's [videoSound],
+     * an M4A's AAC or Apple Lossless), at [audio]'s bitrate, a little more for
+     * a video's sound (it is encoded a second time); null when such a file
+     * holds no sound the mark can go in.
      */
-    fun codecFor(extension: String, audio: AudioEncoding): List<String>? {
+    fun codecFor(extension: String, audio: AudioEncoding, videoSound: VideoSoundCodec = VideoSoundCodec.AAC): List<String>? {
         val kbps = audio.bitrateKbps
-        return when (extension.lowercase()) {
-            "mp4", "mov", "mkv", "webm" -> if (extension.lowercase() == "webm") listOf("-c:a", "libopus", "-b:a", "160k") else listOf("-c:a", "aac", "-b:a", "${VIDEO_AAC_KBPS}k")
-            "m4a" -> listOf("-c:a", "aac", "-b:a", "${kbps.coerceIn(32, 320)}k")
+        val ext = extension.lowercase()
+        return when (ext) {
+            // A WebM's sound is always Opus.
+            "webm" -> listOf("-c:a", "libopus", "-b:a", "${VIDEO_OPUS_KBPS}k")
+            "mp4", "mov", "mkv" -> if (videoSound == VideoSoundCodec.OPUS) {
+                listOf("-c:a", "libopus", "-b:a", "${VIDEO_OPUS_KBPS}k")
+            } else {
+                listOf("-c:a", "aac", "-b:a", "${VIDEO_AAC_KBPS}k")
+            }
+            "m4a" -> if (audio.alac) {
+                listOf("-c:a", "alac", "-sample_fmt", if (audio.bitDepth >= 24) "s32p" else "s16p")
+            } else {
+                listOf("-c:a", "aac", "-b:a", "${kbps.coerceIn(32, 320)}k")
+            }
             "avi" -> listOf("-c:a", "libmp3lame", "-b:a", "${VIDEO_AAC_KBPS}k")
             "mp3" -> listOf("-c:a", "libmp3lame", "-b:a", "${kbps.coerceIn(32, 320)}k")
             "ogg", "oga" -> listOf("-c:a", "libvorbis", "-b:a", "${kbps.coerceIn(64, 320)}k")
@@ -71,6 +84,9 @@ object SoundSeal {
 
     /** A video's AAC written again: a little above the 128 kbit/s of the first time. */
     private const val VIDEO_AAC_KBPS = 192
+
+    /** A video's Opus written again: a little above the 96 kbit/s of the first time. */
+    private const val VIDEO_OPUS_KBPS = 128
 
     private val FAST_START = setOf("mp4", "mov", "m4a")
 }

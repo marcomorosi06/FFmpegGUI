@@ -2,6 +2,10 @@
 
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
+import com.cuscus.ffmpeggui.ui.expressive.BusyIndicator
+import androidx.compose.runtime.mutableIntStateOf
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +59,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -114,6 +117,7 @@ internal fun compressTarget(fileName: String, info: MediaInfo): Pair<CompressKin
             // An SVG opens drawn as a picture: it stays a PNG, transparency and all.
             "png", "svg" -> OutputFormat.PNG
             "webp" -> OutputFormat.WEBP
+            "avif" -> OutputFormat.AVIF
             else -> OutputFormat.JPG
         }
         info.isVideo -> CompressKind.VIDEO to OutputFormat.MP4
@@ -165,7 +169,9 @@ internal fun CompressScreen(
     var mode by rememberSaveable { mutableStateOf(CompressMode.SAME) }
     var sizeFraction by rememberSaveable { mutableFloatStateOf(0.5f) }
     var fixedSize by rememberSaveable { mutableStateOf<Long?>(null) }
-    var resolution by rememberSaveable { mutableStateOf(Resolution.ORIGINAL) }
+    // Kept as its shorter side (0: the video's own), which a saved state can hold.
+    var resolutionSide by rememberSaveable { mutableIntStateOf(0) }
+    val resolution = Resolution.of(resolutionSide)
     var maxSide by rememberSaveable { mutableStateOf(0) }
     var palette by rememberSaveable { mutableStateOf(false) }
     var privacy by rememberSaveable { mutableStateOf(true) }
@@ -278,16 +284,17 @@ internal fun CompressScreen(
                     }
                     // Smaller still: fewer pixels.
                     if (kind == CompressKind.VIDEO) {
-                        val heights = Resolution.entries.filter { it == Resolution.ORIGINAL || (it.height in 480 until info.height) }
+                        val shorter = minOf(info.width, info.height)
+                        val heights = listOf(Resolution.ORIGINAL) + Resolution.LADDER.filter { it.side in 480 until shorter }
                         if (heights.size > 1) {
                             PanelCard {
                                 Text(stringResource(R.string.compress_resolution), style = MaterialTheme.typography.titleMediumEmphasized)
                                 val originalLabel = stringResource(R.string.compress_original)
                                 ConnectedChoiceGroup(
-                                    options = heights.sortedByDescending { if (it == Resolution.ORIGINAL) Int.MAX_VALUE else it.height },
+                                    options = heights.sortedByDescending { if (it.isOriginal) Int.MAX_VALUE else it.side },
                                     selected = resolution,
-                                    label = { if (it == Resolution.ORIGINAL) originalLabel else "${it.height}p" },
-                                    onSelect = { resolution = it },
+                                    label = { if (it.isOriginal) originalLabel else "${it.side}p" },
+                                    onSelect = { resolutionSide = if (it.isOriginal) 0 else it.side },
                                 )
                             }
                         }
@@ -370,7 +377,7 @@ internal fun CompressScreen(
                     .padding(16.dp)
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .height(64.dp),
+                    .height(listMetrics.actionHeight),
             ) {
                 Icon(Icons.Rounded.Compress, contentDescription = null, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(12.dp))
@@ -384,6 +391,9 @@ internal fun CompressScreen(
 @Composable
 private fun FileCard(picked: Boolean, fileName: String, info: MediaInfo?, kind: CompressKind?, onPick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    // Smaller with the plain look (Settings > Appearance, "Simple shapes").
+    val compact = compactLayout
+    val metrics = listMetrics
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Row(
@@ -391,20 +401,20 @@ private fun FileCard(picked: Boolean, fileName: String, info: MediaInfo?, kind: 
         modifier = Modifier
             .fillMaxWidth()
             .springPress(interaction, pressedScale = 0.96f)
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(metrics.cardRadius))
             .background(if (info != null) scheme.secondaryContainer else scheme.primaryContainer)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onPick)
-            .padding(18.dp),
+            .padding(if (compact) 14.dp else 18.dp),
     ) {
         MorphingContainer(
             from = MaterialShapes.Cookie9Sided,
             to = MaterialShapes.Circle,
             morphed = pressed || info == null,
             color = if (info != null) scheme.secondary else scheme.primary,
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(if (compact) 52.dp else 64.dp),
         ) {
             if (picked && info == null) {
-                LoadingIndicator(color = scheme.onPrimary, modifier = Modifier.size(40.dp))
+                BusyIndicator(color = scheme.onPrimary, modifier = Modifier.size(40.dp))
             } else {
                 Icon(
                     imageVector = when (kind) {

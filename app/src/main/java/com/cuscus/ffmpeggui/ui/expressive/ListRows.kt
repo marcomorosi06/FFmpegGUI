@@ -54,7 +54,8 @@ import com.cuscus.ffmpeggui.ToneColors
  *
  * The settings and About pages are built of them; with the plain look (issue
  * #44, LocalSimpleShapes) the home and the format picker are too, and every
- * list is denser. Their sizes live here only (ListMetrics), so that a screen
+ * list is denser, as are the export sheets, the export's progress and its
+ * result (their cards, main buttons and big pictures). Their sizes live here only (ListMetrics), so that a screen
  * says what a row holds, never how big it is: a change of size is made once.
  */
 
@@ -86,6 +87,12 @@ data class ListMetrics(
     /** How round a group is at its ends, and between its rows. */
     val outerRadius: Dp,
     val innerRadius: Dp,
+    /**
+     * The height of a screen's main button (Convert, Share, Back to the editor),
+     * and how round a card standing alone is (a sheet's header, the file made).
+     */
+    val actionHeight: Dp,
+    val cardRadius: Dp,
 ) {
     companion object {
         val Roomy = ListMetrics(
@@ -99,6 +106,8 @@ data class ListMetrics(
             minHeight = 56.dp,
             outerRadius = 28.dp,
             innerRadius = 6.dp,
+            actionHeight = 64.dp,
+            cardRadius = 32.dp,
         )
         val Compact = ListMetrics(
             badge = 36.dp,
@@ -112,6 +121,9 @@ data class ListMetrics(
             minHeight = 56.dp,
             outerRadius = 20.dp,
             innerRadius = 4.dp,
+            // Still a finger's size, as the rows.
+            actionHeight = 56.dp,
+            cardRadius = 24.dp,
         )
     }
 }

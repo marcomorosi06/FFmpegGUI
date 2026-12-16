@@ -1,5 +1,8 @@
 package com.cuscus.ffmpeggui.projects
 
+import com.cuscus.ffmpeggui.VideoEncodingChoice
+import com.cuscus.ffmpeggui.core.model.Framerate
+import com.cuscus.ffmpeggui.core.model.Resolution
 import com.cuscus.ffmpeggui.core.model.OverlayLook
 import android.net.Uri
 import com.cuscus.ffmpeggui.AudioClip
@@ -91,10 +94,15 @@ object ProjectJson {
         put("timeline", ModelJson.write(s.timeline))
         put("trimStartMs", s.trimStartMs)
         put("trimEndMs", s.trimEndMs)
-        put("resolution", s.resolution)
-        put("framerate", s.framerate)
+        // "P1080" as the fixed sizes of before were written, so that an older app still reads those.
+        put("resolution", if (s.resolution.isOriginal) "ORIGINAL" else "P${s.resolution.side}")
+        // "FPS30" as the fixed rates of before were written, so that an older app still reads those.
+        put("framerate", if (s.framerate.isOriginal) "ORIGINAL" else "FPS${s.framerate.value}")
         put("qualityLevel", s.qualityLevel)
         put("keepHdr", s.keepHdr)
+        put("videoCodec", s.videoEncoding.codec)
+        put("videoSoundCodec", s.videoEncoding.sound)
+        put("smoothSeeking", s.videoEncoding.smoothSeeking)
         put("wholeEffects", ModelJson.write(s.wholeEffects))
         put("projectRatio", s.projectRatio)
         put("projectFit", s.projectFit)
@@ -241,10 +249,15 @@ object ProjectJson {
             timeline = o.obj("timeline")?.let(ModelJson::timeline) ?: d.timeline,
             trimStartMs = o.long("trimStartMs", d.trimStartMs),
             trimEndMs = o.longOrNull("trimEndMs", d.trimEndMs),
-            resolution = o.enum("resolution", d.resolution),
-            framerate = o.enum("framerate", d.framerate),
+            resolution = Resolution.parse(o.string("resolution", "")) ?: d.resolution,
+            framerate = Framerate.parse(o.string("framerate", "")) ?: d.framerate,
             qualityLevel = o.float("qualityLevel", d.qualityLevel),
             keepHdr = o.bool("keepHdr", d.keepHdr),
+            videoEncoding = VideoEncodingChoice(
+                codec = o.enum("videoCodec", d.videoEncoding.codec),
+                sound = o.enum("videoSoundCodec", d.videoEncoding.sound),
+                smoothSeeking = o.bool("smoothSeeking", d.videoEncoding.smoothSeeking),
+            ),
             wholeEffects = o.obj("wholeEffects")?.let(ModelJson::effects) ?: d.wholeEffects,
             projectRatio = o.enum("projectRatio", d.projectRatio),
             projectFit = o.enum("projectFit", d.projectFit),

@@ -106,11 +106,13 @@ data class StereoImage(
 
 /**
  * How the sound of an audio file is encoded. [bitrateKbps] applies to the
- * lossy formats; [bitDepth] (16 or 24) to WAV and FLAC; [sampleRate] 0 keeps
- * the source rate (Opus always uses 48 kHz).
+ * lossy formats; [bitDepth] (16 or 24) to WAV, FLAC and ALAC; [sampleRate] 0
+ * keeps the source rate (Opus always uses 48 kHz). [alac]: an M4A holds the
+ * sound exactly (Apple Lossless) instead of AAC.
  */
 data class AudioEncoding(
     val bitrateKbps: Int = 192,
     val sampleRate: Int = 0,
     val bitDepth: Int = 16,
+    val alac: Boolean = false,
 )

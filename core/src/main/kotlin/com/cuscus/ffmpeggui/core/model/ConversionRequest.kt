@@ -265,6 +265,20 @@ data class EncodingSettings(
      * every other format, HDR clips are tone mapped.
      */
     val keepHdr: Boolean = true,
+    /**
+     * The picture's codec in an MP4 or MKV (see [VideoCodec]); a format that does
+     * not hold it takes its default. HDR, the compressor's video and a video cut
+     * into parts keep their own (see CommandBuilder.videoCodec).
+     */
+    val videoCodec: VideoCodec = VideoCodec.H264,
+    /** The sound's codec in an MP4 or MKV. */
+    val soundCodec: VideoSoundCodec = VideoSoundCodec.AAC,
+    /**
+     * A key frame every two seconds (at the output's frame rate), so that a
+     * player jumps anywhere at once; off, the encoder places them, far apart,
+     * and the file is a little smaller. The app turns it on.
+     */
+    val smoothSeeking: Boolean = false,
 )
 
 /**
@@ -488,11 +502,11 @@ sealed interface FrameExtraction {
 
 /**
  * The picture format the frames of a sequence are saved in: the one asked for
- * when it is a picture format FFmpeg writes, PNG otherwise (a WebP would need
- * the phone's encoder for each frame).
+ * when FFmpeg writes it frame by frame, PNG otherwise (a WebP would need the
+ * phone's encoder for each frame, an AVIF holds one picture).
  */
 fun ConversionRequest.sequenceFormat(): OutputFormat =
-    format.takeIf { it.isImage && !it.needsPlatformEncoder } ?: OutputFormat.PNG
+    format.takeIf { it.savesFrameByFrame } ?: OutputFormat.PNG
 
 /** Two-pass vid.stab stabilization. */
 data class Stabilization(

@@ -4,9 +4,7 @@ import androidx.annotation.StringRes
 import com.cuscus.ffmpeggui.core.model.CanvasRatio
 import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.FrameExtractionMode
-import com.cuscus.ffmpeggui.core.model.Framerate
 import com.cuscus.ffmpeggui.core.model.OutputFormat
-import com.cuscus.ffmpeggui.core.model.Resolution
 import com.cuscus.ffmpeggui.core.model.Rotation
 
 /*
@@ -19,6 +17,7 @@ val OutputFormat.labelRes: Int
     get() = when (this) {
         OutputFormat.MP4 -> R.string.format_mp4
         OutputFormat.MKV -> R.string.format_mkv
+        OutputFormat.WEBM -> R.string.format_webm
         OutputFormat.AVI -> R.string.format_avi
         OutputFormat.GIF -> R.string.format_gif
         OutputFormat.MP3 -> R.string.format_mp3
@@ -30,6 +29,7 @@ val OutputFormat.labelRes: Int
         OutputFormat.JPG -> R.string.format_jpg
         OutputFormat.PNG -> R.string.format_png
         OutputFormat.WEBP -> R.string.format_webp
+        OutputFormat.AVIF -> R.string.format_avif
         OutputFormat.BMP -> R.string.format_bmp
         OutputFormat.TIFF -> R.string.format_tiff
         OutputFormat.SVG -> R.string.format_svg
@@ -49,26 +49,6 @@ val FormatCategory.labelRes: Int
         FormatCategory.IMAGE -> R.string.format_category_image
         FormatCategory.TEXT -> R.string.format_category_text
         FormatCategory.CUSTOM -> R.string.format_category_custom
-    }
-
-@get:StringRes
-val Resolution.labelRes: Int
-    get() = when (this) {
-        Resolution.P240 -> R.string.resolution_240p
-        Resolution.P480 -> R.string.resolution_480p
-        Resolution.P720 -> R.string.resolution_720p
-        Resolution.P1080 -> R.string.resolution_1080p
-        Resolution.ORIGINAL -> R.string.resolution_original
-    }
-
-@get:StringRes
-val Framerate.labelRes: Int
-    get() = when (this) {
-        Framerate.FPS10 -> R.string.framerate_10
-        Framerate.FPS15 -> R.string.framerate_15
-        Framerate.FPS24 -> R.string.framerate_24
-        Framerate.FPS30 -> R.string.framerate_30
-        Framerate.ORIGINAL -> R.string.framerate_original
     }
 
 @get:StringRes

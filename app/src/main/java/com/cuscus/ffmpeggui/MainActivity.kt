@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
                     val selectedFormat by vm.selectedFormat.collectAsState()
                     val conversionState by vm.conversionState.collectAsState()
                     val commandPreview by vm.commandPreview.collectAsState()
+                    val exportSource by vm.exportSource.collectAsState()
                     val canUndo by vm.canUndo.collectAsState()
                     val canRedo by vm.canRedo.collectAsState()
 
@@ -1059,8 +1060,10 @@ class MainActivity : ComponentActivity() {
                                     trimEndMs = s.trimEndMs,
                                     resolution = s.resolution,
                                     framerate = s.framerate,
+                                    exportSource = exportSource,
                                     qualityLevel = s.qualityLevel,
                                     keepHdr = s.keepHdr,
+                                    videoEncoding = s.videoEncoding,
                                     stabilize = s.stabilize,
                                     stabilizeShakiness = s.stabilizeShakiness,
                                     stabilizeSmoothing = s.stabilizeSmoothing,
@@ -1199,6 +1202,7 @@ class MainActivity : ComponentActivity() {
                                     onFramerate = vm::setFramerate,
                                     onQualityLevel = vm::setQualityLevel,
                                     onKeepHdr = vm::setKeepHdr,
+                                    onVideoEncoding = vm::updateVideoEncoding,
                                     onProjectRatioChange = vm::setProjectRatio,
                                     onProjectFitChange = vm::setProjectFit,
                                     onCustomCommand = vm::setCustomCommand,

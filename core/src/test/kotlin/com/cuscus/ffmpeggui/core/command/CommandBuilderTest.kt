@@ -108,7 +108,7 @@ class CommandBuilderTest {
             "hflip,transpose=1," +
                 "crop=w=trunc(iw*0.5000/2)*2:h=trunc(ih*0.5000/2)*2:x=trunc(iw*0.2500):y=trunc(ih*0.2500)," +
                 "pad=width='ceil(max(iw,ih)/2)*2':height='ceil(max(ih,iw)/2)*2':x='(ow-iw)/2':y='(oh-ih)/2':color=black," +
-                "scale=-2:720," +
+                "scale=720:720:force_original_aspect_ratio=increase:force_divisible_by=2," +
                 "eq=brightness=0.10:contrast=1.20:saturation=0.80," +
                 "setpts=0.5000*PTS,fps=30," +
                 // 20 s at 2x is 10 s of output, so the fade-out starts at 8 s.
@@ -643,7 +643,7 @@ class CommandBuilderTest {
     fun `preview is a paste-able command line`() {
         val request = request { copy(encoding = EncodingSettings(resolution = Resolution.P480)) }
         assertEquals(
-            "ffmpeg -y -i input.mov -vf scale=-2:480 -vcodec libx264 -crf 18 -preset medium -acodec aac -b:a 128k output.mp4",
+            "ffmpeg -y -i input.mov -vf scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2 -vcodec libx264 -crf 18 -preset medium -acodec aac -b:a 128k output.mp4",
             builder.build(request, MediaPaths.aliasesFor(request)).toDisplayString(),
         )
     }

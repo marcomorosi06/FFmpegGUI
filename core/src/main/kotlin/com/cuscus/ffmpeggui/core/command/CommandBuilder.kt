@@ -31,6 +31,8 @@ import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.model.MotionKind
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.Resolution
+import com.cuscus.ffmpeggui.core.model.VideoCodec
+import com.cuscus.ffmpeggui.core.model.frameAtSide
 import com.cuscus.ffmpeggui.core.model.Rotation
 import com.cuscus.ffmpeggui.core.model.Segment
 import com.cuscus.ffmpeggui.core.model.VideoHdr
@@ -161,7 +163,52 @@ class CommandBuilder(fonts: FontProvider) {
             request.segmenting() == null &&
             // An HDR video is encoded by x265, in 10 bits; so is the compressor's.
             !hdrOutput(request) &&
-            request.compression == null
+            request.compression == null &&
+            // The phone's encoder that was checked makes H.264 only.
+            videoCodec(request) == VideoCodec.H264 &&
+            // Phone encoders stop at 4K: a larger frame is the processor's.
+            withinPhoneEncoder(wholeFrameSize(request))
+
+    /**
+     * The codec the picture of [request] is made in: the one chosen, when its
+     * format holds it ([VideoCodec.fitting]); H.264 for a video cut into parts
+     * (the parts need key frames exactly at the cuts, which x264 places). HDR
+     * and the compressor's video are x265's whatever this says.
+     */
+    fun videoCodec(request: ConversionRequest): VideoCodec =
+        if (request.segmenting() != null && VideoCodec.H264 in VideoCodec.offeredFor(request.format)) {
+            VideoCodec.H264
+        } else {
+            VideoCodec.fitting(request.format, request.encoding.videoCodec)
+        }
+
+    /**
+     * A key frame every two seconds at the output's frame rate (the one chosen,
+     * else the first clip's, else 30) when seeking is to be smooth; null leaves
+     * them to the encoder. Never for a video cut into parts (its cuts place them).
+     */
+    internal fun keyFrameInterval(request: ConversionRequest): Int? {
+        if (!request.encoding.smoothSeeking || request.segmenting() != null) return null
+        val chosen = request.encoding.framerate.value.takeIf { it > 0 }?.toFloat()
+        val first = request.segments.firstOrNull()?.let { request.sources.getOrNull(it.source) } ?: request.sources.firstOrNull()
+        val fps = chosen ?: first?.frameRate?.takeIf { it > 0f } ?: DEFAULT_HARDWARE_FPS.toFloat()
+        return Math.round(fps * SMOOTH_SEEK_SECONDS).coerceIn(1, MAX_KEY_INTERVAL)
+    }
+
+    /** True when a [frame] (width, height; 0 when not known) is no larger than phone encoders take: 4K. */
+    private fun withinPhoneEncoder(frame: Pair<Int, Int>): Boolean {
+        val (w, h) = frame
+        if (w <= 0 || h <= 0) return true
+        return maxOf(w, h) <= PHONE_ENCODER_LONGER && minOf(w, h) <= PHONE_ENCODER_SHORTER
+    }
+
+    /**
+     * Width and height of the whole video's frame at the size it has (the
+     * resolution asked for left out): what the export sheet offers sizes
+     * from. The height is 0 when the files' sizes are not known.
+     */
+    fun sourceFrameSize(request: ConversionRequest): Pair<Int, Int> =
+        wholeFrameSize(request.copy(encoding = request.encoding.copy(resolution = Resolution.ORIGINAL)))
 
     /** The same request encoded by x264: what the engine falls back on when the phone's encoder fails. */
     fun withoutHardwareEncoder(request: ConversionRequest): ConversionRequest =
@@ -175,10 +222,10 @@ class CommandBuilder(fonts: FontProvider) {
         val frame = request.segments.firstOrNull()?.let { request.sources.getOrNull(it.source) } ?: request.sources.firstOrNull()
         var width = frame?.width ?: 0
         var height = frame?.height ?: 0
-        val target = request.encoding.resolution.height
-        if (target > 0 && width > 0 && height > 0) {
-            width = (width.toLong() * target / height).toInt()
-            height = target
+        if (!request.encoding.resolution.isOriginal && width > 0 && height > 0) {
+            val sized = frameAtSide(width, height, request.encoding.resolution.side)
+            width = sized.first
+            height = sized.second
         }
         val fps = request.encoding.framerate.value.takeIf { it > 0 } ?: DEFAULT_HARDWARE_FPS
         return hardwareVideoKbps(width, height, fps, request.encoding.quality)
@@ -460,6 +507,10 @@ class CommandBuilder(fonts: FontProvider) {
             x264Preset = request.encoding.cpuSpeed.preset,
             hdr = hdrOutput(request),
             x265 = x265For(request, paths, pass),
+            codec = videoCodec(request),
+            soundCodec = request.encoding.soundCodec,
+            speed = request.encoding.cpuSpeed,
+            gop = keyFrameInterval(request),
         )
         // HDR kept or made: the video says so, whatever the filters left on its frames.
         (keptHdr(request) ?: VideoHdr.HLG.takeIf { hdrLookOut(request) != null })?.let { hdr ->
@@ -575,7 +626,12 @@ class CommandBuilder(fonts: FontProvider) {
         }
         val maxSide = edit.output.maxSide
         if (maxSide > 0) {
-            val scale = "scale=w='if(gte(iw,ih),min(iw,$maxSide),-1)':h='if(gte(iw,ih),-1,min(ih,$maxSide))'"
+            // Made smaller to the longer side; or, enlarged, brought to it (lanczos: the sharpest).
+            val scale = if (edit.output.enlarge) {
+                "scale=w='if(gte(iw,ih),$maxSide,-1)':h='if(gte(iw,ih),-1,$maxSide)':flags=lanczos"
+            } else {
+                "scale=w='if(gte(iw,ih),min(iw,$maxSide),-1)':h='if(gte(iw,ih),-1,min(ih,$maxSide))'"
+            }
             tail += scale
             plainTail += scale
         }
@@ -1089,11 +1145,11 @@ class CommandBuilder(fonts: FontProvider) {
                 h = (Math.round(gif.width.toDouble() * h / (w * 2.0)) * 2).toInt()
                 w = gif.width
             }
-            request.encoding.resolution != Resolution.ORIGINAL && h > 0 -> {
-                // scale=-2:height, as FFmpeg rounds it.
-                val height = request.encoding.resolution.height
-                w = (Math.round(height.toDouble() * w / (h * 2.0)) * 2).toInt()
-                h = height
+            !request.encoding.resolution.isOriginal && h > 0 -> {
+                // The shorter side at the size asked for, as FFmpeg rounds it (see VideoFilters).
+                val sized = frameAtSide(w, h, request.encoding.resolution.side)
+                w = sized.first
+                h = sized.second
             }
         }
         return w.coerceAtLeast(2) to h.coerceAtLeast(2)
@@ -1706,6 +1762,16 @@ class CommandBuilder(fonts: FontProvider) {
 
         /** Frame rate the bitrate of the phone's encoder is worked out for when the source rate is kept. */
         const val DEFAULT_HARDWARE_FPS = 30
+
+        /** Seconds between key frames when seeking is to be smooth. */
+        const val SMOOTH_SEEK_SECONDS = 2f
+
+        /** Key frames at least this often, whatever the frame rate. */
+        const val MAX_KEY_INTERVAL = 600
+
+        /** The largest frame phone encoders take (4K, either way up): sides beyond go to the processor. */
+        const val PHONE_ENCODER_LONGER = 4096
+        const val PHONE_ENCODER_SHORTER = 2160
 
         /** Side assumed for a picture whose size is not known (it always should be). */
         const val DEFAULT_IMAGE_SIDE = 1080

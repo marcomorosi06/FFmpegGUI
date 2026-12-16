@@ -191,9 +191,13 @@ fun ConfigScreen(
     trimEndMs: Long?,
     resolution: Resolution,
     framerate: Framerate,
+    /** What is exported, as it is: the export sheet's sizes and frame rates start from it. */
+    exportSource: ExportSource = ExportSource(),
     qualityLevel: Float,
     /** HDR footage stays HDR (see EncodingSettings.keepHdr). */
     keepHdr: Boolean,
+    /** The codecs of an MP4 or MKV, and where its key frames fall. */
+    videoEncoding: VideoEncodingChoice = VideoEncodingChoice(),
     /** The whole video is steadied by the export (vid.stab), how shaky it is (1..10) and over how many frames (0..100). */
     stabilize: Boolean = false,
     stabilizeShakiness: Int = 5,
@@ -228,6 +232,7 @@ fun ConfigScreen(
     onFramerate: (Framerate) -> Unit,
     onQualityLevel: (Float) -> Unit,
     onKeepHdr: (Boolean) -> Unit,
+    onVideoEncoding: ((VideoEncodingChoice) -> VideoEncodingChoice) -> Unit = {},
     onProjectRatioChange: (CanvasRatio) -> Unit,
     onProjectFitChange: (CanvasFit) -> Unit = {},
     onCustomCommand: (String) -> Unit,
@@ -2763,6 +2768,7 @@ fun ConfigScreen(
                 onAudioEncoding = onAudioEncoding,
                 resolution = resolution,
                 framerate = framerate,
+                source = exportSource,
                 qualityLevel = qualityLevel,
                 commandPreview = commandPreview,
                 isManualMode = isManualMode,
@@ -2773,6 +2779,8 @@ fun ConfigScreen(
                 footageHdr = footageHdr(timeline, sources),
                 keepHdr = keepHdr,
                 onKeepHdr = onKeepHdr,
+                videoEncoding = videoEncoding,
+                onVideoEncoding = onVideoEncoding,
                 subtitleSidecar = subtitles.sidecar.takeIf { subtitles.canWriteFile },
                 unappliedEditors = stack?.takeIf { !it.nested }?.pendingDrafts ?: 0,
                 onSubtitleSidecar = subtitles.onSidecar,

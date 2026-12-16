@@ -375,6 +375,10 @@ class ConversionViewModel(
     private val _commandPreview = MutableStateFlow("")
     val commandPreview: StateFlow<String> = _commandPreview.asStateFlow()
 
+    /** What is exported, as it is: the sizes and frame rates the export sheet offers start from it. */
+    private val _exportSource = MutableStateFlow(com.cuscus.ffmpeggui.ExportSource())
+    val exportSource: StateFlow<com.cuscus.ffmpeggui.ExportSource> = _exportSource.asStateFlow()
+
     /** The file names a hand-written command may use: the project's, the added ones, the output last. */
     private val _commandAliases = MutableStateFlow<List<com.cuscus.ffmpeggui.core.command.CommandAlias>>(emptyList())
     val commandAliases: StateFlow<List<com.cuscus.ffmpeggui.core.command.CommandAlias>> = _commandAliases.asStateFlow()
@@ -859,6 +863,10 @@ class ConversionViewModel(
     fun setFramerate(v: Framerate) = mutate { it.copy(framerate = v) }
     fun setQualityLevel(v: Float) = mutate(stepKey = "quality") { it.copy(qualityLevel = v) }
     fun setKeepHdr(v: Boolean) = mutate { it.copy(keepHdr = v) }
+
+    /** Changes the codecs of an MP4 or MKV, or where its key frames fall (its own step). */
+    fun updateVideoEncoding(change: (com.cuscus.ffmpeggui.VideoEncodingChoice) -> com.cuscus.ffmpeggui.VideoEncodingChoice) =
+        mutate { it.copy(videoEncoding = change(it.videoEncoding)) }
     fun setProjectRatio(v: CanvasRatio) = mutate { it.copy(projectRatio = v) }
     fun setProjectFit(v: CanvasFit) = mutate { it.copy(projectFit = v) }
     fun setCustomCommand(v: String) = mutate(stepKey = "custom") { it.copy(customCommand = v) }
@@ -4747,6 +4755,9 @@ class ConversionViewModel(
             delay(COMMAND_PREVIEW_DELAY_MS)
             _commandPreview.value = withContext(Dispatchers.Default) {
                 val request = settings.toRequest(format, inputName).withEncoders(hardwareEncoder(), cpuSpeed())
+                val (frameW, frameH) = commandBuilder.sourceFrameSize(request)
+                val firstSource = request.segments.firstOrNull()?.let { request.sources.getOrNull(it.source) } ?: request.sources.firstOrNull()
+                _exportSource.value = com.cuscus.ffmpeggui.ExportSource(frameW, frameH, firstSource?.frameRate ?: 0f)
                 // The custom format has no extension of its own: the studio offers an MP4 to start from.
                 val own = MediaPaths.aliasesFor(request).aliasEntries().map {
                     if (it.kind == com.cuscus.ffmpeggui.core.command.AliasKind.OUTPUT && '.' !in it.alias) it.copy(alias = "output.mp4") else it

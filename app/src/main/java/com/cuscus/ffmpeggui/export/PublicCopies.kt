@@ -20,6 +20,18 @@ import java.util.Locale
  */
 object PublicCopies {
 
+    /**
+     * The MIME type of [file] by its extension, or null. Older Android versions
+     * do not know every format the app writes (AVIF came with Android 12): those
+     * are named here, so the copy still lands with the pictures or the videos.
+     */
+    fun mimeTypeOf(file: File): String? {
+        val extension = file.extension.lowercase(Locale.ROOT)
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: KNOWN_TYPES[extension]
+    }
+
+    private val KNOWN_TYPES = mapOf("avif" to "image/avif", "webm" to "video/webm")
+
     /** Whether copies can be made: always, kept for the settings that ask. */
     const val available: Boolean = true
 
@@ -30,7 +42,7 @@ object PublicCopies {
      */
     fun save(context: Context, file: File, subfolder: String? = null): String? {
         if (!file.isFile) return null
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "application/octet-stream"
+        val mime = mimeTypeOf(file) ?: "application/octet-stream"
         val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
         val (collection: Uri, directory: String) = when {
             mime.startsWith("video/") -> MediaStore.Video.Media.getContentUri(volume) to Environment.DIRECTORY_MOVIES

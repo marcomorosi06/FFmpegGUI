@@ -2,6 +2,10 @@
 
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.core.model.VideoSoundCodec
+import com.cuscus.ffmpeggui.core.model.VideoCodec
+import com.cuscus.ffmpeggui.core.model.EncodingChoices
+import com.cuscus.ffmpeggui.core.model.frameAtSide
 import com.cuscus.ffmpeggui.settings.SettingsRow
 import com.cuscus.ffmpeggui.settings.SettingsSwitchRow
 import androidx.compose.ui.graphics.Shape
@@ -2351,6 +2355,8 @@ internal fun ExportDialog(
     onAudioEncoding: ((AudioEncoding) -> AudioEncoding) -> Unit,
     resolution: Resolution,
     framerate: Framerate,
+    /** What is exported, as it is: the sizes and frame rates offered start from it. */
+    source: ExportSource = ExportSource(),
     qualityLevel: Float,
     commandPreview: String,
     isManualMode: Boolean,
@@ -2366,6 +2372,9 @@ internal fun ExportDialog(
     footageHdr: VideoHdr? = VideoHdr.NONE,
     keepHdr: Boolean = true,
     onKeepHdr: (Boolean) -> Unit = {},
+    /** The codecs of an MP4 or MKV, and where its key frames fall. */
+    videoEncoding: VideoEncodingChoice = VideoEncodingChoice(),
+    onVideoEncoding: ((VideoEncodingChoice) -> VideoEncodingChoice) -> Unit = {},
     /** Whether a video's subtitles are also written as a .srt file beside it; null when it has none to write. */
     subtitleSidecar: Boolean? = null,
     onSubtitleSidecar: (Boolean) -> Unit = {},
@@ -2382,13 +2391,20 @@ internal fun ExportDialog(
     val hdrShown = !audioOnly && footageHdr != VideoHdr.NONE
     val hdrKeepable = hdrShown && footageHdr != null && (format == OutputFormat.MP4 || format == OutputFormat.MKV)
     val sidecarShown = subtitleSidecar != null && format.category == FormatCategory.VIDEO
+    val codecs = VideoCodec.offeredFor(format)
     val audioBytes = if (audioOnly) audioFileBytes(format, audioEncoding, durationMs) else 0L
     val facts = buildList {
         if (durationMs > 0L) add(ExportFact(Icons.Rounded.Schedule, exportLength(durationMs)))
         if (audioBytes > 0L) {
             add(ExportFact(Icons.Rounded.SaveAlt, stringResource(R.string.export_size_estimate, Formatter.formatShortFileSize(context, audioBytes))))
         }
-        if (audioOnly && format.isLosslessAudio) add(ExportFact(Icons.Rounded.Verified, stringResource(R.string.export_fact_lossless)))
+        if (audioOnly && (format.isLosslessAudio || (format == OutputFormat.M4A && audioEncoding.alac))) {
+            add(ExportFact(Icons.Rounded.Verified, stringResource(R.string.export_fact_lossless)))
+        }
+        if (codecs.isNotEmpty()) {
+            val shown = if (hdrKeepable && keepHdr) VideoCodec.HEVC else VideoCodec.fitting(format, videoEncoding.codec)
+            add(ExportFact(Icons.Rounded.Movie, stringResource(codecName(shown))))
+        }
         if (hdrKeepable && keepHdr) add(ExportFact(Icons.Rounded.HdrOn, stringResource(R.string.export_fact_hdr)))
         if (sidecarShown && subtitleSidecar == true) add(ExportFact(Icons.Rounded.ClosedCaption, stringResource(R.string.export_fact_srt)))
     }
@@ -2414,27 +2430,50 @@ internal fun ExportDialog(
         if (gifMode) {
             GifSettingsContent(gif = gif, videoWidth = gifVideoWidth, onGif = onGif, enabled = !isManualMode)
         } else if (audioOnly) {
-            AudioEncodingSettings(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, tones = tones)
+            AudioEncodingSettings(format, audioEncoding, onAudioEncoding, enabled = !isManualMode, tones = tones, durationMs = durationMs)
         } else {
+            if (codecs.isNotEmpty()) {
+                VideoCodecGroup(
+                    format = format,
+                    codecs = codecs,
+                    choice = videoEncoding,
+                    onChoice = onVideoEncoding,
+                    // HDR kept is HEVC in 10 bits, whatever the codec chosen.
+                    hdrKept = hdrKeepable && keepHdr,
+                    enabled = !isManualMode,
+                    tones = tones,
+                )
+            }
             ExportGroup(
                 title = stringResource(R.string.export_group_picture),
                 rows = buildList<@Composable (Shape) -> Unit> {
                     if (showResolution) {
                         add { shape ->
+                            val chosen = if (resolution.isOriginal) 0 else resolution.side
+                            val pixels = when {
+                                source.width <= 0 || source.height <= 0 -> null
+                                chosen == 0 -> source.width to source.height
+                                else -> frameAtSide(source.width, source.height, chosen)
+                            }
+                            // Phone encoders stop at 4K (see CommandBuilder.usesHardwareEncoder).
+                            val processorOnly = pixels != null && (format == OutputFormat.MP4 || format == OutputFormat.MKV) &&
+                                (maxOf(pixels.first, pixels.second) > 4096 || minOf(pixels.first, pixels.second) > 2160)
+                            val note = stringResource(resolutionNote(chosen))
                             ExportSetting(
                                 shape = shape,
                                 icon = Icons.Rounded.AspectRatio,
                                 badge = MaterialShapes.Cookie9Sided,
                                 colors = tones.picture,
                                 title = stringResource(R.string.export_resolution),
-                                value = null,
-                                note = stringResource(resolutionNote(resolution)),
+                                value = pixels?.let { stringResource(R.string.image_size_value, it.first, it.second) },
+                                note = if (processorOnly) note + ". " + stringResource(R.string.export_res_processor) else note,
                             ) {
-                                ConnectedChoiceGroup(
-                                    options = Resolution.entries,
-                                    selected = resolution,
-                                    label = { stringResource(it.labelRes) },
-                                    onSelect = onResolution,
+                                SmartChoice(
+                                    values = videoSizeValues(source),
+                                    selected = chosen,
+                                    onSelect = { onResolution(Resolution.of(it)) },
+                                    sheetTitle = stringResource(R.string.export_resolution),
+                                    sheetSubtitle = if (source.width > 0 && source.height > 0) stringResource(R.string.export_size_video_is, source.width, source.height) else null,
                                     enabled = !isManualMode,
                                 )
                             }
@@ -2442,20 +2481,26 @@ internal fun ExportDialog(
                     }
                     if (showFps) {
                         add { shape ->
+                            val chosen = if (framerate.isOriginal) 0 else framerate.value
                             ExportSetting(
                                 shape = shape,
                                 icon = Icons.Rounded.SlowMotionVideo,
                                 badge = MaterialShapes.Clover4Leaf,
                                 colors = tones.picture,
                                 title = stringResource(R.string.export_framerate),
-                                value = if (framerate == Framerate.ORIGINAL) null else stringResource(R.string.value_fps, framerate.value),
-                                note = stringResource(framerateNote(framerate)),
+                                value = when {
+                                    chosen > 0 -> stringResource(R.string.value_fps, chosen)
+                                    source.fps > 0f -> stringResource(R.string.value_fps_decimal, fpsText(source.fps))
+                                    else -> null
+                                },
+                                note = stringResource(framerateNote(chosen)),
                             ) {
-                                ConnectedChoiceGroup(
-                                    options = Framerate.entries,
-                                    selected = framerate,
-                                    label = { stringResource(it.labelRes) },
-                                    onSelect = onFramerate,
+                                SmartChoice(
+                                    values = framerateValues(source.fps),
+                                    selected = chosen,
+                                    onSelect = { onFramerate(Framerate.of(it)) },
+                                    sheetTitle = stringResource(R.string.export_framerate),
+                                    sheetSubtitle = if (source.fps > 0f) stringResource(R.string.export_fps_is, fpsText(source.fps)) else null,
                                     enabled = !isManualMode,
                                 )
                             }
@@ -2518,6 +2563,21 @@ internal fun ExportDialog(
                         }
                     }
                 }
+                if (codecs.isNotEmpty()) {
+                    add { shape ->
+                        SettingsSwitchRow(
+                            shape = shape,
+                            icon = Icons.Rounded.FastRewind,
+                            title = stringResource(R.string.export_smooth_seeking),
+                            summary = stringResource(if (videoEncoding.smoothSeeking) R.string.export_smooth_seeking_on else R.string.export_smooth_seeking_off),
+                            checked = videoEncoding.smoothSeeking,
+                            onCheckedChange = { on -> onVideoEncoding { it.copy(smoothSeeking = on) } },
+                            badge = MaterialShapes.Pill,
+                            colors = tones.file,
+                            enabled = !isManualMode,
+                        )
+                    }
+                }
                 if (sidecarShown) {
                     // The subtitles drawn on the picture, and as a file for players and video sites (issue #37).
                     add { shape ->
@@ -2538,24 +2598,224 @@ internal fun ExportDialog(
     }
 }
 
-/** What a resolution is good for. */
+/** What a size (its shorter side; 0 = as it is) is good for. */
 @StringRes
-private fun resolutionNote(resolution: Resolution): Int = when (resolution) {
-    Resolution.P240 -> R.string.export_res_note_240
-    Resolution.P480 -> R.string.export_res_note_480
-    Resolution.P720 -> R.string.export_res_note_720
-    Resolution.P1080 -> R.string.export_res_note_1080
-    Resolution.ORIGINAL -> R.string.export_res_note_original
+private fun resolutionNote(side: Int): Int = when {
+    side <= 0 -> R.string.export_res_note_original
+    side <= 240 -> R.string.export_res_note_240
+    side <= 360 -> R.string.export_res_note_360
+    side <= 480 -> R.string.export_res_note_480
+    side <= 720 -> R.string.export_res_note_720
+    side <= 1080 -> R.string.export_res_note_1080
+    side <= 1440 -> R.string.export_res_note_1440
+    side <= 2160 -> R.string.export_res_note_2160
+    else -> R.string.export_res_note_4320
 }
 
-/** What a frame rate is good for. */
+/** What a frame rate (0 = as it is) is good for. */
 @StringRes
-private fun framerateNote(framerate: Framerate): Int = when (framerate) {
-    Framerate.FPS10 -> R.string.export_fps_note_10
-    Framerate.FPS15 -> R.string.export_fps_note_15
-    Framerate.FPS24 -> R.string.export_fps_note_24
-    Framerate.FPS30 -> R.string.export_fps_note_30
-    Framerate.ORIGINAL -> R.string.export_fps_note_original
+private fun framerateNote(fps: Int): Int = when {
+    fps <= 0 -> R.string.export_fps_note_original
+    fps <= 12 -> R.string.export_fps_note_10
+    fps <= 20 -> R.string.export_fps_note_15
+    fps <= 25 -> R.string.export_fps_note_24
+    fps <= 30 -> R.string.export_fps_note_30
+    fps <= 60 -> R.string.export_fps_note_60
+    else -> R.string.export_fps_note_120
+}
+
+/** The name of a size of the ladder ("Full HD"), or the one of a size of one's own. */
+@StringRes
+private fun sizeName(side: Int): Int = when (side) {
+    240 -> R.string.export_size_name_240
+    360 -> R.string.export_size_name_360
+    480 -> R.string.export_size_name_480
+    720 -> R.string.export_size_name_720
+    1080 -> R.string.export_size_name_1080
+    1440 -> R.string.export_size_name_1440
+    2160 -> R.string.export_size_name_2160
+    4320 -> R.string.export_size_name_4320
+    else -> R.string.export_size_name_custom
+}
+
+/** A frame rate as it is said: "30", "29.97". */
+private fun fpsText(fps: Float): String =
+    if (kotlin.math.abs(fps - Math.round(fps)) < 0.01f) Math.round(fps).toString() else decimal(fps, 2)
+
+/**
+ * The sizes of a video ([source] its frame as it is): on the row, as it is and
+ * the three ladder sizes just below it; in the sheet every size from 240p to
+ * 8K, with its pixels, those larger than the video apart; and one's own.
+ */
+@Composable
+private fun videoSizeValues(source: ExportSource): ChoiceValues {
+    val known = source.width > 0 && source.height > 0
+    val own = if (known) minOf(source.width, source.height) else 0
+    val ladder = Resolution.LADDER.map { it.side }
+    val original = stringResource(R.string.resolution_original)
+    return ChoiceValues(
+        all = listOf(0) + ladder.reversed(),
+        row = listOf(0) + ladderRow(ladder, own, 3, fallback = listOf(1080, 720, 480)),
+        beyond = if (known) ladder.filter { it > own }.toSet() else emptySet(),
+        beyondTitle = stringResource(R.string.export_size_larger),
+        beyondNote = stringResource(R.string.export_size_larger_note),
+        custom = CustomValue(
+            hint = stringResource(R.string.export_size_custom_video, Resolution.MIN_SIDE, Resolution.MAX_SIDE),
+            min = Resolution.MIN_SIDE,
+            max = Resolution.MAX_SIDE,
+            even = true,
+        ),
+        label = { side ->
+            when (side) {
+                0 -> original
+                2160, 4320 -> stringResource(sizeName(side))
+                else -> "${side}p"
+            }
+        },
+        title = { side -> if (side == 0) original else stringResource(R.string.export_size_title, side, stringResource(sizeName(side))) },
+        summary = { side ->
+            val note = stringResource(resolutionNote(side))
+            if (!known) {
+                note
+            } else {
+                val (w, h) = if (side == 0) source.width to source.height else frameAtSide(source.width, source.height, side)
+                stringResource(R.string.export_pixels_note, stringResource(R.string.image_size_value, w, h), note)
+            }
+        },
+    )
+}
+
+/**
+ * The frame rates of a video running at [fps] (0 when not known): on the row,
+ * as it is and the usual rates below it; in the sheet every rate from 10 to
+ * 120, those faster than the video apart; and one's own.
+ */
+@Composable
+private fun framerateValues(fps: Float): ChoiceValues {
+    val own = Math.round(fps)
+    val ladder = Framerate.LADDER.map { it.value }
+    val usual = listOf(10, 15, 24, 30, 60, 120)
+    val original = stringResource(R.string.resolution_original)
+    return ChoiceValues(
+        all = listOf(0) + ladder.reversed(),
+        row = listOf(0) + ladderRow(usual, own, 3, fallback = listOf(30, 24, 15)),
+        beyond = if (own > 0) ladder.filter { it > own }.toSet() else emptySet(),
+        beyondTitle = stringResource(R.string.export_fps_faster),
+        beyondNote = stringResource(R.string.export_fps_faster_note),
+        custom = CustomValue(
+            hint = stringResource(R.string.export_fps_custom, Framerate.MIN, Framerate.MAX),
+            min = Framerate.MIN,
+            max = Framerate.MAX,
+        ),
+        label = { v -> if (v == 0) original else v.toString() },
+        title = { v -> if (v == 0) original else stringResource(R.string.value_fps, v) },
+        summary = { v ->
+            val note = stringResource(framerateNote(v))
+            if (v == 0 && fps > 0f) stringResource(R.string.export_pixels_note, stringResource(R.string.value_fps_decimal, fpsText(fps)), note) else note
+        },
+    )
+}
+
+/** A video codec's name, as people know it. */
+@StringRes
+private fun codecName(codec: VideoCodec): Int = when (codec) {
+    VideoCodec.H264 -> R.string.codec_h264
+    VideoCodec.HEVC -> R.string.codec_hevc
+    VideoCodec.AV1 -> R.string.codec_av1
+    VideoCodec.VP9 -> R.string.codec_vp9
+}
+
+/** What a video codec is for, in a few words (the pill). */
+@StringRes
+private fun codecRole(codec: VideoCodec): Int = when (codec) {
+    VideoCodec.H264 -> R.string.codec_role_h264
+    VideoCodec.HEVC -> R.string.codec_role_hevc
+    VideoCodec.AV1 -> R.string.codec_role_av1
+    VideoCodec.VP9 -> R.string.codec_role_vp9
+}
+
+/** What a video codec gives and costs (the note). */
+@StringRes
+private fun codecNote(codec: VideoCodec): Int = when (codec) {
+    VideoCodec.H264 -> R.string.codec_note_h264
+    VideoCodec.HEVC -> R.string.codec_note_hevc
+    VideoCodec.AV1 -> R.string.codec_note_av1
+    VideoCodec.VP9 -> R.string.codec_note_vp9
+}
+
+/**
+ * The codecs of an MP4 or MKV, as the sheet's Codec group: the picture's
+ * ([codecs], the format's, the default first), each with what it is for and
+ * what it costs; and the sound's, AAC or Opus. With HDR kept the picture is
+ * HEVC in 10 bits whatever is chosen, and the row says so.
+ */
+@Composable
+private fun VideoCodecGroup(
+    format: OutputFormat,
+    codecs: List<VideoCodec>,
+    choice: VideoEncodingChoice,
+    onChoice: ((VideoEncodingChoice) -> VideoEncodingChoice) -> Unit,
+    hdrKept: Boolean,
+    enabled: Boolean,
+    tones: ExportTones,
+) {
+    val chosen = VideoCodec.fitting(format, choice.codec)
+    ExportGroup(
+        title = stringResource(R.string.export_group_codec),
+        rows = buildList<@Composable (Shape) -> Unit> {
+            add { shape ->
+                ExportSetting(
+                    shape = shape,
+                    icon = Icons.Rounded.Movie,
+                    badge = MaterialShapes.Cookie12Sided,
+                    colors = tones.picture,
+                    title = stringResource(R.string.export_codec_picture),
+                    value = stringResource(codecRole(if (hdrKept) VideoCodec.HEVC else chosen)),
+                    note = if (hdrKept) stringResource(R.string.export_codec_hdr) else stringResource(codecNote(chosen)),
+                ) {
+                    ConnectedChoiceGroup(
+                        options = codecs,
+                        selected = chosen,
+                        label = { stringResource(codecName(it)) },
+                        onSelect = { codec -> onChoice { it.copy(codec = codec) } },
+                        enabled = enabled && !hdrKept,
+                    )
+                }
+            }
+            if (format == OutputFormat.WEBM) {
+                // A WebM holds Opus: nothing to choose.
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.MusicNote,
+                        badge = MaterialShapes.Clover4Leaf,
+                        colors = tones.sound,
+                        title = stringResource(R.string.export_codec_sound),
+                        value = stringResource(R.string.codec_opus),
+                        note = stringResource(R.string.codec_note_webm_sound),
+                    ) {}
+                }
+            } else add { shape ->
+                ExportSetting(
+                    shape = shape,
+                    icon = Icons.Rounded.MusicNote,
+                    badge = MaterialShapes.Clover4Leaf,
+                    colors = tones.sound,
+                    title = stringResource(R.string.export_codec_sound),
+                    value = null,
+                    note = stringResource(if (choice.sound == VideoSoundCodec.OPUS) R.string.codec_note_opus else R.string.codec_note_aac),
+                ) {
+                    ConnectedChoiceGroup(
+                        options = VideoSoundCodec.entries,
+                        selected = choice.sound,
+                        label = { stringResource(if (it == VideoSoundCodec.OPUS) R.string.codec_opus else R.string.codec_aac) },
+                        onSelect = { sound -> onChoice { it.copy(sound = sound) } },
+                        enabled = enabled,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** What a picture quality (0 to 1) gives, in five steps. */
@@ -2574,22 +2834,26 @@ private fun qualityNote(level: Float): Int = when {
  */
 private fun audioFileBytes(format: OutputFormat, encoding: AudioEncoding, durationMs: Long): Long {
     if (durationMs <= 0L) return 0L
-    if (format.isLossyAudio) {
-        val rates = if (format == OutputFormat.OPUS) OPUS_BITRATES else LOSSY_BITRATES
-        val kbps = rates.minBy { kotlin.math.abs(it - encoding.bitrateKbps) }
-        return kbps * 1000L / 8L * durationMs / 1000L
+    // Apple Lossless: the size depends on the sound.
+    if (format == OutputFormat.M4A && encoding.alac) return 0L
+    EncodingChoices.bitrateRange(format)?.let { range ->
+        return lossyBytes(encoding.bitrateKbps.coerceIn(range.first, range.last), durationMs)
     }
     val bits = if (encoding.bitDepth >= 24) 24 else 16
-    val rate = encoding.sampleRate
+    val rate = EncodingChoices.sampleRateFor(format, encoding.sampleRate)
     return if (format == OutputFormat.WAV && rate > 0) rate.toLong() * (bits / 8) * 2L * durationMs / 1000L else 0L
 }
+
+/** Bytes of [durationMs] of sound at [kbps]. */
+private fun lossyBytes(kbps: Int, durationMs: Long): Long = kbps * 1000L / 8L * durationMs / 1000L
 
 /**
  * How an audio file is encoded, as the sheet's Sound group: the bitrate of a
  * lossy format, the bit depth of a lossless one, and the sample rate (Opus
  * always works at 48 kHz). Each says in its pill what is chosen and in its note
  * what that is good for; a meter of five bars shows where the bitrate sits.
- * The size of the file is among the sheet's facts.
+ * Bitrates and sample rates are those the format's encoder takes
+ * (EncodingChoices): the usual ones on the row, every one under More.
  */
 @Composable
 private fun AudioEncodingSettings(
@@ -2598,14 +2862,41 @@ private fun AudioEncodingSettings(
     onEncoding: ((AudioEncoding) -> AudioEncoding) -> Unit,
     enabled: Boolean,
     tones: ExportTones,
+    durationMs: Long,
 ) {
+    val context = LocalContext.current
     ExportGroup(
         title = stringResource(R.string.export_group_sound),
         rows = buildList<@Composable (Shape) -> Unit> {
-            if (format.isLossyAudio) {
-                val rates = if (format == OutputFormat.OPUS) OPUS_BITRATES else LOSSY_BITRATES
-                val chosen = rates.minBy { kotlin.math.abs(it - encoding.bitrateKbps) }
-                val level = rates.indexOf(chosen)
+            val alac = format == OutputFormat.M4A && encoding.alac
+            if (format == OutputFormat.M4A) {
+                // AAC, or the sound exactly in the same file (Apple Lossless).
+                add { shape ->
+                    ExportSetting(
+                        shape = shape,
+                        icon = Icons.Rounded.MusicNote,
+                        badge = MaterialShapes.Cookie12Sided,
+                        colors = tones.sound,
+                        title = stringResource(R.string.export_codec_sound),
+                        value = null,
+                        note = stringResource(if (alac) R.string.codec_note_alac else R.string.codec_note_aac_file),
+                    ) {
+                        ConnectedChoiceGroup(
+                            options = listOf(false, true),
+                            selected = alac,
+                            label = { stringResource(if (it) R.string.codec_alac else R.string.codec_aac) },
+                            onSelect = { lossless -> onEncoding { it.copy(alac = lossless) } },
+                            enabled = enabled,
+                        )
+                    }
+                }
+            }
+            val rates = if (alac) emptyList() else EncodingChoices.bitrates(format)
+            if (rates.isNotEmpty()) {
+                val chosen = encoding.bitrateKbps.coerceIn(rates.first(), rates.last())
+                // Where it sits among the format's bitrates, on five bars.
+                val level = Math.round(4f * (chosen - rates.first()) / (rates.last() - rates.first()).coerceAtLeast(1))
+                val usual = if (format == OutputFormat.OPUS) listOf(48, 64, 96, 128) else listOf(96, 128, 192, 320)
                 add { shape ->
                     ExportSetting(
                         shape = shape,
@@ -2614,20 +2905,40 @@ private fun AudioEncodingSettings(
                         colors = tones.sound,
                         title = stringResource(R.string.export_bitrate),
                         value = stringResource(R.string.value_kbps, chosen),
-                        note = stringResource(bitrateUse(level, rates.size)),
+                        note = stringResource(bitrateUse(level, 5)),
                     ) {
-                        ConnectedChoiceGroup(
-                            options = rates,
+                        SmartChoice(
+                            values = ChoiceValues(
+                                all = rates.reversed(),
+                                row = usual.filter { it in rates }.reversed(),
+                                custom = CustomValue(
+                                    hint = stringResource(R.string.export_bitrate_custom, rates.first(), rates.last()),
+                                    min = rates.first(),
+                                    max = rates.last(),
+                                ),
+                                label = { it.toString() },
+                                title = { stringResource(R.string.value_kbps, it) },
+                                summary = { kbps ->
+                                    val use = stringResource(bitrateUse(Math.round(4f * (kbps - rates.first()) / (rates.last() - rates.first()).coerceAtLeast(1)), 5))
+                                    if (durationMs > 0L) {
+                                        val size = stringResource(R.string.export_size_estimate, Formatter.formatShortFileSize(context, lossyBytes(kbps, durationMs)))
+                                        stringResource(R.string.export_pixels_note, use, size)
+                                    } else {
+                                        use
+                                    }
+                                },
+                            ),
                             selected = chosen,
-                            label = { it.toString() },
                             onSelect = { kbps -> onEncoding { it.copy(bitrateKbps = kbps) } },
+                            sheetTitle = stringResource(R.string.export_bitrate),
+                            sheetSubtitle = stringResource(R.string.export_bitrate_sheet),
                             enabled = enabled,
                         )
-                        QualityMeter(level = level, levels = rates.size, modifier = Modifier.fillMaxWidth())
+                        QualityMeter(level = level, levels = 5, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
-            if (format.isLosslessAudio) {
+            if (format.isLosslessAudio || alac) {
                 val bits = if (encoding.bitDepth >= 24) 24 else 16
                 add { shape ->
                     ExportSetting(
@@ -2649,8 +2960,11 @@ private fun AudioEncodingSettings(
                     }
                 }
             }
-            if (format != OutputFormat.OPUS) {
-                val rate = encoding.sampleRate.takeIf { it in SAMPLE_RATES } ?: 0
+            val sampleRates = EncodingChoices.sampleRates(format)
+            if (sampleRates.isNotEmpty()) {
+                // What the file is written at: a rate the format cannot take comes down to one it can.
+                val rate = EncodingChoices.sampleRateFor(format, encoding.sampleRate)
+                val usual = if (format.isLosslessAudio) listOf(96000, 48000, 44100) else listOf(48000, 44100, 22050)
                 add { shape ->
                     ExportSetting(
                         shape = shape,
@@ -2661,12 +2975,20 @@ private fun AudioEncodingSettings(
                         value = if (rate == 0) null else stringResource(R.string.value_kilohertz, kilohertz(rate)),
                         note = stringResource(sampleRateUse(rate)),
                     ) {
+                        val original = stringResource(R.string.resolution_original)
                         // Numbers only on the buttons (the unit is in the pill), so that none is cut short.
-                        ConnectedChoiceGroup(
-                            options = SAMPLE_RATES,
+                        SmartChoice(
+                            values = ChoiceValues(
+                                all = listOf(0) + sampleRates.reversed(),
+                                row = listOf(0) + usual.filter { it in sampleRates },
+                                label = { r -> if (r == 0) original else kilohertz(r) },
+                                title = { r -> if (r == 0) original else stringResource(R.string.value_kilohertz, kilohertz(r)) },
+                                summary = { r -> stringResource(sampleRateUse(r)) },
+                            ),
                             selected = rate,
-                            label = { r -> if (r == 0) stringResource(R.string.resolution_original) else kilohertz(r) },
                             onSelect = { r -> onEncoding { it.copy(sampleRate = r) } },
+                            sheetTitle = stringResource(R.string.export_sample_rate),
+                            sheetSubtitle = stringResource(R.string.export_rate_sheet),
                             enabled = enabled,
                         )
                     }
@@ -2677,7 +2999,7 @@ private fun AudioEncodingSettings(
 }
 
 /** A sample rate in kilohertz, without its unit: "44.1", "48". */
-private fun kilohertz(rate: Int): String = decimal(rate / 1000f, if (rate % 1000 == 0) 0 else 1)
+private fun kilohertz(rate: Int): String = decimal(rate / 1000f, if (rate % 1000 == 0) 0 else if (rate % 100 == 0) 1 else 2)
 
 /** What a bitrate is good for, by where it sits among [count] choices. */
 @StringRes
@@ -2689,13 +3011,17 @@ private fun bitrateUse(level: Int, count: Int): Int = when ((level * 4) / (count
     else -> R.string.export_bitrate_best
 }
 
+/** What a sample rate (0 = as it is) is good for. */
 @StringRes
-private fun sampleRateUse(rate: Int): Int = when (rate) {
-    0 -> R.string.export_rate_original
-    22050 -> R.string.export_rate_22
-    44100 -> R.string.export_rate_44
-    48000 -> R.string.export_rate_48
-    else -> R.string.export_rate_96
+private fun sampleRateUse(rate: Int): Int = when {
+    rate <= 0 -> R.string.export_rate_original
+    rate < 22050 -> R.string.export_rate_8
+    rate < 32000 -> R.string.export_rate_22
+    rate < 44100 -> R.string.export_rate_32
+    rate < 48000 -> R.string.export_rate_44
+    rate < 88200 -> R.string.export_rate_48
+    rate < 176400 -> R.string.export_rate_88
+    else -> R.string.export_rate_176
 }
 
 /**
@@ -2727,10 +3053,6 @@ private fun QualityMeter(level: Int, levels: Int, modifier: Modifier = Modifier)
         }
     }
 }
-
-private val LOSSY_BITRATES = listOf(96, 128, 192, 256, 320)
-private val OPUS_BITRATES = listOf(48, 64, 96, 128, 192)
-private val SAMPLE_RATES = listOf(0, 22050, 44100, 48000, 96000)
 
 // -- Sound trimmer -------------------------------------------------------------------
 

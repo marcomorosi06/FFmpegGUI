@@ -621,6 +621,7 @@ object ModelJson {
         put("bitrateKbps", a.bitrateKbps)
         put("sampleRate", a.sampleRate)
         put("bitDepth", a.bitDepth)
+        put("alac", a.alac)
     }
 
     fun audioEncoding(o: Json.Obj): AudioEncoding {
@@ -629,6 +630,7 @@ object ModelJson {
             bitrateKbps = o.int("bitrateKbps", d.bitrateKbps),
             sampleRate = o.int("sampleRate", d.sampleRate),
             bitDepth = o.int("bitDepth", d.bitDepth),
+            alac = o.bool("alac", d.alac),
         )
     }
 
@@ -861,7 +863,7 @@ object ModelJson {
         put("corners", e.corners)
         put("cornerColor", e.cornerColor ?: -1L)
         putList("strokes", e.strokes) { write(it) }
-        put("output", jsonObject { put("maxSide", e.output.maxSide); put("quality", e.output.quality) })
+        put("output", jsonObject { put("maxSide", e.output.maxSide); put("quality", e.output.quality); put("enlarge", e.output.enlarge) })
         put("key", e.key, ::write)
         put("trace", jsonObject {
             put("colors", e.trace.colors)
@@ -918,7 +920,11 @@ object ModelJson {
             strokes = o.list("strokes", d.strokes) { (it as? Json.Obj)?.let(::stroke) },
             output = o.obj("output")?.let { out ->
                 val n = ImageOutput()
-                ImageOutput(out.int("maxSide", n.maxSide), out.float("quality", n.quality))
+                ImageOutput(
+                    maxSide = out.int("maxSide", n.maxSide),
+                    quality = out.float("quality", n.quality),
+                    enlarge = out.bool("enlarge", n.enlarge),
+                )
             } ?: d.output,
             key = o.objOrNull("key", d.key, ::colorKey),
             trace = o.obj("trace")?.let { t ->

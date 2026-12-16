@@ -42,6 +42,10 @@ class SoundSealTest {
         assertEquals(listOf("-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"), SoundSeal.codecFor("flac", audio))
         assertEquals(listOf("-c:a", "pcm_s24le"), SoundSeal.codecFor("WAV", audio))
         assertEquals(listOf("-c:a", "aac", "-b:a", "192k"), SoundSeal.codecFor("mkv", audio))
+        // A video's Opus, a WebM's always, and an M4A's Apple Lossless stay what they were.
+        assertEquals(listOf("-c:a", "libopus", "-b:a", "128k"), SoundSeal.codecFor("mp4", audio, com.cuscus.ffmpeggui.core.model.VideoSoundCodec.OPUS))
+        assertEquals(listOf("-c:a", "libopus", "-b:a", "128k"), SoundSeal.codecFor("webm", audio))
+        assertEquals(listOf("-c:a", "alac", "-sample_fmt", "s32p"), SoundSeal.codecFor("m4a", audio.copy(alac = true)))
         // No sound to mark.
         assertNull(SoundSeal.codecFor("gif", audio))
         assertNull(SoundSeal.codecFor("png", audio))

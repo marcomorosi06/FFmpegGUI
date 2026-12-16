@@ -73,9 +73,9 @@ The smart features run entirely on the phone. Their models are not in the app: t
 
 | Kind | Formats |
 |---|---|
-| Video | MP4, MKV, AVI, GIF |
+| Video | MP4, MKV, WebM, AVI, GIF |
 | Audio | MP3, M4A (AAC), OGG (Vorbis), OPUS, FLAC, WAV |
-| Pictures | JPG, PNG, WEBP, BMP, TIFF, SVG, ASCII art (TXT), ANSI art (ANS) |
+| Pictures | JPG, PNG, WEBP, AVIF, BMP, TIFF, SVG, ASCII art (TXT), ANSI art (ANS) |
 | Anything else | Stream copy, or any FFmpeg command you write |
 
 ## Marked as made with AI

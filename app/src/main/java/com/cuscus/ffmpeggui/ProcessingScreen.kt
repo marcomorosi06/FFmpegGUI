@@ -2,6 +2,9 @@
 
 package com.cuscus.ffmpeggui
 
+import androidx.compose.material3.CircularProgressIndicator
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ColumnScope
 import com.cuscus.ffmpeggui.ui.adaptive.scaledToFit
@@ -15,7 +18,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import android.text.format.Formatter
-import android.webkit.MimeTypeMap
+import com.cuscus.ffmpeggui.export.PublicCopies
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -154,6 +157,11 @@ import kotlin.math.sin
  *    another file;
  *  - failed: what went wrong, the log open, back to the editor (the edit is
  *    kept) or start over.
+ *
+ * With the plain look (Settings > Appearance, "Simple shapes") the same screen
+ * without the show: a ring filling up round the percentage (a spinning ring
+ * until FFmpeg says how far it is), a plain tick when done, no shapes flying,
+ * and denser cards, titles and buttons (listMetrics).
  */
 
 @Composable
@@ -279,13 +287,19 @@ private fun ColumnScope.RunningContent(state: ConversionState.Processing, fileNa
     val elapsedMs = if (state.startedAtMs > 0L) now - state.startedAtMs else 0L
     val leftMs = timeLeftMs(state, now)
     val known = state.progress > 0f && (state.stage == ConversionStage.ENCODING || state.stage == ConversionStage.MARKING)
+    val compact = compactLayout
+    val metrics = listMetrics
+    val outer = if (compact) metrics.outerRadius else 28.dp
+    val inner = if (compact) metrics.innerRadius else 8.dp
 
     if (part != Part.PICTURE) {
         FileRow(fileName = fileName, format = format)
         Spacer(modifier = Modifier.height(16.dp))
     }
     if (part != Part.DETAILS) {
-        Fitted(part) { ExportHero(progress = state.progress, known = known) }
+        Fitted(part) {
+            if (LocalSimpleShapes.current) PlainHero(progress = state.progress, known = known) else ExportHero(progress = state.progress, known = known)
+        }
         Spacer(modifier = Modifier.height(12.dp))
         // The stage, sliding in from below when it changes.
         AnimatedContent(
@@ -297,7 +311,7 @@ private fun ColumnScope.RunningContent(state: ConversionState.Processing, fileNa
         ) { stage ->
             Text(
                 text = stringResource(stageLabelRes(stage)),
-                style = MaterialTheme.typography.headlineMediumEmphasized,
+                style = if (compact) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.headlineMediumEmphasized,
                 color = scheme.onBackground,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -321,7 +335,7 @@ private fun ColumnScope.RunningContent(state: ConversionState.Processing, fileNa
             label = stringResource(R.string.processing_tile_elapsed),
             value = clockText(elapsedMs),
             emphasized = false,
-            shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 8.dp, bottomEnd = 8.dp),
+            shape = RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner),
             modifier = Modifier.weight(1f),
         )
         TimeTile(
@@ -329,7 +343,7 @@ private fun ColumnScope.RunningContent(state: ConversionState.Processing, fileNa
             label = stringResource(R.string.processing_tile_left),
             value = leftMs?.let(::clockText),
             emphasized = true,
-            shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 28.dp, bottomEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer),
             modifier = Modifier.weight(1f),
         )
     }
@@ -429,10 +443,8 @@ private fun ExportHero(progress: Float, known: Boolean) {
     }
     // Everything that moves at every frame is read while drawing: the hero recomposes
     // only when the percentage or the shape it morphs from changes, so that it takes
-    // nothing from the export it shows.
-    // With the plain look: circles, still breathing and turning.
-    val simple = LocalSimpleShapes.current
-    val shapeOf: () -> Shape = if (simple) ({ CircleShape }) else ({ MorphShape(morphs[index], morphing.value, rotationDegrees = turn) })
+    // nothing from the export it shows. (The plain look has PlainHero instead.)
+    val shapeOf: () -> Shape = { MorphShape(morphs[index], morphing.value, rotationDegrees = turn) }
     val halo = badgeShape(MaterialShapes.Cookie12Sided)
     val pieces = listOf(MaterialShapes.Gem, MaterialShapes.Clover4Leaf, MaterialShapes.Pill).map { badgeShape(it) }
     val pieceColors = listOf(scheme.tertiary, scheme.primary, scheme.secondary)
@@ -548,10 +560,63 @@ private fun ExportHero(progress: Float, known: Boolean) {
     }
 }
 
-/** The percentage, each digit rolling up when it changes. */
+/**
+ * The running export with the plain look: a ring filling up as far as the
+ * export has gone, the percentage rolling in its middle, a tick at each
+ * quarter; a spinning ring until FFmpeg says how far it is. Nothing turns,
+ * breathes or flies: only the ring and the digits move.
+ */
 @Composable
-private fun PercentText(percent: Int, color: Color, modifier: Modifier) {
-    val digits = MaterialTheme.typography.displayLargeEmphasized.copy(fontSize = 76.sp, lineHeight = 80.sp, fontFeatureSettings = "tnum")
+private fun PlainHero(progress: Float, known: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val shown by animateFloatAsState(
+        targetValue = if (known) progress.coerceIn(0f, 1f) else 0f,
+        animationSpec = MaterialTheme.motionScheme.slowEffectsSpec(),
+        label = "plainProgress",
+    )
+    val quarter = if (known) (progress * 4f).toInt().coerceIn(0, 4) else 0
+    LaunchedEffect(quarter) {
+        if (quarter in 1..3) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+    val percent = (progress * 100f).toInt().coerceIn(0, 100)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(PLAIN_HERO_SIZE)
+            .semantics { if (known) progressBarRangeInfo = ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f) },
+    ) {
+        Crossfade(targetState = known, label = "plainHeroRing") { counting ->
+            if (counting) {
+                CircularProgressIndicator(
+                    progress = { shown },
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceContainerHighest,
+                    strokeWidth = PLAIN_RING_WIDTH,
+                    gapSize = 0.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                CircularProgressIndicator(
+                    color = scheme.primary,
+                    trackColor = scheme.surfaceContainerHighest,
+                    strokeWidth = PLAIN_RING_WIDTH,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (known) PercentText(percent = percent, color = scheme.onBackground, modifier = Modifier.fillMaxSize(), compact = true)
+    }
+}
+
+/** The percentage, each digit rolling up when it changes; smaller when [compact]. */
+@Composable
+private fun PercentText(percent: Int, color: Color, modifier: Modifier, compact: Boolean = false) {
+    val digits = MaterialTheme.typography.displayLargeEmphasized.copy(
+        fontSize = if (compact) 56.sp else 76.sp,
+        lineHeight = if (compact) 60.sp else 80.sp,
+        fontFeatureSettings = "tnum",
+    )
     Box(contentAlignment = Alignment.Center, modifier = modifier.clearAndSetSemantics { }) {
         Row(verticalAlignment = Alignment.Bottom) {
             val text = percent.toString()
@@ -571,9 +636,9 @@ private fun PercentText(percent: Int, color: Color, modifier: Modifier) {
             }
             Text(
                 text = "%",
-                style = MaterialTheme.typography.headlineMediumEmphasized,
+                style = if (compact) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineMediumEmphasized,
                 color = color,
-                modifier = Modifier.padding(bottom = 14.dp, start = 2.dp),
+                modifier = Modifier.padding(bottom = if (compact) 10.dp else 14.dp, start = 2.dp),
             )
         }
     }
@@ -600,11 +665,12 @@ private fun TimeTile(icon: ImageVector, label: String, value: String?, emphasize
     val scheme = MaterialTheme.colorScheme
     val container = if (emphasized) scheme.tertiaryContainer else scheme.surfaceContainerHigh
     val content = if (emphasized) scheme.onTertiaryContainer else scheme.onSurface
+    val compact = compactLayout
     Column(
         modifier = modifier
             .clip(shape)
             .background(container)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = if (compact) 16.dp else 18.dp, vertical = if (compact) 10.dp else 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = content.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
@@ -620,7 +686,8 @@ private fun TimeTile(icon: ImageVector, label: String, value: String?, emphasize
             if (ready) {
                 Text(
                     text = value.orEmpty(),
-                    style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                    style = (if (compact) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.headlineMediumEmphasized)
+                        .copy(fontFeatureSettings = "tnum"),
                     color = content,
                     maxLines = 1,
                 )
@@ -672,8 +739,10 @@ private fun clockText(ms: Long): String {
 private fun FileRow(fileName: String, format: OutputFormat?) {
     if (fileName.isEmpty() && format == null) return
     val scheme = MaterialTheme.colorScheme
+    val compact = compactLayout
     var morphed by remember { mutableStateOf(false) }
-    if (format != null) {
+    // The plain look's badge stays a still circle.
+    if (format != null && !compact) {
         LaunchedEffect(format) {
             while (true) {
                 delay(BADGE_BREATH_MS)
@@ -686,7 +755,7 @@ private fun FileRow(fileName: String, format: OutputFormat?) {
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp).semantics(mergeDescendants = true) {},
     ) {
         if (format != null) {
-            FormatBadge(format = format, size = 52.dp, morphed = morphed)
+            FormatBadge(format = format, size = if (compact) 44.dp else 52.dp, morphed = morphed && !compact)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.processing_exporting_to, formatShortName(format)),
@@ -743,16 +812,18 @@ private fun ColumnScope.DoneContent(state: ConversionState.Success, format: Outp
     val isZip = file.extension.equals("zip", ignoreCase = true)
     val shareTitle = stringResource(R.string.share_chooser_title)
     val noApp = stringResource(R.string.done_no_app)
+    val compact = compactLayout
+    val metrics = listMetrics
     if (part != Part.DETAILS) {
         // Once, by the side that shows the badge (or the whole column).
         LaunchedEffect(Unit) { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
 
-        if (part == Part.WHOLE) Spacer(modifier = Modifier.height(24.dp))
+        if (part == Part.WHOLE) Spacer(modifier = Modifier.height(if (compact) 16.dp else 24.dp))
         Fitted(part) { CelebrationBadge() }
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(if (compact) 12.dp else 20.dp))
         Text(
             text = stringResource(R.string.done_title),
-            style = MaterialTheme.typography.displayMediumEmphasized,
+            style = if (compact) MaterialTheme.typography.headlineLargeEmphasized else MaterialTheme.typography.displayMediumEmphasized,
             color = MaterialTheme.colorScheme.onBackground,
         )
         if (state.tookMs > 0L) {
@@ -780,26 +851,27 @@ private fun ColumnScope.DoneContent(state: ConversionState.Success, format: Outp
         }
     }
     if (part == Part.PICTURE) return
-    if (part == Part.WHOLE) Spacer(modifier = Modifier.height(28.dp))
+    if (part == Part.WHOLE) Spacer(modifier = Modifier.height(if (compact) 20.dp else 28.dp))
 
     // The file made.
+    val fileBadge = if (compact) 48.dp else 64.dp
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(metrics.cardRadius))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(16.dp),
+            .padding(if (compact) 12.dp else 16.dp),
     ) {
         if (format != null && !isZip) {
-            FormatBadge(format = format, size = 64.dp)
+            FormatBadge(format = format, size = fileBadge)
         } else {
             MorphingContainer(
                 from = MaterialShapes.Cookie6Sided,
                 to = MaterialShapes.Cookie6Sided,
                 morphed = false,
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(fileBadge),
             ) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
@@ -857,7 +929,7 @@ private fun ColumnScope.DoneContent(state: ConversionState.Success, format: Outp
             shareFile(context, file, shareTitle)
         },
         shapes = ButtonDefaults.shapes(),
-        modifier = Modifier.fillMaxWidth().height(64.dp),
+        modifier = Modifier.fillMaxWidth().height(metrics.actionHeight),
     ) {
         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(24.dp))
         Spacer(modifier = Modifier.width(12.dp))
@@ -958,9 +1030,15 @@ private fun SubtitlesFileRow(subtitles: ConversionState.SubtitlesFile, shareTitl
 /**
  * The badge of a finished export: it grows in and morphs from a circle into a
  * soft burst while a ring of small shapes flies out of it and fades, once.
+ * With the plain look a smaller circle with the tick, growing in, and nothing
+ * flying.
  */
 @Composable
 private fun CelebrationBadge() {
+    if (LocalSimpleShapes.current) {
+        PlainDoneBadge()
+        return
+    }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scale by animateFloatAsState(
@@ -1015,6 +1093,32 @@ private fun CelebrationBadge() {
     }
 }
 
+/** The finished export with the plain look: a circle with the tick, growing in once. */
+@Composable
+private fun PlainDoneBadge() {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val scale by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.6f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "plainBadgeScale",
+    )
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .size(PLAIN_BADGE_SIZE)
+            .clip(CircleShape)
+            .background(scheme.primaryContainer),
+    ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(PLAIN_BADGE_SIZE * 0.45f))
+    }
+}
+
 /** Hands [file] to the share sheet, with its real type so that the apps that save files offer themselves. */
 internal fun shareFile(context: Context, file: File, title: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
@@ -1041,8 +1145,7 @@ private fun openFile(context: Context, file: File): Boolean {
     }
 }
 
-private fun mimeOf(file: File): String =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "*/*"
+private fun mimeOf(file: File): String = PublicCopies.mimeTypeOf(file) ?: "*/*"
 
 // -- Failed -------------------------------------------------------------------------------
 
@@ -1050,21 +1153,29 @@ private fun mimeOf(file: File): String =
 private fun ColumnScope.FailedContent(state: ConversionState.Error, onBackToEditor: () -> Unit, onStartOver: () -> Unit, part: Part) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
+    val compact = compactLayout
+    val metrics = listMetrics
     if (part != Part.DETAILS) {
-        if (part == Part.WHOLE) Spacer(modifier = Modifier.height(32.dp))
+        if (part == Part.WHOLE) Spacer(modifier = Modifier.height(if (compact) 20.dp else 32.dp))
+        // The plain look: a still circle (from and to alike), smaller.
         MorphingContainer(
             from = MaterialShapes.Circle,
-            to = MaterialShapes.Cookie4Sided,
+            to = if (compact) MaterialShapes.Circle else MaterialShapes.Cookie4Sided,
             morphed = shown,
             color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.size(120.dp),
+            modifier = Modifier.size(if (compact) PLAIN_BADGE_SIZE else 120.dp),
         ) {
-            Icon(Icons.Rounded.PriorityHigh, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(52.dp))
+            Icon(
+                Icons.Rounded.PriorityHigh,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(if (compact) PLAIN_BADGE_SIZE * 0.45f else 52.dp),
+            )
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(if (compact) 16.dp else 24.dp))
         Text(
             text = stringResource(R.string.error_title),
-            style = MaterialTheme.typography.headlineLargeEmphasized,
+            style = if (compact) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
@@ -1086,7 +1197,7 @@ private fun ColumnScope.FailedContent(state: ConversionState.Error, onBackToEdit
     Button(
         onClick = onBackToEditor,
         shapes = ButtonDefaults.shapes(),
-        modifier = Modifier.fillMaxWidth().height(64.dp),
+        modifier = Modifier.fillMaxWidth().height(metrics.actionHeight),
     ) {
         Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(10.dp))
@@ -1124,7 +1235,7 @@ private fun LogCard(logs: List<String>, startOpen: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(listMetrics.outerRadius))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         Row(
@@ -1200,6 +1311,11 @@ private const val HERO_TURN_MS = 24_000
 
 /** The running export's hero: its whole box, the halo, the shape, the round of the small shapes. */
 private val HERO_SIZE = 300.dp
+
+/** The plain look's ring (PlainHero), its stroke, and its done and failed badges. */
+private val PLAIN_HERO_SIZE = 220.dp
+private val PLAIN_RING_WIDTH = 10.dp
+private val PLAIN_BADGE_SIZE = 96.dp
 private val HALO_SIZE = 284.dp
 private val SHAPE_SIZE = 232.dp
 private val ORBIT_RADIUS = 140.dp

@@ -913,15 +913,13 @@ internal fun ImageBorderPanel(border: ImageBorder?, onChange: ImageChange) {
 
 // -- Export ------------------------------------------------------------------------------
 
-/** Longer sides offered for the output, 0 = as it is. */
-private val OUTPUT_SIDES = listOf(0, 4096, 2048, 1080, 720)
-
 /**
  * Size and quality of the picture file, as the export sheet's Picture group:
- * the longer side ([OUTPUT_SIDES] that make it smaller than [fullWidth] x
- * [fullHeight]) with the size that comes out in its pill, the quality of a
- * lossy format (or a row saying that nothing is lost), and a row when Android
- * writes the file.
+ * the longer side (as it is, the sizes just below [fullWidth] x [fullHeight]
+ * on the row, every one from 640 to 8K and one's own under More, larger ones
+ * apart: the picture is enlarged to them) with the size that comes out in its
+ * pill, the quality of a lossy format (or a row saying that nothing is lost),
+ * and a row when Android writes the file.
  */
 @Composable
 internal fun ImageOutputSettings(
@@ -934,8 +932,36 @@ internal fun ImageOutputSettings(
 ) {
     val tones = exportTones()
     val longer = maxOf(fullWidth, fullHeight)
-    val sides = OUTPUT_SIDES.filter { it == 0 || it < longer }
-    val (outW, outH) = outputSize(fullWidth, fullHeight, output.maxSide)
+    val (outW, outH) = outputSize(fullWidth, fullHeight, output.maxSide, output.enlarge)
+    val original = stringResource(R.string.image_size_original)
+    val sizes = ChoiceValues(
+        all = listOf(0) + ImageOutput.SIDES.reversed(),
+        row = listOf(0) + ladderRow(ImageOutput.SIDES, longer, 3, fallback = listOf(2048, 1440, 1080)),
+        beyond = if (longer > 0) ImageOutput.SIDES.filter { it > longer }.toSet() else emptySet(),
+        beyondTitle = stringResource(R.string.export_size_larger),
+        beyondNote = stringResource(R.string.export_size_larger_note),
+        custom = CustomValue(
+            hint = stringResource(R.string.export_size_custom_picture, ImageOutput.MIN_SIDE, ImageOutput.MAX_SIDE),
+            min = ImageOutput.MIN_SIDE,
+            max = ImageOutput.MAX_SIDE,
+        ),
+        label = { side ->
+            when (side) {
+                0 -> original
+                3840 -> stringResource(R.string.export_size_name_2160)
+                7680 -> stringResource(R.string.export_size_name_4320)
+                else -> side.toString()
+            }
+        },
+        title = { side ->
+            val (w, h) = outputSize(fullWidth, fullHeight, side, enlarge = longer > 0 && side > longer)
+            if (side == 0) original else stringResource(R.string.image_size_value, w, h)
+        },
+        summary = { side ->
+            val (w, h) = outputSize(fullWidth, fullHeight, side, enlarge = longer > 0 && side > longer)
+            if (w > 0 && h > 0) stringResource(R.string.export_picture_megapixels, decimal(w.toFloat() * h / 1_000_000f, 1)) else null
+        },
+    )
     ExportGroup(
         title = stringResource(R.string.export_group_picture),
         rows = buildList<@Composable (Shape) -> Unit> {
@@ -949,11 +975,13 @@ internal fun ImageOutputSettings(
                     value = stringResource(R.string.image_size_value, outW, outH),
                     note = stringResource(R.string.image_size_hint),
                 ) {
-                    ConnectedChoiceGroup(
-                        options = sides,
-                        selected = output.maxSide.takeIf { it in sides } ?: 0,
-                        label = { side -> if (side == 0) stringResource(R.string.image_size_original) else stringResource(R.string.image_size_side, side) },
-                        onSelect = { side -> onChange(null) { it.copy(output = it.output.copy(maxSide = side)) } },
+                    SmartChoice(
+                        values = sizes,
+                        selected = output.maxSide.coerceAtLeast(0),
+                        // Larger than the picture: enlarged to it, as asked; else made smaller to it.
+                        onSelect = { side -> onChange(null) { it.copy(output = it.output.copy(maxSide = side, enlarge = longer > 0 && side > longer)) } },
+                        sheetTitle = stringResource(R.string.image_export_size),
+                        sheetSubtitle = if (fullWidth > 0 && fullHeight > 0) stringResource(R.string.export_size_picture_is, fullWidth, fullHeight) else null,
                         enabled = enabled,
                     )
                 }
@@ -1008,9 +1036,14 @@ internal fun ImageOutputSettings(
     )
 }
 
-/** Size of a [width] x [height] picture once its longer side is at most [maxSide] (0 = as it is). */
-internal fun outputSize(width: Int, height: Int, maxSide: Int): Pair<Int, Int> {
-    if (maxSide <= 0 || maxOf(width, height) <= maxSide) return width to height
+/**
+ * Size of a [width] x [height] picture once its longer side is at most [maxSide]
+ * (0 = as it is), or, with [enlarge], once its longer side is [maxSide] (as the
+ * export's scale makes it, see ImageOutput).
+ */
+internal fun outputSize(width: Int, height: Int, maxSide: Int, enlarge: Boolean = false): Pair<Int, Int> {
+    if (maxSide <= 0 || (!enlarge && maxOf(width, height) <= maxSide)) return width to height
+    if (width <= 0 || height <= 0) return width to height
     return if (width >= height) {
         maxSide to (height.toLong() * maxSide / width).toInt().coerceAtLeast(1)
     } else {

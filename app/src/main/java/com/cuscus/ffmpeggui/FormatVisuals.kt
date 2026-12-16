@@ -95,6 +95,7 @@ internal fun categoryHintRes(category: FormatCategory): Int = when (category) {
 internal fun formatDescriptionRes(format: OutputFormat): Int = when (format) {
     OutputFormat.MP4 -> R.string.format_desc_mp4
     OutputFormat.MKV -> R.string.format_desc_mkv
+    OutputFormat.WEBM -> R.string.format_desc_webm
     OutputFormat.AVI -> R.string.format_desc_avi
     OutputFormat.GIF -> R.string.format_desc_gif
     OutputFormat.MP3 -> R.string.format_desc_mp3
@@ -106,6 +107,7 @@ internal fun formatDescriptionRes(format: OutputFormat): Int = when (format) {
     OutputFormat.JPG -> R.string.format_desc_jpg
     OutputFormat.PNG -> R.string.format_desc_png
     OutputFormat.WEBP -> R.string.format_desc_webp
+    OutputFormat.AVIF -> R.string.format_desc_avif
     OutputFormat.BMP -> R.string.format_desc_bmp
     OutputFormat.TIFF -> R.string.format_desc_tiff
     OutputFormat.SVG -> R.string.format_desc_svg

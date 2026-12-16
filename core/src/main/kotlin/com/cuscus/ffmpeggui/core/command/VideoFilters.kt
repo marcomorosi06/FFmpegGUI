@@ -7,12 +7,10 @@ import com.cuscus.ffmpeggui.core.model.ColorSettings
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.CropRect
 import com.cuscus.ffmpeggui.core.model.Effects
-import com.cuscus.ffmpeggui.core.model.Framerate
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Keyframes
 import com.cuscus.ffmpeggui.core.model.GifSettings
 import com.cuscus.ffmpeggui.core.model.OutputFormat
-import com.cuscus.ffmpeggui.core.model.Resolution
 import com.cuscus.ffmpeggui.core.model.Rotation
 import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.TextOverlay
@@ -139,7 +137,7 @@ internal class VideoFilters(private val fonts: FontProvider) {
         val filters = mutableListOf<String>()
         when {
             request.format == OutputFormat.GIF -> filters += "fps=${request.encoding.gif.fps.coerceIn(1, 50)}"
-            request.encoding.framerate != Framerate.ORIGINAL ->
+            !request.encoding.framerate.isOriginal ->
                 filters += "fps=${request.encoding.framerate.value}"
         }
         filters += fades(request.effects, outputDurationSeconds)
@@ -176,8 +174,11 @@ internal class VideoFilters(private val fonts: FontProvider) {
         when {
             // A GIF's own width: never larger than the picture, height in proportion.
             isGif -> if (gif.width > 0) filters += "scale=w='min(iw,${gif.width})':h=-1:flags=lanczos"
-            request.encoding.resolution != Resolution.ORIGINAL ->
-                filters += "scale=-2:${request.encoding.resolution.height}"
+            // The shorter side at the size asked for, standing or lying (see Resolution).
+            !request.encoding.resolution.isOriginal -> {
+                val side = request.encoding.resolution.side
+                filters += "scale=$side:$side:force_original_aspect_ratio=increase:force_divisible_by=2"
+            }
         }
 
         filters += color(effects.color)

@@ -2,6 +2,8 @@
 
 package com.cuscus.ffmpeggui
 
+import com.cuscus.ffmpeggui.ui.expressive.listMetrics
+import com.cuscus.ffmpeggui.ui.expressive.compactLayout
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -811,15 +813,17 @@ private fun FramesExportSheet(
     var to by remember { mutableFloatStateOf(rangeEndMs.toFloat()) }
     val lengthMs = (to - from).coerceAtLeast(0f)
     val pictures = floor(lengthMs / 1000f * rate).toLong().coerceAtLeast(if (lengthMs > 0f) 1L else 0L)
-    // Frames are saved in a format FFmpeg writes: a WebP's are PNGs (see sequenceFormat).
-    val saved = if (format.isImage && !format.needsPlatformEncoder) format else OutputFormat.PNG
+    // Denser with the plain look (Settings > Appearance, "Simple shapes").
+    val compact = compactLayout
+    // Frames are saved in a format FFmpeg writes frame by frame: a WebP's or an AVIF's are PNGs (see sequenceFormat).
+    val saved = if (format.savesFrameByFrame) format else OutputFormat.PNG
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = scheme.surfaceContainerLow,
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -827,10 +831,14 @@ private fun FramesExportSheet(
                 .padding(bottom = 24.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FormatBadge(format = saved, size = 56.dp)
-                Spacer(modifier = Modifier.width(16.dp))
+                FormatBadge(format = saved, size = if (compact) 44.dp else 56.dp)
+                Spacer(modifier = Modifier.width(if (compact) 14.dp else 16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.frames_export_title), style = MaterialTheme.typography.headlineSmallEmphasized, color = scheme.onSurface)
+                    Text(
+                        stringResource(R.string.frames_export_title),
+                        style = if (compact) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.headlineSmallEmphasized,
+                        color = scheme.onSurface,
+                    )
                     Text(
                         stringResource(R.string.frames_export_subtitle, stringResource(saved.labelRes)),
                         style = MaterialTheme.typography.bodyMedium,
@@ -911,7 +919,7 @@ private fun FramesExportSheet(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = String.format(java.util.Locale.getDefault(), "%,d", pictures),
-                    style = MaterialTheme.typography.displayMediumEmphasized,
+                    style = if (compact) MaterialTheme.typography.headlineLargeEmphasized else MaterialTheme.typography.displayMediumEmphasized,
                     color = scheme.primary,
                 )
                 Text(stringResource(R.string.frames_export_count), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
@@ -927,7 +935,7 @@ private fun FramesExportSheet(
                     onExport(rate, from.roundToLong(), to.roundToLong())
                 },
                 enabled = pictures > 0,
-                modifier = Modifier.fillMaxWidth().height(64.dp),
+                modifier = Modifier.fillMaxWidth().height(listMetrics.actionHeight),
             ) {
                 Icon(Icons.Rounded.Archive, contentDescription = null, modifier = Modifier.size(24.dp))
                 Spacer(modifier = Modifier.width(10.dp))

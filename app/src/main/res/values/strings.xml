@@ -54,6 +54,7 @@
     </plurals>
     <string name="format_desc_mp4">Plays everywhere</string>
     <string name="format_desc_mkv">Keeps every track</string>
+    <string name="format_desc_webm">For the web: every browser plays it</string>
     <string name="format_desc_avi">For older players</string>
     <string name="format_desc_gif">A looping animation</string>
     <string name="format_desc_mp3">Plays everywhere</string>
@@ -65,6 +66,7 @@
     <string name="format_desc_jpg">Photos, small files</string>
     <string name="format_desc_png">Sharp, keeps transparency</string>
     <string name="format_desc_webp">Small, keeps transparency</string>
+    <string name="format_desc_avif">Half a JPG\'s size, same look</string>
     <string name="format_desc_bmp">Raw pixels</string>
     <string name="format_desc_tiff">For print, keeps transparency</string>
     <string name="format_desc_svg">Shapes traced from the picture, sharp at any size</string>
@@ -82,6 +84,7 @@
     <string name="format_category_image">Image</string>
     <string name="format_mp4" translatable="false">MP4</string>
     <string name="format_mkv" translatable="false">MKV</string>
+    <string name="format_webm" translatable="false">WEBM</string>
     <string name="format_avi" translatable="false">AVI</string>
     <string name="format_gif" translatable="false">GIF</string>
     <string name="format_mp3" translatable="false">MP3</string>
@@ -93,6 +96,7 @@
     <string name="format_jpg" translatable="false">JPG</string>
     <string name="format_png" translatable="false">PNG</string>
     <string name="format_webp" translatable="false">WEBP</string>
+    <string name="format_avif" translatable="false">AVIF</string>
     <string name="format_bmp" translatable="false">BMP</string>
     <string name="format_tiff" translatable="false">TIFF</string>
     <string name="format_svg" translatable="false">SVG</string>
@@ -600,16 +604,7 @@
     <string name="export_resolution">Resolution</string>
     <string name="export_framerate">Frame rate</string>
     <string name="export_bitrate">Bitrate</string>
-    <string name="resolution_240p" translatable="false">240p</string>
-    <string name="resolution_480p" translatable="false">480p</string>
-    <string name="resolution_720p" translatable="false">720p</string>
-    <string name="resolution_1080p" translatable="false">1080p</string>
     <string name="resolution_original">Original</string>
-    <string name="framerate_10" translatable="false">10</string>
-    <string name="framerate_15" translatable="false">15</string>
-    <string name="framerate_24" translatable="false">24</string>
-    <string name="framerate_30" translatable="false">30</string>
-    <string name="framerate_original">Original</string>
 
     <!-- Editor: image overlays -->
     <string name="image_size">Size</string>
@@ -1261,7 +1256,6 @@
     <string name="border_width">Width</string>
     <string name="image_export_size">Size</string>
     <string name="image_size_original">Original</string>
-    <string name="image_size_side" translatable="false">%1$d</string>
     <string name="image_size_hint">The longer side, in pixels. A picture is never made larger.</string>
     <string name="image_export_quality">Quality</string>
     <string name="image_quality_hint">Higher keeps more detail and makes a bigger file.</string>
@@ -1312,7 +1306,7 @@
     <string name="settings_pure_black">Pure black</string>
     <string name="settings_pure_black_summary">Black backgrounds in the dark theme, for OLED screens.</string>
     <string name="settings_simple_shapes">Simple shapes</string>
-    <string name="settings_simple_shapes_on">Round icons, compact lists on the home, in the settings and in the formats, and titles in your phone\'s font.</string>
+    <string name="settings_simple_shapes_on">Round icons, compact lists on the home, in the settings and in the formats, a plainer export and its progress, and titles in your phone\'s font.</string>
     <string name="settings_simple_shapes_off">Expressive shapes, cards and the app\'s own title font. Turn on for a plainer, denser look.</string>
     <string name="settings_pure_black_light">Only for the dark theme.</string>
     <string name="settings_vibration">Vibration</string>
@@ -1759,6 +1753,7 @@
     <!-- Audio encoding -->
     <string name="value_kbps" translatable="false">%1$d kbps</string>
     <string name="value_fps" translatable="false">%1$d fps</string>
+    <string name="value_fps_decimal" translatable="false">%1$s fps</string>
     <string name="export_bitrate_voice">For voices and podcasts: the smallest file</string>
     <string name="export_bitrate_fair">Fine for speech, a little dull for music</string>
     <string name="export_bitrate_good">Good for music</string>
@@ -1777,15 +1772,22 @@
     <string name="export_group_sound">Sound</string>
     <string name="export_group_file">File</string>
     <string name="export_res_note_240">Tiny: a quick look, the smallest file</string>
-    <string name="export_res_note_480">Small: fine on a phone, light to send</string>
+    <string name="export_res_note_360">Small: light enough for messages</string>
+    <string name="export_res_note_480">SD: fine on a phone, light to send</string>
     <string name="export_res_note_720">HD: sharp on a phone, easy to share</string>
     <string name="export_res_note_1080">Full HD: sharp on a big screen too</string>
-    <string name="export_res_note_original">As the source: nothing is scaled</string>
+    <string name="export_res_note_1440">QHD: very sharp, for big phones and monitors</string>
+    <string name="export_res_note_2160">4K: for big TVs, a big file</string>
+    <string name="export_res_note_4320">8K: for the largest screens, a very big file, slow to make</string>
+    <string name="export_res_note_original">As it is: nothing is scaled</string>
+    <string name="export_res_processor">The phone\'s encoder stops at 4K: the processor makes this one, more slowly.</string>
     <string name="export_fps_note_10">Choppy: a slideshow feel, a very small file</string>
     <string name="export_fps_note_15">Light: right for screen recordings</string>
     <string name="export_fps_note_24">The motion of films</string>
     <string name="export_fps_note_30">Smooth, as phones film</string>
-    <string name="export_fps_note_original">As the source: no frame is added or dropped</string>
+    <string name="export_fps_note_60">Very smooth: for games and sport</string>
+    <string name="export_fps_note_120">For slow motion: a big file</string>
+    <string name="export_fps_note_original">As it is: no frame is added or dropped</string>
     <string name="export_quality_note_1">The smallest file: the picture gets soft</string>
     <string name="export_quality_note_2">Light to send: fine on a phone</string>
     <string name="export_quality_note_3">Balanced: sharp, and a reasonable file</string>
@@ -1796,6 +1798,65 @@
     <string name="export_fact_srt">With a .srt file</string>
     <string name="export_fact_lossless">Lossless</string>
     <string name="export_fact_quality">Quality %1$s</string>
+    <string name="export_group_codec">Codec</string>
+    <string name="export_codec_picture">Picture</string>
+    <string name="export_codec_sound">Sound</string>
+    <string name="export_codec_hdr">HDR is kept as HEVC in 10 bits, the codec every phone that shows HDR plays.</string>
+    <string name="codec_h264" translatable="false">H.264</string>
+    <string name="codec_hevc" translatable="false">HEVC</string>
+    <string name="codec_av1" translatable="false">AV1</string>
+    <string name="codec_vp9" translatable="false">VP9</string>
+    <string name="codec_aac" translatable="false">AAC</string>
+    <string name="codec_opus" translatable="false">Opus</string>
+    <string name="codec_alac">Lossless</string>
+    <string name="codec_role_h264">Compatible</string>
+    <string name="codec_role_hevc">Efficient</string>
+    <string name="codec_role_av1">Smallest</string>
+    <string name="codec_role_vp9">Open</string>
+    <string name="codec_note_h264">Plays everywhere. The fastest to make, and the phone\'s own encoder can make it.</string>
+    <string name="codec_note_hevc">About half the size of H.264 at the same quality. Phones, TVs and computers of the last years play it.</string>
+    <string name="codec_note_av1">The smallest file at the same quality. Recent phones, browsers and TVs play it. Slow to make on a phone.</string>
+    <string name="codec_note_vp9">Open and royalty free, smaller than H.264. Browsers and Android play it; some TVs do not.</string>
+    <string name="codec_note_aac">Plays everywhere.</string>
+    <string name="codec_note_webm_sound">A WebM holds Opus: every browser plays it.</string>
+    <string name="codec_note_opus">As good at a lower bitrate. Recent players; some TVs and car stereos do not.</string>
+    <string name="codec_note_aac_file">A small file that plays everywhere.</string>
+    <string name="codec_note_alac">Apple Lossless: the sound exactly, about half the size of a WAV. Apple devices and most players play it.</string>
+    <string name="export_smooth_seeking">Smooth seeking</string>
+    <string name="export_smooth_seeking_on">A key frame every two seconds: players jump anywhere at once.</string>
+    <string name="export_smooth_seeking_off">The encoder places the key frames: a slightly smaller file, slower to jump around in.</string>
+    <string name="export_choice_more">More</string>
+    <string name="export_choice_custom">A value of your own</string>
+    <string name="export_choice_use">Use</string>
+    <string name="export_size_video_is">The video is %1$d \u00D7 %2$d.</string>
+    <string name="export_size_picture_is">The picture is %1$d \u00D7 %2$d.</string>
+    <string name="export_size_larger">Larger than it is</string>
+    <string name="export_size_larger_note">No detail is added: the picture is stretched, and the file grows.</string>
+    <string name="export_size_custom_video">The shorter side, in pixels: from %1$d to %2$d (an odd number is made even).</string>
+    <string name="export_size_custom_picture">The longer side, in pixels: from %1$d to %2$d.</string>
+    <string name="export_size_title" translatable="false">%1$dp \u00B7 %2$s</string>
+    <string name="export_size_name_240">Tiny</string>
+    <string name="export_size_name_360">Small</string>
+    <string name="export_size_name_480">SD</string>
+    <string name="export_size_name_720">HD</string>
+    <string name="export_size_name_1080">Full HD</string>
+    <string name="export_size_name_1440">QHD</string>
+    <string name="export_size_name_2160" translatable="false">4K</string>
+    <string name="export_size_name_4320" translatable="false">8K</string>
+    <string name="export_size_name_custom">Your own size</string>
+    <string name="export_pixels_note" translatable="false">%1$s \u00B7 %2$s</string>
+    <string name="export_picture_megapixels">%1$s MP</string>
+    <string name="export_fps_is">The video runs at %1$s fps.</string>
+    <string name="export_fps_faster">Faster than it is</string>
+    <string name="export_fps_faster_note">No motion is added: frames are shown twice, and the file grows.</string>
+    <string name="export_fps_custom">Frames per second: from %1$d to %2$d.</string>
+    <string name="export_bitrate_custom">Kbit/s: from %1$d to %2$d.</string>
+    <string name="export_bitrate_sheet">The higher, the better it sounds and the bigger the file.</string>
+    <string name="export_rate_sheet">How many times a second the sound is measured.</string>
+    <string name="export_rate_8">Telephone: voices only</string>
+    <string name="export_rate_32">FM radio</string>
+    <string name="export_rate_88">Studio: for editing it further</string>
+    <string name="export_rate_176">Studio masters: a very big file</string>
     <string name="image_lossless_title">Every pixel kept</string>
     <string name="image_webp_title">Written by Android</string>
     <!-- Hardware video encoder -->

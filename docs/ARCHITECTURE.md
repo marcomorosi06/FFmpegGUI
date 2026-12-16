@@ -295,6 +295,28 @@ page's own rows. The buttons of a connected choice shrink a long label a little
 rather than cut it ("Original"), and the sample rates show numbers only, their
 unit in the pill.
 
+Sizes, frame rates, bitrates and sample rates are chosen among many values
+without filling the sheet (`ExportChoices.kt`, `SmartChoice`): the row shows a
+few that suit the file (as it is, and the three ladder values just below it,
+from the frame and frame rate the view model works out with
+`CommandBuilder.sourceFrameSize`, `ExportSource`), the one chosen always among
+them, and More, which opens a sheet with every value, named, with the pixels
+it gives and what it is good for, those larger or faster than the file set
+apart under a warning (nothing is gained, the file grows), and a field for a
+value of one's own. `Resolution` is the shorter side of the frame (240p to
+8K, or any even side from 144 to 4320; "1080p" is 1080 x 1920 standing too),
+scaled with `scale=S:S:force_original_aspect_ratio=increase:force_divisible_by=2`
+(`frameAtSide` works out the same size); `Framerate` any whole rate from 1 to
+240. Project files keep both as "P1080" and "FPS30", the names of the fixed
+values of before, so that older versions still read those. A frame beyond 4K
+is encoded by the processor (`usesHardwareEncoder`: phone encoders stop
+there), and the sheet says so. A picture's size is its longer side (640 to
+8K, 16 to 8192 by hand); one larger than the picture enlarges it
+(`ImageOutput.enlarge`, lanczos), any other only makes it smaller. Bitrates
+and sample rates are the ones each format's encoder takes
+(`EncodingChoices`): LAME stops at 48 kHz, so an MP3 asked for at 96 kHz (as
+the sheet offered before) is written at 48.
+
 The audio panels lean on `ValueSlider` (`ui/expressive/Panels.kt`): with a
 `ValueInput` (unit, scale, step) it gets - and + buttons that repeat while held
 and a field opened from its value pill to type the exact value, with the
@@ -448,6 +470,16 @@ PNG in its working directory and `ImageRecoder` (`AndroidImageRecoder`,
 `Bitmap.compress`) writes the WebP from it (lossless at quality 100 on Android
 11 and later). JPG uses `mjpeg` (full-range 4:4:4), PNG, BMP and TIFF (deflate)
 their native encoders.
+
+AVIF is one AV1 frame by SVT-AV1 in FFmpeg's `avif` muxer (`-c:v libsvtav1
+-crf -preset 6 -pix_fmt yuv420p -f avif`, `qualityToAvifCrf`: crf 50..10). It is
+4:2:0 and opaque (SVT-AV1 writes no alpha plane): round corners and cut-outs
+are filled as in a JPG, and an odd last row or column is dropped. The muxer
+writes one picture, so a sequence of frames asked for as AVIF is saved as PNGs
+(`OutputFormat.savesFrameByFrame`, `sequenceFormat`). It carries no tags, and no
+AI marks (`AiSeal.Way.NONE`: with marks on, such an export is refused, never
+written unmarked). Android names the type only from 12; `PublicCopies.mimeTypeOf`
+names AVIF and WebM itself, so the copy still lands with the pictures.
 
 ### SVG
 
@@ -815,7 +847,18 @@ Where each one acts:
   Pure illustrations keep their shapes: the welcome tour's pictures, the About
   page's shifting logo, the smart features' showcases, the sparks of a lifted
   subject. Material's own components (the loading indicator, button groups)
-  are left as Material draws them.
+  are left as Material draws them, except where `BusyIndicator` stands in.
+
+  The export follows it too, plainer and denser (`ListMetrics.actionHeight`
+  and `cardRadius` with the rows' paddings and radii): the export sheets (a
+  smaller header and badge on a flat card, tighter rows, a 56 dp Convert
+  button), the frames sheet and the compress screen, and `ProcessingScreen`.
+  There the running export is `PlainHero`, a ring filling up round the
+  percentage (a spinning one until FFmpeg says how far it is) with no halo,
+  orbiting shapes or water, and still the haptic tick at each quarter; the
+  file's badge stops breathing; done is `PlainDoneBadge`, a circle with the
+  tick and nothing flying; a failure keeps a still circle. Less moves while
+  FFmpeg works, so the plain look also asks less of the phone.
   The same switch makes the home, the settings (the smart features too) and
   the format picker compact (issue #44): lists of rows with round badges in
   place of cards and tiles, denser rows, smaller titles. Every grouped list
@@ -2211,7 +2254,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | the colour key (green screen)               | `core/command/KeyFilters.kt`, `core/preview/ColorKeying.kt`, `app/.../preview/KeyEffect.kt`, `app/.../KeyPanels.kt` |
 | the export notification (Live Update)       | `app/.../export/`                                    |
 | sound placement, trim, cut, rows            | `core/timeline/SoundSpan.kt`, `core/preview/OutputClock.kt` |
-| simple shapes (round badges, system font titles) | `LocalSimpleShapes`, `badgeShape`, `MorphingContainer` in `app/.../ui/expressive/Expressive.kt`, `DisplayFamily` in `app/.../ui/theme/Type.kt` |
+| simple shapes (round badges, system font titles, plain export) | `LocalSimpleShapes`, `badgeShape`, `MorphingContainer`, `BusyIndicator` in `app/.../ui/expressive/Expressive.kt`, `DisplayFamily` in `app/.../ui/theme/Type.kt` |
 | grouped lists, compact layout (home, settings, formats) | `app/.../ui/expressive/ListRows.kt` (`ListMetrics`, `ListGroup`, `ListRow`, `compactLayout`) |
 | the editor layout and tool row              | `app/.../ConfigScreen.kt` (`steadyPreviewHeight`, the upright layout), `app/.../EditorToolbar.kt` (`PreviewGrip`, `PanelHandle`), `app/.../ToolShelf.kt` (All tools, pins), `app/.../AddBar.kt` (the "add" buttons), `core/tools/ToolPins.kt`, `core/tools/AddButtons.kt`, `core/tools/PreviewSize.kt` |
 | a tool panel or the export sheet            | `app/.../EditorPanels.kt`, `app/.../ExportSheet.kt`, `app/.../ui/expressive/Panels.kt` |
@@ -2367,6 +2410,36 @@ places). If FFmpeg fails with the phone's encoder, `ConversionEngine` deletes
 the partial file and runs the same request again with x264; it says so with
 `ConversionEvent.Encoder`, the processing screen shows who encodes, and the
 done screen says which one made the file (`VideoEncoderUse`).
+
+## Video codecs
+
+An MP4 or MKV is encoded in the codec chosen in the export sheet's Codec group
+(`EncodingSettings.videoCodec`, `VideoCodec`; the app keeps it in
+`ConversionSettings.videoEncoding`): H.264 (x264, or the phone's encoder when it
+was checked: the default, it plays everywhere), HEVC (x265, tagged hvc1 in an
+MP4 for Apple's players), AV1 (SVT-AV1) or VP9 (libvpx, MKV and WebM). A WebM
+(`OutputFormat.WEBM`, the web's own video) is VP9 (its default) or AV1, its
+sound always Opus. All are 8-bit
+4:2:0 at a CRF the quality slider sets on each encoder's own scale
+(`qualityToCrf` and x265's offset, `qualityToAv1Crf`, `qualityToVp9Crf`: 0.7 is
+x264's 18, SVT-AV1's 32, libvpx's 30), as hard as the processor speed of the
+settings says (`CpuEncoderSpeed`: x264 and x265 presets, SVT-AV1's `svtPreset`
+12 to 6, libvpx's `vpxCpuUsed` 8 to 2 with `-deadline good -row-mt 1`). A codec
+a format does not hold falls back on its default (`VideoCodec.fitting`). Three
+cases keep their own: HDR kept or made is x265 Main 10, whatever is chosen (the
+sheet says so and the choice waits); the compressor's video is x265; a video cut
+into parts is x264, which places key frames exactly at the cuts. Only H.264 goes
+to the phone's encoder (the calibration checks that one). The sound of an MP4
+or MKV is AAC (128 kbit/s) or Opus (96 kbit/s, as good). An M4A is AAC or Apple
+Lossless (`AudioEncoding.alac`, 16 or 24 bits).
+
+With "Smooth seeking" on (the default, `smoothSeeking`) every video encoder
+places a key frame every two seconds at the output's frame rate (`-g`, from the
+rate chosen or the first clip's: `keyFrameInterval`), so a player jumps
+anywhere at once; off, the encoder places them, far apart, and the file is a
+little smaller. Every combination (MP4, MKV and WebM, each codec with each sound,
+ALAC at 16 and 24 bits) was run with FFmpeg 9.0 and probed, and the key frames
+checked at 0, 2, 4 and 6 s for x264, x265, SVT-AV1 and libvpx.
 
 ## Models in memory
 
@@ -2850,7 +2923,7 @@ noise reduction among what is not). `core.provenance`, pure and tested:
   stream copy that writes the tags again (`AiSeal.remux`, for the formats
   whose marks are their tags, and MP4), then the XMP; the command studio
   says so where a command drops or sets them (`LintCode.AI_MARKS_KEPT`).
-- **Never without them.** A format with no place for the marks (BMP,
+- **Never without them.** A format with no place for the marks (BMP, AVIF,
   MPEG-TS and -PS, an extension `AiSeal` does not know) fails with
   `AI_MARKS_NO_PLACE`, a file they cannot be written into with
   `AI_MARKS_FAILED`; the unfinished file is deleted, as on any failure.
