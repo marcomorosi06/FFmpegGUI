@@ -30,6 +30,9 @@ import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import java.util.Locale
+import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /*
  * How formats look wherever they appear (the format picker, the export sheet,
@@ -161,15 +164,19 @@ internal fun FormatBadge(
     }
 }
 
-/** The type of a badge's extension, by the badge's size: four letters always fit. */
+/**
+ * The type of a badge's extension, by the badge's size, in the app's display
+ * face at its narrowest weight (the titles' face): four letters always fit.
+ */
 @Composable
 private fun badgeTextStyle(size: Dp): TextStyle {
     val type = MaterialTheme.typography
-    return when {
+    val base = when {
         size >= 88.dp -> type.headlineSmallEmphasized
         size >= 72.dp -> type.titleLargeEmphasized
         size >= 56.dp -> type.titleMediumEmphasized
         size >= 44.dp -> type.labelLargeEmphasized
         else -> type.labelMediumEmphasized
     }
+    return base.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(640), letterSpacing = (-0.2).sp)
 }

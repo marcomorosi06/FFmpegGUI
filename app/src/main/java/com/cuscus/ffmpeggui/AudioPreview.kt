@@ -69,9 +69,7 @@ import androidx.compose.ui.graphics.asComposePath
 import com.cuscus.ffmpeggui.core.model.Split
 import com.cuscus.ffmpeggui.preview.LevelMeter
 import com.cuscus.ffmpeggui.preview.SpectrumHub
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -79,8 +77,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * What the editor shows instead of a picture when an audio file is being made:
  * the exported sound as a big waveform (played part in the theme's tone, parts
- * that would clip in the error tone, the bars at the playhead swelling with the
- * level that is playing), a badge that morphs with the level (the file's
+ * that would clip in the error tone; the bars keep still as the playhead
+ * passes), a badge that morphs with the level (the file's
  * [cover] cut to its shape, when there is one), the tags and format on top
  * and the effects in use below. Touching or dragging the waveform
  * moves the playhead.
@@ -170,7 +168,6 @@ internal fun AudioPreview(
                     envelope = envelope,
                     durationMs = outputDurationMs,
                     positionMs = positionMs,
-                    level = { level },
                     partsMs = partsMs,
                     onSeek = onSeek,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -286,7 +283,6 @@ private fun WaveformView(
     envelope: FloatArray,
     durationMs: Long,
     positionMs: () -> Long,
-    level: () -> Float,
     partsMs: List<Long>,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -354,9 +350,8 @@ private fun WaveformView(
                 val position = if (dragging) dragMs else heldMs ?: positionMs()
                 val fraction = if (durationMs > 0L) (position.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
                 val playX = fraction * size.width
-                val live = level().coerceIn(0f, 1.2f)
 
-                // Each bar's height, swelling smoothly with the level as the playhead passes.
+                // Each bar's height: the loudest of its slice of the outline, still as the playhead passes.
                 val values = FloatArray(count)
                 val halves = FloatArray(count)
                 for (i in 0 until count) {
@@ -366,16 +361,10 @@ private fun WaveformView(
                         val to = max(from + 1, (i + 1) * envelope.size / count).coerceAtMost(envelope.size)
                         for (k in from until to) if (envelope[k] > value) value = envelope[k]
                     }
-                    val distance = abs(left + i * step + barWidth / 2f - playX) / step
-                    val swell = if (distance < SWELL_BARS) {
-                        1f + live * 0.6f * (0.5f + 0.5f * cos(PI.toFloat() * distance / SWELL_BARS))
-                    } else {
-                        1f
-                    }
                     values[i] = value
                     // At least a round dot, unless the view is lower than one (the keyboard
                     // open over a short window squeezes it to a few pixels).
-                    halves[i] = (value.coerceAtMost(1f) * tallest * swell).coerceIn(minOf(barWidth / 2f, middle), middle)
+                    halves[i] = (value.coerceAtMost(1f) * tallest).coerceIn(minOf(barWidth / 2f, middle), middle)
                 }
                 fun bars(played: Boolean) {
                     for (i in 0 until count) {
@@ -471,9 +460,6 @@ private val SPECTRUM_GAP = 12.dp
 
 private const val BAR_WIDTH_DP = 4
 private const val BAR_GAP_DP = 3
-
-/** How many bars either side of the playhead swell with the level. */
-private const val SWELL_BARS = 8f
 
 /** Share of the way to the level the badge's shape covers in one frame. */
 private const val SHAPE_FOLLOW = 0.18f

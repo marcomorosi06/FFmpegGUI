@@ -3,9 +3,10 @@ package com.cuscus.ffmpeggui.core.tools
 /**
  * The "add" buttons above the video editor's tool row (issue #46): which ones
  * show, by key, in their order. The user picks them (up to [MAX], or none);
- * an editor shows those it has (a GIF has no sound, an audio file only clips
- * and sounds). A tool row leaves out the tools these buttons already show
- * ([toolKey]), so that nothing is there twice.
+ * an editor shows those it has (a GIF has no sound, an audio file only
+ * sounds: its clips are sounds, added by the "+" after them). A tool row
+ * leaves out the tools these buttons already show ([toolKey]), so that
+ * nothing is there twice.
  */
 object AddButtons {
 

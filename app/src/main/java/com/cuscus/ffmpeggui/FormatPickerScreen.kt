@@ -75,6 +75,10 @@ import com.cuscus.ffmpeggui.ui.expressive.compactLayout
 import com.cuscus.ffmpeggui.ui.expressive.listMetrics
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.delay
+import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
+import com.cuscus.ffmpeggui.ui.theme.PanelTitleStyle
+import androidx.compose.ui.text.font.FontWeight
+import com.cuscus.ffmpeggui.settings.SettingsGroupTitle
 
 /*
  * Where the output format is chosen. The file comes first (its name and what
@@ -159,7 +163,7 @@ fun FormatPickerScreen(
             item(span = { GridItemSpan(columns) }, key = "intake_new") {
                 Text(
                     text = stringResource(R.string.intake_new),
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = SettingsGroupTitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .enterOnce("intake_new", newAt, entrance)
@@ -270,7 +274,7 @@ private fun FormatGroup(
     val metrics = listMetrics
     ListGroup(
         title = title,
-        titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+        titleStyle = SettingsGroupTitle,
         titleColor = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
         rows = formats.map { format ->
@@ -311,7 +315,8 @@ private fun Header(fileName: String, mediaInfo: MediaInfo?, onBack: () -> Unit) 
         Spacer(modifier = Modifier.height(if (compact) 8.dp else 20.dp))
         Text(
             text = stringResource(R.string.format_picker_title),
-            style = if (compact) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized,
+            style = (if (compact) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.displaySmallEmphasized)
+                .copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760)),
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -391,7 +396,7 @@ private fun SuggestedCard(format: OutputFormat, onClick: () -> Unit, modifier: M
             )
             Text(
                 text = stringResource(format.labelRes),
-                style = MaterialTheme.typography.headlineMediumEmphasized,
+                style = MaterialTheme.typography.headlineMediumEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760)),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -454,7 +459,7 @@ private fun CategoryBanner(category: FormatCategory, count: Int, modifier: Modif
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(category.labelRes),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    style = PanelTitleStyle,
                     color = scheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )

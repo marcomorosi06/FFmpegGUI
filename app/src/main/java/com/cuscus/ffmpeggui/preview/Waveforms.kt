@@ -48,8 +48,10 @@ class Waveform private constructor(
         return Waveform(bucketMs, lastBucket, next)
     }
 
-    /** Highest peak between [fromMs] and [toMs] of the file. */
+    /** Highest peak between [fromMs] and [toMs] of the file; 0 past what the outline covers. */
     fun peakBetween(fromMs: Long, toMs: Long): Float {
+        // Past its end (a file longer than WAVEFORM_LONGEST_MS is measured that far): nothing, not its last peak again.
+        if (fromMs / bucketMs > lastBucket) return 0f
         val first = (fromMs / bucketMs).coerceIn(0L, lastBucket.toLong()).toInt()
         val last = (toMs / bucketMs).coerceIn(first.toLong(), lastBucket.toLong()).toInt()
         var peak = 0f
@@ -101,7 +103,7 @@ internal class WaveformReader private constructor(
     private val extractor: MediaExtractor,
     private val codec: MediaCodec,
     private var layout: PcmLayout,
-    /** Length of the file, as its container gives it. */
+    /** Length of the file, as its container gives it, at most [WAVEFORM_LONGEST_MS]. */
     val durationMs: Long,
     private val bucketMs: Int,
     private val partBuckets: Int,
@@ -270,8 +272,11 @@ internal class WaveformReader private constructor(
                 val format = extractor.getTrackFormat(track)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
                 val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
-                // No length, or one no sound has (its buckets would not fit an Int).
-                if (durationUs <= 0L || durationUs / 1000L / bucketMs >= Int.MAX_VALUE / 2) return null
+                // No length: nothing to measure against.
+                if (durationUs <= 0L) return null
+                // A file says how long it is: one that says days (a recording left running, or a
+                // broken header) is measured that far at most, so that its outline stays small.
+                val durationMs = minOf(durationUs / 1000L, WAVEFORM_LONGEST_MS)
                 val decoder = MediaCodec.createDecoderByType(mime)
                 codec = decoder
                 decoder.configure(format, null, null, 0)
@@ -282,7 +287,7 @@ internal class WaveformReader private constructor(
                     isFloat = false,
                 )
                 reader = WaveformReader(
-                    extractor, decoder, layout, durationUs / 1000L, bucketMs, partBuckets,
+                    extractor, decoder, layout, durationMs, bucketMs, partBuckets,
                     seeksExactly = !mime.startsWith(MediaFormat.MIMETYPE_AUDIO_MPEG),
                 )
                 return reader
@@ -389,6 +394,13 @@ private fun measure(
 
 /** One peak per this many milliseconds of the file. */
 const val WAVEFORM_BUCKET_MS = 20
+
+/**
+ * The longest stretch of a file whose outline is measured: two days. Longer
+ * files show their first two days; it keeps a [Waveform] and its reading small
+ * (5760 parts), whatever length a file claims.
+ */
+const val WAVEFORM_LONGEST_MS = 48L * 60L * 60L * 1000L
 
 /** Buckets in a part of a [Waveform], read at once: half a minute at [WAVEFORM_BUCKET_MS]. */
 const val WAVEFORM_PART_BUCKETS = 1500

@@ -1115,7 +1115,8 @@ fun ConfigScreen(
     // user's choice of them shown (see core.tools.AddButtons); the row leaves out
     // the tools they show, so that nothing is there twice.
     val addActions = listOfNotNull(
-        AddAction(AddButtons.MEDIA, R.string.add_media, R.string.add_media_description, Icons.Rounded.VideoLibrary, ToolFamily.PICTURE, addMedia),
+        // An audio file's clips are sounds: "Sound" adds them there, and the "+" after the clips.
+        if (audioMode) null else AddAction(AddButtons.MEDIA, R.string.add_media, R.string.add_media_description, Icons.Rounded.VideoLibrary, ToolFamily.PICTURE, addMedia),
         if (audioMode) null else AddAction(AddButtons.TEXT, R.string.add_text, R.string.add_text_description, Icons.Rounded.Title, ToolFamily.OVERLAY, addText),
         if (audioMode) null else AddAction(AddButtons.PICTURE, R.string.add_picture, R.string.add_picture_description, Icons.Rounded.Image, ToolFamily.OVERLAY, addImage),
         // A GIF has no sound.

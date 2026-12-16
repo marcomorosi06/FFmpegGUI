@@ -201,8 +201,9 @@ OPUS, FLAC, WAV) the editor works on the sound alone:
   as powers, five stems peaking at 0.6 made 1.34; a premix is read as it
   is); values above 1 would clip and are drawn in the error tone), the playhead, dashed lines where the file
   will be cut into parts, the tags and format on top and the effects in use
-  below. The bars at the playhead and a morphing badge follow the level that is
-  playing (`LevelMeter`, fed by the players). Touching or dragging the waveform
+  below. A morphing badge follows the level that is playing (`LevelMeter`, fed
+  by the players); the bars keep still as the playhead passes, only their tone
+  changing where it has played. Touching or dragging the waveform
   seeks. The player does not decode the picture at all;
 - under the waveform, the spectrum of what plays (`AudioSpectrum.kt`, setting
   `AppSettings.audioSpectrum`, on by default; it is left out when the pane is
@@ -905,8 +906,9 @@ Where each one acts:
   set: `AddButtons.DEFAULT`; none hides the row and gives its height back to
   the timeline), picked on `AddButtonsSheet` (a long press on a button, or
   "Add buttons" at the end of "All tools", which stays there so that the row
-  can come back). An editor shows those it has (no sound in a GIF; media and
-  sounds for an audio file), and its tool row leaves out the tools they show
+  can come back). An editor shows those it has (no sound in a GIF; only sounds
+  for an audio file, whose clips are sounds: the "+" after the clips adds
+  those), and its tool row leaves out the tools they show
   (`AddButtons.toolKey`), so that nothing is there twice; so does the
   timeline (`EditorTimeline`'s `addKinds` and a null `onAddClip`): an empty
   lane of a kind the buttons add shows no "+ Text" and adds nothing when
@@ -1421,7 +1423,10 @@ hours into a recording can be seen and trimmed without waiting for the rest; the
 rest is read on from there. A part elsewhere is sought, except in an MP3, whose
 time after a seek is only guessed: it is read on to, frame by frame, without
 decoding. Each part also keeps the peak of every second, so a zoomed-out
-timeline measures a long file quickly on every frame.
+timeline measures a long file quickly on every frame. A file is measured as far as
+`WAVEFORM_LONGEST_MS` (two days) at most, whatever length its container
+claims (a broken header can claim months): its outline stays small, and past
+its end it is silent rather than its last peak drawn on.
 
 What a live preview cannot be: reversed *audio* is not audible (muted), loudness
 normalisation is a constant gain rather than loudnorm's dynamic processing, and
