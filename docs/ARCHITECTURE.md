@@ -3561,10 +3561,11 @@ downloaded:
     deletes a folder that holds the script's marker (`.build-ffmpeg-kit-next`),
     or one that holds FFmpegKitNext's clone alone (made by an earlier version);
   - the tools a source builds to run during the build (fribidi's table
-    generators) are compiled with the shell's clang (`CC_FOR_BUILD`), the
-    compiler FFmpegKitNext itself uses for the build machine: its 9.0 shell
-    has no gcc, and the system's one, picked by autotools, made a generator
-    that crashed on GitHub's runners;
+    generators, freetype's `apinames`) are compiled with the shell's clang
+    (`CC_FOR_BUILD`, `CC_BUILD`, `BUILD_CC`), the compiler FFmpegKitNext
+    itself uses for the build machine: its 9.0 shell has no gcc, and the
+    system's one, which the sources pick by themselves, makes programs that
+    crash inside the shell on GitHub's runners;
   - git runs without the user's and the system's configuration
     (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`): no hook or
     `core.fsmonitor` command of theirs runs on the sources;
