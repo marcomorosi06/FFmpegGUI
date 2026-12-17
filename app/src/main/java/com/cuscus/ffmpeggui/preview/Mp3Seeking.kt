@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.preview
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -24,7 +25,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.mp3.Mp3Extractor
-import java.io.EOFException
+import com.google.common.io.ByteStreams
 import java.io.InterruptedIOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
@@ -221,7 +222,8 @@ private class Mp3Index(private val context: Context, private val uri: Uri, priva
         val (fromUs, from) = lock.withLock { timesUs[points - 1] to positions[points - 1] }
         val ended = try {
             context.contentResolver.openInputStream(uri)!!.use { file ->
-                if (file.skip(from) != from) throw EOFException()
+                // skip() may skip less than asked, as a provider's stream often does.
+                ByteStreams.skipFully(file, from)
                 val buffered = file.buffered(1 shl 16)
                 val input = DefaultExtractorInput(
                     { buffer, offset, size -> buffered.read(buffer, offset, size).let { if (it < 0) C.RESULT_END_OF_INPUT else it } },
@@ -251,6 +253,7 @@ private class Mp3Index(private val context: Context, private val uri: Uri, priva
         } catch (e: Exception) {
             // A file gone or no longer allowed: seeks past the last point read on from it,
             // and the next extractor tries again.
+            Log.w(TAG, "Could not index the MP3 past ${fromUs / C.MICROS_PER_SECOND} s: ${e.message}")
             false
         }
         lock.withLock {
@@ -261,6 +264,8 @@ private class Mp3Index(private val context: Context, private val uri: Uri, priva
     }
 
     companion object {
+        private const val TAG = "Mp3Index"
+
         /** A seek reads at most this much of the file before the time asked for. */
         const val POINT_STEP_US = C.MICROS_PER_SECOND
 
