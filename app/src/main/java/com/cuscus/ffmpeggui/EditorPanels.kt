@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.cuscus.ffmpeggui.core.preview.EQ_CONTRAST_MAX
 import com.cuscus.ffmpeggui.core.preview.EQ_CONTRAST_MIN
+import com.cuscus.ffmpeggui.core.preview.fadeLength
 import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
 import android.net.Uri
@@ -239,8 +240,14 @@ private enum class ColorSetting(@StringRes val labelRes: Int, val icon: ImageVec
     SATURATION(R.string.color_saturation, Icons.Rounded.WaterDrop),
 }
 
-/** Longest fade, in seconds. */
-private const val MAX_FADE_SECONDS = 5f
+/** Longest fade of a clip, the whole video or a sound, in seconds. */
+private const val MAX_FADE_SECONDS = 15f
+
+/** Longest fade of a text or picture, in seconds: enough to show or hide it. */
+private const val MAX_OVERLAY_FADE_SECONDS = 5f
+
+/** The longest fade of something [lengthMs] long (see fadeLength). */
+private fun longestFade(lengthMs: Long): Float = fadeLength(MAX_FADE_SECONDS, lengthMs / 1000.0).coerceAtLeast(0.1f)
 
 /** Colours offered for captions, ARGB. */
 private val CAPTION_COLORS = listOf(
@@ -1072,12 +1079,12 @@ internal fun signedWhole(value: Float): String {
 /** Fade-in and fade-out of the selected sound, never longer than the sound itself. */
 @Composable
 internal fun SoundFadeContent(sound: AudioClip, onFadeIn: (Float) -> Unit, onFadeOut: (Float) -> Unit) {
-    val longest = min(MAX_FADE_SECONDS, sound.span.lengthMs / 1000f).coerceAtLeast(0.1f)
+    val longest = longestFade(sound.span.lengthMs)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         PanelCard {
             ValueSlider(
                 label = stringResource(R.string.fade_in),
-                valueText = stringResource(R.string.value_seconds_decimal, decimal(sound.fadeInSeconds)),
+                valueText = stringResource(R.string.value_seconds_decimal, decimal(sound.fadeInSeconds.coerceAtMost(longest))),
                 value = sound.fadeInSeconds.coerceAtMost(longest),
                 onValueChange = { onFadeIn(roundToTenth(it)) },
                 valueRange = 0f..longest,
@@ -1086,7 +1093,7 @@ internal fun SoundFadeContent(sound: AudioClip, onFadeIn: (Float) -> Unit, onFad
             )
             ValueSlider(
                 label = stringResource(R.string.fade_out),
-                valueText = stringResource(R.string.value_seconds_decimal, decimal(sound.fadeOutSeconds)),
+                valueText = stringResource(R.string.value_seconds_decimal, decimal(sound.fadeOutSeconds.coerceAtMost(longest))),
                 value = sound.fadeOutSeconds.coerceAtMost(longest),
                 onValueChange = { onFadeOut(roundToTenth(it)) },
                 valueRange = 0f..longest,
@@ -1356,32 +1363,34 @@ private fun ClipPaceRow(clip: ClipPace, wholeSpeed: Float, backwards: Boolean, o
     }
 }
 
-/** Fade from black at the start and to black at the end (of the clip or of the whole video). */
+/** Fade from black at the start and to black at the end (of the clip or of the whole video), never longer than it. */
 @Composable
 internal fun FadeSectionContent(
     fadeInSeconds: Float,
     fadeOutSeconds: Float,
+    lengthMs: Long,
     onFadeIn: (Float) -> Unit,
     onFadeOut: (Float) -> Unit,
 ) {
+    val longest = longestFade(lengthMs)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         PanelHint(stringResource(R.string.speed_fades))
         PanelCard {
             ValueSlider(
                 label = stringResource(R.string.fade_in),
-                valueText = stringResource(R.string.value_seconds_decimal, decimal(fadeInSeconds)),
-                value = fadeInSeconds,
+                valueText = stringResource(R.string.value_seconds_decimal, decimal(fadeInSeconds.coerceAtMost(longest))),
+                value = fadeInSeconds.coerceAtMost(longest),
                 onValueChange = { onFadeIn(roundToTenth(it)) },
-                valueRange = 0f..MAX_FADE_SECONDS,
+                valueRange = 0f..longest,
                 icon = Icons.Rounded.Gradient,
                 defaultValue = 0f,
             )
             ValueSlider(
                 label = stringResource(R.string.fade_out),
-                valueText = stringResource(R.string.value_seconds_decimal, decimal(fadeOutSeconds)),
-                value = fadeOutSeconds,
+                valueText = stringResource(R.string.value_seconds_decimal, decimal(fadeOutSeconds.coerceAtMost(longest))),
+                value = fadeOutSeconds.coerceAtMost(longest),
                 onValueChange = { onFadeOut(roundToTenth(it)) },
-                valueRange = 0f..MAX_FADE_SECONDS,
+                valueRange = 0f..longest,
                 icon = Icons.Rounded.Gradient,
                 defaultValue = 0f,
             )
@@ -1835,7 +1844,7 @@ internal fun OverlayFadeContent(
     onFadeIn: (Float) -> Unit,
     onFadeOut: (Float) -> Unit,
 ) {
-    val longest = min(MAX_FADE_SECONDS, lengthMs / 1000f).coerceAtLeast(0.1f)
+    val longest = min(MAX_OVERLAY_FADE_SECONDS, lengthMs / 1000f).coerceAtLeast(0.1f)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         PanelCard {
             ValueSlider(

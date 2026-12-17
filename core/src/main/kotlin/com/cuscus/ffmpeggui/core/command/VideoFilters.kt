@@ -16,6 +16,7 @@ import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.preview.eqContrast
 import com.cuscus.ffmpeggui.core.preview.eqSaturation
+import com.cuscus.ffmpeggui.core.preview.fadeLength
 import java.util.Locale
 
 /**
@@ -255,11 +256,13 @@ internal class VideoFilters(private val fonts: FontProvider) {
 
     private fun fades(effects: Effects, durationSeconds: Double?): List<String> {
         val filters = mutableListOf<String>()
-        if (effects.fadeInSeconds > 0f) {
-            filters += fmt("fade=t=in:st=0:d=%.1f", effects.fadeInSeconds)
+        val fadeIn = fadeLength(effects.fadeInSeconds, durationSeconds)
+        if (fadeIn > 0f) {
+            filters += fmt("fade=t=in:st=0:d=%.1f", fadeIn)
         }
-        fadeOutStart(effects.fadeOutSeconds, durationSeconds)?.let { start ->
-            filters += fmt("fade=t=out:st=%.3f:d=%.1f", start, effects.fadeOutSeconds)
+        val fadeOut = fadeLength(effects.fadeOutSeconds, durationSeconds)
+        if (fadeOut > 0f && durationSeconds != null) {
+            filters += fmt("fade=t=out:st=%.3f:d=%.1f", durationSeconds - fadeOut, fadeOut)
         }
         return filters
     }
@@ -556,13 +559,6 @@ internal fun cropFilter(rect: CropRect): String {
 }
 
 private const val MIN_CROP_FRACTION = 0.01f
-
-/** Start time of a fade-out, or null when it does not fit or the length is unknown. */
-internal fun fadeOutStart(fadeSeconds: Float, durationSeconds: Double?): Double? {
-    if (fadeSeconds <= 0f || durationSeconds == null) return null
-    val start = durationSeconds - fadeSeconds
-    return start.takeIf { it > 0.0 }
-}
 
 /**
  * When something timed on the exported video shows: from [startMs] to [endMs]
