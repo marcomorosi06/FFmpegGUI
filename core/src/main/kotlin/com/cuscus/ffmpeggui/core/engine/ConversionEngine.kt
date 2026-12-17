@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui.core.engine
 
 import com.cuscus.ffmpeggui.core.hdr.HdrVideoLook
+import com.cuscus.ffmpeggui.core.command.FaceMaskFiles
 import com.cuscus.ffmpeggui.core.command.CommandBuilder
 import com.cuscus.ffmpeggui.core.command.CoverTags
 import com.cuscus.ffmpeggui.core.command.CoverWriting
@@ -43,7 +44,8 @@ import com.cuscus.ffmpeggui.core.vector.VectorTracer
 /**
  * Runs a [ConversionJob] from start to finish:
  *
- *   stage sources (and the cover) -> re-time subtitles (or write the spoken ones) -> (stabilization analysis)
+ *   stage sources (and the cover) -> re-time subtitles (or write the spoken ones) -> (face masks)
+ *   -> (stabilization analysis)
  *   -> build command -> encode
  *   (with the phone's video encoder when asked, again with x264 when that fails)
  *   -> (pack numbered files into a zip) -> clean up
@@ -119,6 +121,19 @@ class ConversionEngine(
             val directory = outputDirectory.outputDirectory()
             val plan = outputPlanner.plan(request, directory, timestamp)
             val paths = staged.paths.copy(output = plan.commandPath)
+
+            // The faces covered: their masks made first, from the very parts the export reads.
+            val masks = commandBuilder.buildFaceMasks(request, paths)
+            if (masks.isNotEmpty()) {
+                onEvent(ConversionEvent.StageChanged(ConversionStage.COVERING_FACES))
+                for (mask in masks) {
+                    when (logged(mask, null, full, onEvent)) {
+                        ExecutionResult.Success -> Unit
+                        ExecutionResult.Cancelled -> return ConversionOutcome.Cancelled
+                        is ExecutionResult.Failed -> return full.or(FailureReason.ANALYSIS_FAILED)
+                    }
+                }
+            }
 
             if (commandBuilder.needsStabilizationAnalysis(request)) {
                 onEvent(ConversionEvent.StageChanged(ConversionStage.ANALYZING))
@@ -595,7 +610,7 @@ class ConversionEngine(
 
         // Remuxing several segments goes through the concat demuxer, which reads a list.
         var concatList: String? = null
-        if (request.encoding.streamCopy && request.isMultiSegment) {
+        if (request.copiesStreams && request.isMultiSegment) {
             val entries = request.segments.map { segment ->
                 ConcatEntry(inputs[segment.source], inpointMs = segment.startMs, outpointMs = segment.endMs)
             }
@@ -629,6 +644,15 @@ class ConversionEngine(
             null
         }
 
+        // The faces covered: per segment, the commands that move the boxes, written now, and
+        // where the mask goes (made before the export, see FaceMasks).
+        val faceMasks = request.segments.indices.map { index ->
+            commandBuilder.faceMaskCommands(request, index)?.let { text ->
+                val commands = session.scratchFile("face_boxes_${index + 1}.txt").also { File(it).writeText(text) }
+                FaceMaskFiles(commands, session.scratchFile("face_mask_${index + 1}.mkv"))
+            }
+        }
+
         // The HDR look's LUT, worked out for its intensity (see HdrVideoLook).
         val hdrLut = request.effects.hdrLook?.let { intensity ->
             session.scratchFile("hdr_look.cube").also { File(it).writeText(HdrVideoLook.cube(intensity)) }
@@ -648,6 +672,7 @@ class ConversionEngine(
                 coverTags = coverTags,
                 hdrLut = hdrLut,
                 passLog = passLog,
+                faceMasks = faceMasks,
             ),
         )
     }

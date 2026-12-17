@@ -382,6 +382,13 @@ fun AboutScreen(versionName: String, onBack: () -> Unit, life: FfmpegLife? = nul
                         }
                     },
                     { shape ->
+                        // Inside the app: the face finder, unchanged, its licence with it.
+                        val name = stringResource(R.string.about_licence_yunet)
+                        LicenceRow(shape, name, stringResource(R.string.about_licence_mit), local = true) {
+                            licenceFile = LicenceFile(name, "yunet/LICENSE.txt")
+                        }
+                    },
+                    { shape ->
                         // Also downloaded by the user: the cut-out models, and the project that converted them.
                         LicenceRow(shape, stringResource(R.string.about_licence_isnet), stringResource(R.string.about_licence_apache), link = CutoutModel.PRECISE.modelPageUrl) {
                             openLink(context, CutoutModel.PRECISE.modelPageUrl)

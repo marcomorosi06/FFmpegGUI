@@ -25,7 +25,7 @@ fun ConversionRequest.footageLengthMs(segment: Segment): Long? =
 /** How long [segment] plays in the joined video, or null when it cannot be known. */
 fun ConversionRequest.playedLengthMs(segment: Segment): Long? {
     val length = footageLengthMs(segment) ?: return null
-    return if (encoding.streamCopy) length else segment.effects.playedMs(length)
+    return if (copiesStreams) length else segment.effects.playedMs(length)
 }
 
 /**
@@ -34,7 +34,7 @@ fun ConversionRequest.playedLengthMs(segment: Segment): Long? {
  */
 fun ConversionRequest.transitionsMs(): List<Long> {
     if (segments.size < 2) return emptyList()
-    if (encoding.streamCopy) return List(segments.size - 1) { 0L }
+    if (copiesStreams) return List(segments.size - 1) { 0L }
     return transitionLengths(segments.map { it.effects.transition }, segments.map { playedLengthMs(it) })
 }
 
@@ -60,7 +60,7 @@ fun ConversionRequest.joinedDurationMs(): Long? {
 fun ConversionRequest.expectedOutputDurationMs(): Long? {
     if (frameExtraction != FrameExtraction.Disabled || format.isImage) return null
     val joined = joinedDurationMs() ?: return null
-    val speed = if (encoding.streamCopy) 1f else effects.effectiveSpeed
+    val speed = if (copiesStreams) 1f else effects.effectiveSpeed
     return (joined / speed).toLong().takeIf { it > 0 }
 }
 

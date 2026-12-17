@@ -12,6 +12,7 @@ class ConversionMessages(private val resources: Resources) {
     fun statusLine(stage: ConversionStage): String = resources.getString(
         when (stage) {
             ConversionStage.PREPARING -> R.string.status_preparing
+            ConversionStage.COVERING_FACES -> R.string.status_covering_faces
             ConversionStage.ANALYZING -> R.string.status_analyzing
             ConversionStage.ENCODING -> R.string.status_encoding
             ConversionStage.PACKING -> R.string.status_packing

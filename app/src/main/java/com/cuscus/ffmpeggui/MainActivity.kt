@@ -514,6 +514,7 @@ class MainActivity : ComponentActivity() {
                         com.cuscus.ffmpeggui.stickers.LocalStickerShelf provides stickerShelf,
                         LocalSubjectCut provides subjectCut,
                         com.cuscus.ffmpeggui.erase.LocalMagicErase provides magicErase,
+                        com.cuscus.ffmpeggui.faces.LocalFaceEngine provides container.faceEngine,
                         com.cuscus.ffmpeggui.command.LocalCommandStudio provides commandStudio,
                     ) {
                     NavHost(

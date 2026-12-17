@@ -36,6 +36,9 @@ fun imageStages(edit: ImageEdit, effects: Effects, width: Int, height: Int, subj
     var w = width.coerceAtLeast(1)
     var h = height.coerceAtLeast(1)
 
+    // The faces covered first, on the photo itself: nothing after can bring them back.
+    faceCoverStage(edit.faces, w, h)?.let { stages += it }
+
     // Geometry: mirrors, then the turn (as the video does it), keystone, straighten
     // (which keeps the part the turned picture fills), crop.
     if (effects.flipHorizontal) stages += ImageStage.Mirror(horizontal = true)

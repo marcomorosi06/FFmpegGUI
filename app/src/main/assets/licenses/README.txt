@@ -191,12 +191,16 @@ anti-vocale (credited for the on-device transcription approach)
 IPTC Digital Source Type, two identifiers (the AI marks of exported files)
                                  CC-BY-4.0         iptc/ATTRIBUTION.txt,
                                                    parakeet/CC-BY-4.0.txt
+YuNet 2023mar, by Wei Wu, Hanyang Peng and Shiqi Yu (OpenCV Zoo,
+  face_detection_yunet_2023mar.onnx, unchanged): finds the faces to cover
+  in the photo editor; the only AI model inside the app
+                                 MIT               yunet/LICENSE.txt
 
 
 Not part of the APK
 -------------------------------------------------------------------------
-The AI models are not in the app: the user downloads them, under their
-own licences. The AI marks come first (imported before the models of the
+The AI models are not in the app (except YuNet, above, a quarter of a
+megabyte): the user downloads them, under their own licences. The AI marks come first (imported before the models of the
 dub and of the magic eraser, which need them; the others do not):
   AudioSeal, by Meta ....................... MIT        (ONNX by FFmpeg GUI, from
                                                        Meta's weights)

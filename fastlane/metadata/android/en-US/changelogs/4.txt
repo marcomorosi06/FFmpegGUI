@@ -3,6 +3,7 @@
 * Editor: steady layout, All tools, pins, add buttons, preview size
 * Nested editors: move around the map, nothing is lost
 * Waveforms of long recordings whole
-* Export redrawn: sizes up to 8K, any frame rate, more bitrates
+* Export redrawn: up to 8K, any frame rate, more bitrates
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
 * Smooth seeking: a key frame every two seconds
+* Faces covered in photos and videos

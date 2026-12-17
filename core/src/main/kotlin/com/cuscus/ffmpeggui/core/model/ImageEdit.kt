@@ -9,6 +9,7 @@ import com.cuscus.ffmpeggui.core.vector.TraceSettings
  * [TextOverlay]s and [ImagePlacement]s, as for a video. The rest is here, applied
  * in this order:
  *
+ *  0. the [faces] covered, on the photo as it comes;
  *  1. geometry: [perspectiveH] / [perspectiveV] keystone, then [straightenDegrees]
  *     (the picture zooms in so that no corner shows), then the crop;
  *  2. [tone] (with the ready-made [filter] at [filterAmount] added to it);
@@ -73,6 +74,11 @@ data class ImageEdit(
      * picture is the canvas, as always.
      */
     val canvas: PictureCanvas? = null,
+    /**
+     * Faces covered (see [FaceCover]): on the photo itself, before everything
+     * else, so they stay covered in every file made of it. Null: none.
+     */
+    val faces: FaceCover? = null,
     /** How the picture is traced into shapes when it is saved as an SVG. */
     val trace: TraceSettings = TraceSettings(),
     /** How the picture is written as text when it is saved as ASCII or ANSI art. */

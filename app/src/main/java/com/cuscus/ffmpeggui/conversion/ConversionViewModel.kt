@@ -1111,6 +1111,17 @@ class ConversionViewModel(
     }
 
     /**
+     * An upright copy of the still picture at [uri] when it is stored turned or
+     * mirrored (its orientation tag, see StillMaker.isTurned), with what the
+     * probe says of it; null when it is upright already, not a still, or cannot
+     * be copied (then it is used as it is). Off the main thread.
+     */
+    private fun uprightSticker(uri: Uri, info: MediaInfo): Pair<Uri, MediaInfo>? {
+        if (!info.isStill || !stillMaker.isTurned(uri.toString())) return null
+        return importStill(uri)
+    }
+
+    /**
      * Puts another file in place of a sound's: it keeps its place, length (as far
      * as the new file allows) and every setting, and plays the new file from its start.
      */
@@ -1442,7 +1453,11 @@ class ConversionViewModel(
         if (files.isEmpty()) return
         val project = _inputUri.value
         viewModelScope.launch {
-            val probed = probeAll(files)
+            // A photo stored turned is laid as an upright copy (see uprightSticker).
+            val probed = probeAll(files).map { (file, name, info) ->
+                val upright = info?.let { withContext(ioDispatcher) { uprightSticker(file.uri, it) } }
+                Triple(if (upright != null) file.copy(uri = upright.first) else file, name, upright?.second ?: info)
+            }
             if (_inputUri.value != project) return@launch
             var at = atOutputMs
             val overlays = probed.mapIndexedNotNull { index, (file, name, info) ->
@@ -1522,11 +1537,15 @@ class ConversionViewModel(
      * Puts another picture or video in an overlay's place: it keeps its place,
      * size, look and timing (a video as far as its file allows).
      */
-    fun replaceOverlay(id: String, uri: Uri, fileName: String, onFailed: () -> Unit = {}) {
+    fun replaceOverlay(id: String, picked: Uri, fileName: String, onFailed: () -> Unit = {}) {
         val project = _inputUri.value
         viewModelScope.launch {
-            val name = withContext(ioDispatcher) { mediaProbe.displayName(uri.toString()) } ?: fileName
-            val info = withContext(ioDispatcher) { mediaProbe.describe(uri.toString()) }
+            val name = withContext(ioDispatcher) { mediaProbe.displayName(picked.toString()) } ?: fileName
+            val probed = withContext(ioDispatcher) { mediaProbe.describe(picked.toString()) }
+            // A photo stored turned is laid as an upright copy (see uprightSticker).
+            val upright = probed?.let { withContext(ioDispatcher) { uprightSticker(picked, it) } }
+            val uri = upright?.first ?: picked
+            val info = upright?.second ?: probed
             if (_inputUri.value != project) return@launch
             if (info == null) {
                 onFailed()

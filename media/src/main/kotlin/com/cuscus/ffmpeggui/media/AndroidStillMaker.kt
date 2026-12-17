@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.RectF
 import com.caverock.androidsvg.SVG
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
@@ -18,9 +19,9 @@ import kotlin.math.roundToInt
  * [StillMaker] on the platform decoders. Every still is written as a PNG in the
  * cache ([CacheJanitor.newStill]):
  *
- *  - upright: the orientation tag of a photo is applied here, because FFmpeg
- *    does not apply it to pictures; frames of a video come upright from the
- *    retriever;
+ *  - upright: the orientation tag of a photo is applied here, so that every
+ *    reader agrees (FFmpeg 9 applies it, the platform's quick decoder does
+ *    not); frames of a video come upright from the retriever;
  *  - at most [MAX_SIDE_PX] on its longer side, which is plenty for a video
  *    frame and keeps memory in check;
  *  - with even sides, as the H.264 encoder requires;
@@ -45,6 +46,17 @@ class AndroidStillMaker(
     } catch (e: OutOfMemoryError) {
         Log.w(TAG, "Picture too large to import")
         null
+    }
+
+    override fun isTurned(sourceUri: String): Boolean = try {
+        // A file descriptor can be sought, which some formats need (HEIF).
+        appContext.contentResolver.openFileDescriptor(Uri.parse(sourceUri), "r")?.use { descriptor ->
+            val tag = ExifInterface(descriptor.fileDescriptor).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            tag != ExifInterface.ORIENTATION_NORMAL && tag != ExifInterface.ORIENTATION_UNDEFINED
+        } ?: false
+    } catch (e: Exception) {
+        // No tag that can be read: used as stored.
+        false
     }
 
     override fun captureFrame(sourceUri: String, positionMs: Long): String? {

@@ -15,9 +15,9 @@ import kotlin.math.max
 
 /**
  * Finds the subject of a still picture with the cut-out model and keeps its
- * mask: a PNG as large as the picture (as FFmpeg and the preview read it, its
- * EXIF turn ignored by both), white, its alpha how much of each pixel is the
- * subject. The export merges that alpha in (see the subject key); the preview
+ * mask: a PNG as large as the picture (as FFmpeg and the preview read it,
+ * upright for both: see StillMaker.isTurned), white, its alpha how much of
+ * each pixel is the subject. The export merges that alpha in (see the subject key); the preview
  * reads it too.
  *
  * Masks are kept in the app's private files, one per picture, so that cutting

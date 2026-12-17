@@ -35,7 +35,7 @@ internal fun ConversionRequest.twoPassVideo(): Boolean {
 /** True when the compressor makes this request's video (an MP4 or MKV that is encoded). */
 internal fun ConversionRequest.compressesVideo(): Boolean =
     compression != null && (format == OutputFormat.MP4 || format == OutputFormat.MKV) &&
-        !encoding.streamCopy && frameExtraction == FrameExtraction.Disabled
+        !copiesStreams && frameExtraction == FrameExtraction.Disabled
 
 /** The compressor's x265 for [request] in [pass] (0: one pass), or null when it does not make the video. */
 internal fun x265For(request: ConversionRequest, paths: MediaPaths, pass: Int): X265Encoding? {

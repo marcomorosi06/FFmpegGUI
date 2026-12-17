@@ -83,6 +83,11 @@ data class Effects(
      * an MP4 or MKV; null leaves it SDR.
      */
     val hdrLook: Float? = null,
+    /**
+     * Faces covered on the clip (see [VideoFaces]): on its own frames, before
+     * anything else. On a clip of footage only.
+     */
+    val faces: VideoFaces? = null,
 ) {
     /** True when the picture is enlarged at some moment (by [zoom] or by keyframes). */
     val reframes: Boolean

@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.FaceRetouchingOff
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.CropRotate
@@ -220,6 +221,8 @@ enum class EditorTool(@StringRes val labelRes: Int, val icon: ImageVector, val f
     // (hqdn3d, compared before and after), sharpness, blur, vignette and grain.
     DETAILS(R.string.image_tool_details, Icons.Rounded.Details, ToolFamily.PICTURE),
     KEY(R.string.tool_key, Icons.Rounded.ContentCut, ToolFamily.PICTURE),
+    // A clip's faces found and covered, all along it, in every file made of it.
+    FACES(R.string.image_tool_faces, Icons.Rounded.FaceRetouchingOff, ToolFamily.PICTURE),
     // The HDR look of the whole video.
     HDR(R.string.tool_hdr, Icons.Rounded.HdrOn, ToolFamily.PICTURE),
     // The whole video steadied (vid.stab, two passes of the export).

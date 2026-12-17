@@ -341,10 +341,22 @@ still), or the frame of a video at `ImageEdit.frameMs` (the Frame tool; the
 export seeks there with `-ss`, kept 100 ms before the end of the clip by
 `pictureFrameMs`).
 
+Every picture the app reads is upright, the photo's orientation tag applied
+once (`AndroidStillMaker`, with ImageDecoder): FFmpeg 9 applies the tag to a
+JPEG (FFmpeg 6.1 did not), the platform's quick decoder that the preview, the
+cut-out, the eraser and the face finder use does not, so a picture stored
+turned would show one way and be exported another. The photo is opened as an
+upright still; a sticker or picture laid over the video that is stored turned
+or mirrored (`StillMaker.isTurned`) is laid as an upright copy too
+(`ConversionViewModel.uprightSticker`, when it is added or replaced). Others
+are used as they are.
+
 What is done to it is `ImageEdit` (`core/model/ImageEdit.kt`) plus, for the
 turn, mirrors and crop, the whole video's `Effects`; texts and stickers are the
 project's own texts and pictures (whole video, no clock). In order:
 
+0. the faces covered (`ImageEdit.faces`, see Faces covered), on the photo as
+   it comes, before anything else;
 1. geometry: mirrors, quarter turn, keystone (`perspective`), straighten
    (`rotate`, keeping the largest part of the same shape that the turned
    picture fills, so nothing is scaled up and the picture gets a little
@@ -2449,7 +2461,8 @@ checked at 0, 2, 4 and 6 s for x264, x265, SVT-AV1 and libvpx.
 ## Models in memory
 
 Every model of the app (speech, translation, voice, dubbing, cut-out,
-EdgeTAM, the magic eraser, and the check of an imported translation model)
+EdgeTAM, the magic eraser, the face finder, and the check of an imported
+translation model)
 goes through one gate (`speech/ModelGate.kt`), so that their memory never
 adds up: each takes from a hundred megabytes to over a gigabyte, and two
 together would leave the phone short.
@@ -3355,6 +3368,132 @@ animates the texts and pictures (composed at their values on the clock), the
 clip's framing (a layer scaled and moved while drawing), its colours and the
 volumes (`ClipLevels.gainAt`, `PreviewSound.volumeAt`).
 
+## Faces covered
+
+The photo editor's Faces tool (`ImageTool.FACES`, `FacePanels.kt`; a photo,
+not a frame of a video) covers the faces of the picture: blurred, in blocks
+or in black (`CoverStyle`). Pure and tested in the core: the search
+(`core/faces/FaceFinder`) and the cover (`core/image/FaceCoverStage.kt`).
+
+**The model** (`faces/FaceModel`, `faces/FaceEngine`). YuNet 2023mar
+(Wei Wu, Hanyang Peng, Shiqi Yu; OpenCV Zoo, MIT), the one model inside the
+APK (`assets/models/yunet/`, 232,589 bytes): covering faces works at once and
+offline, with no download that would tell anyone what is about to be done.
+Its SHA-256 and size are checked before every load (`FaceEngine.Tampered`
+otherwise); `scripts/check-model-pins.py` checks the asset against the pin,
+`scripts/check-licence-copies.py` its licence. It runs through ONNX
+Runtime and the ModelGate like every model, and goes as soon as a search is
+done. Nothing is kept of a search but the areas, in the picture's edit.
+
+**Looking** (`FaceFinder`). YuNet sees 640 x 640 and finds faces from about
+ten pixels to a few hundred; a photo is far larger, its faces anything from a
+few pixels in a crowd to the whole frame, upright or not. So the picture (as
+FFmpeg reads it: the still is an upright PNG, decoded at most 4096 pixels
+long) is looked at many times (`passes`): whole at 640 and at 320, each turned
+the four ways; then in tiles of 640 that overlap by 128, at 1280, 2560 and so
+on up to its own size, turned the four ways up to 1280, on either side up to
+2560, upright beyond. Each level is shrunk once by averaging (`shrink`: no
+pixel skipped, so a small face is not lost between samples) and turned once
+for all its tiles. YuNet's input is blue, green and red planes of 0..255,
+black beyond the picture; its outputs are decoded as OpenCV's FaceDetectorYN
+decodes them (`decode`: score the square root of class and object, boxes from
+each stride's grid; checked against FaceDetectorYN, the same boxes), kept
+from a score of 0.6 (lower than usual: a patch covered for nothing costs less
+than a face left bare), brought back through the tile, the turn and the
+scale (`backToPicture`), and merged (`merged`): finds that overlap (IoU over
+0.3) or lie mostly inside one another (a face cut by a tile's edge) become
+one, the box growing to hold them all. Each face becomes an ellipse 1.7 times
+its box on each axis (`coverAreas`: hair, ears, chin), as fractions of the
+photo. A 4000 x 3000 photo takes 140 looks. Searched again, what was drawn by
+hand stays and a face uncovered by hand stays bare (`refound`).
+
+**Covering** (`ImageStage.FaceCover`, the first step of `imageStages`,
+before the geometry: the areas lie on the photo itself, and no turn, crop,
+straighten or look can bring a face back; the preview's renderer keeps it with
+the geometry, `LiftHole.sourcePoint` steps over it). Each area, one after
+another, in a box around it: `crop`, then the cover (`boxblur` of a radius of
+0.35 of the ellipse's shorter half-axis, three times; `pixelize` in blocks of
+a sixth of its shorter axis; or `lutrgb` to black), then `geq` gives it an
+alpha whole inside the ellipse that fades out over 0.15 of its size beyond it,
+and `overlay` (straight alpha, in RGB) lays it back. The area is always
+covered in full: the fade only softens the edge outside it. The port does the
+same in the same order, boxblur as FFmpeg's own code (`boxblurExact`: rows
+then columns, a 16.16 running sum, edges mirrored), the alpha as geq computes
+it, the blend as overlay's (FAST_DIV255): equal to FFmpeg 9.0.3 in every
+pixel, for every style (`FaceCoverTest`). The cover reaches every file made
+of the picture (SVG, text art and the canvas included). It is plain picture
+filters: the model only says where faces are, so nothing is marked as made
+with AI.
+
+**The tool.** Opened on a photo not looked at yet, the search starts at once,
+a band of the theme's colour sweeping the picture and a wavy bar in the panel
+filling as it goes, and the faces found are covered as one step of undo.
+While it is open the photo shows as it comes (no turn, mirror, keystone,
+straighten, crop, canvas, border, corners, texts or stickers), where the
+areas lie; each area shows its outline, whole in the theme's colour while
+covered, dashed while left bare (`FaceAreasLayer`). A tap in an area uncovers
+it or covers it again (one drawn by hand goes); a drag draws a new area from
+corner to corner; two fingers zoom. TalkBack reads how many are covered and
+offers each area's cover or uncover as an action. The panel: how many are
+covered, the three ways as tiles, Find again, Remove.
+
+### Faces in a video
+
+A clip's faces (`Effects.faces`, `VideoFaces`): each `FaceTrack` one face as it
+moves, its `FaceKey`s ellipses at times of the clip's file (not of the edited
+video: trimming or splitting the clip leaves them in place), joined from the
+faces found frame after frame by `core/faces/FaceTracker` (each find given to
+the track it overlaps most, else the nearest within a face's size, seen at
+most 1.5 s before; a face found once is a track too).
+
+**The mask** (`core/faces/FaceMasks`, pure, tested). Every segment that covers
+faces gets a mask of its own, made by FFmpeg before the export
+(`ConversionStage.COVERING_FACES`, `CommandBuilder.buildFaceMasks`) from the
+very same part of the very same file, read with the same `-ss` and `-t`: its
+frames scaled to 480 on the longer side, black, a white `drawbox` per track
+moved by `sendcmd` (`FaceMasks.commands`, written by the engine beside it),
+softened (`gblur`, sigma 1.5), written as FFV1 with `-fps_mode passthrough`.
+So the mask has the footage's frames at their very times, whatever the frame
+rate, variable or not. Each step of 20 ms, a box holds every place its face
+takes from 40 ms before the step to 40 ms after it, in a straight line between
+the keys (the keys inside counted too), grown by the soft edge and rounded
+outwards; a track is covered from 250 ms before its first key to 250 ms after
+its last, where it stays put; out of sight it is one pixel off the mask.
+
+**The cover** (`FaceMasks.coverChain`, `CommandBuilder.faceCover`). In
+`footage`, the first thing done to a segment's frames after the tone mapping,
+whether the clip's effects are used or not (frames saved as pictures, GIFs):
+the frame in planar RGB (`gbrp`, `gbrp10le` when HDR stays HDR) split, a copy
+covered (`boxblur` three times, `pixelize`, or black, as strong as a photo's
+for the largest face), the mask read beside it (`movie`, its times from 0 as
+the segment's, `scale` to the frame) and the two merged by it
+(`maskedmerge`). A single segment covering faces never takes the shortcut
+that leaves the graph out. A single frame saved from the video
+(`FrameExtraction.SingleFrame`) is covered with the photo's step
+(`ImageStage.FaceCover`) at the faces' places around that moment
+(`FaceMasks.areasAt`). A request covering faces never copies its streams
+(`ConversionRequest.copiesStreams`, used wherever stream copy was read).
+Checked with FFmpeg 9.0.3: two clips of one file, a textured box moving
+50 px a second, blurred in every frame (at most a tenth of its detail left).
+
+**Finding them** (`FaceEngine.findInClip`). The Faces tool of a clip of
+footage (`EditorTool.FACES`, `VideoFacePanels.kt`; a picture clip has no
+such tool) looks at the part of the file the clip plays as it opens, when it
+was not looked at yet: a frame every 100 ms (`FrameGrabber`, upright as FFmpeg
+reads it, at most 1280 long), each looked at with `FaceFinder.videoPasses`
+(whole at 640, upright and on either side, then tiles at 1280: fewer looks
+than a photo's, as a track holds a face between frames), the faces joined by
+`FaceTracker`; one step of undo. The part looked at is kept
+(`VideoFaces.searchedFromMs`, `searchedToMs`): a clip made longer since shows
+it in its panel. Found again, the style, the areas drawn by hand and a face
+uncovered by hand are kept (`researched`).
+
+**Reviewing them** (`FaceReviewDialog`). Full screen: the clip's frame at the
+slider's time with the faces there outlined as in the photo editor (a tap
+uncovers a face, or covers it again, all along its track; a drag draws an area
+covered all along the clip, `withStaticTrack`), each face's span on a strip,
+and a row with a switch for each face (a tap on it goes to its first moment).
+
 ## Subject cut-out
 
 A key of `KeyMode.SUBJECT` cuts around the subject of a still picture instead of
@@ -3380,7 +3519,7 @@ deviation per channel after dividing by the largest value; IS-Net's and
 U2-Net's output stretched to 0..255, BiRefNet's logits through a sigmoid and
 not stretched, so that a picture with no subject stays empty).
 `cutout/SubjectCutter` squeezes the picture (decoded as FFmpeg and the preview
-read it, EXIF turn ignored, at most 4096 pixels), runs the model, stretches the
+read it: upright, see Image files; at most 4096 pixels), runs the model, stretches the
 mask back to the picture's size and keeps it in `files/cutouts`, one per picture
 and model. Once a picture is cut the model leaves memory at once (see Models
 in memory).

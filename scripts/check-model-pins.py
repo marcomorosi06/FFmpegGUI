@@ -84,6 +84,7 @@ MODEL_FILES = [
     "dub/DubModel.kt",
     "speech/SpeechModel.kt",
     "marking/MarkerModel.kt",
+    "faces/FaceModel.kt",
 ]
 
 problems = []
@@ -554,6 +555,21 @@ def check_record():
     ok("%d pinned hashes, all in docs/MODELS.md" % count)
 
 
+def check_yunet():
+    """The one model inside the app: the asset is the file the Kotlin object pins."""
+    source = read(os.path.join(APP, "faces", "FaceModel.kt"))
+    asset = os.path.join(ROOT, "app", "src", "main", "assets", const(source, "ASSET") or "-")
+    if not os.path.isfile(asset):
+        problem("faces/FaceModel.kt names an asset that is not there")
+        return
+    if sha256(asset) != const(source, "SHA256"):
+        problem("the YuNet asset is not the file faces/FaceModel.kt pins")
+    elif os.path.getsize(asset) != int((re.search(r"const val SIZE = ([0-9_]+)L", source) or [None, "0"])[1].replace("_", "")):
+        problem("the YuNet asset is not the size faces/FaceModel.kt pins")
+    else:
+        ok("YuNet bundled, as pinned")
+
+
 # -- 4. Retired folders ----------------------------------------------------------------
 
 def check_retired():
@@ -726,6 +742,7 @@ def main():
         check_bundled(name, locks[name], notices[name])
     check_markers_bundled(markers, markers_text)
     check_record()
+    check_yunet()
     check_retired()
     for item in args.release_dir:
         name, _, folder = item.partition("=")

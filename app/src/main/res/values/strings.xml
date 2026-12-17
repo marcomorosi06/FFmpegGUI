@@ -131,6 +131,7 @@
 
     <!-- Conversion status and errors -->
     <string name="status_preparing">Preparing files\u2026</string>
+    <string name="status_covering_faces">Covering faces\u2026</string>
     <string name="status_analyzing">Analyzing stabilization (pass 1/2)\u2026</string>
     <string name="status_encoding">Starting FFmpeg\u2026</string>
     <string name="status_packing">Packing the files into a zip\u2026</string>
@@ -744,6 +745,7 @@
     <string name="export_notify_without">Export without</string>
     <string name="export_notification_title">Exporting %1$s</string>
     <string name="export_stage_preparing">Preparing</string>
+    <string name="export_stage_covering_faces">Covering the faces</string>
     <string name="export_stage_analyzing">Analysing the shake</string>
     <string name="export_stage_encoding">Encoding</string>
     <string name="export_stage_packing">Packing into a zip</string>
@@ -2272,6 +2274,7 @@
     <string name="key_subject_missing">The cut-out of this picture is gone: cut it out again.</string>
     <string name="key_subject_private">Found on this phone. Nothing leaves it.</string>
     <string name="about_licence_isnet">IS-Net, by Xuebin Qin et al. (the precise cut-out model, downloaded by you)</string>
+    <string name="about_licence_yunet">YuNet, by Wei Wu, Hanyang Peng and Shiqi Yu (finds the faces to cover; inside the app)</string>
     <string name="about_licence_u2net">U2-NetP, by Xuebin Qin et al. (the fast cut-out model, downloaded by you)</string>
     <string name="about_licence_rembg">rembg, by Daniel Gatis (the cut-out model\'s ONNX file)</string>
     <string name="speech_to_texts">Make them texts</string>
@@ -3256,6 +3259,28 @@
     <string name="autodub_problem_dub">The dubbing voice is not ready. Set it up in Smart features.</string>
     <string name="autodub_problem_failed">The video could not be dubbed.</string>
     <string name="tool_magic_erase">Eraser</string>
+    <string name="image_tool_faces">Faces</string>
+    <string name="faces_looking">Looking for faces\u2026</string>
+    <string name="faces_none">No faces found</string>
+    <string name="faces_unreadable">The picture could not be read</string>
+    <string name="faces_hint">Tap an area to uncover it, drag across the picture to cover more.</string>
+    <plurals name="faces_covered_count">
+        <item quantity="one">%1$d face covered</item>
+        <item quantity="other">%1$d faces covered</item>
+    </plurals>
+    <string name="faces_action_uncover">Uncover face %1$d</string>
+    <string name="faces_action_cover">Cover face %1$d</string>
+    <string name="faces_style_blur">Blur</string>
+    <string name="faces_style_pixels">Blocks</string>
+    <string name="faces_style_fill">Black</string>
+    <string name="faces_find_again">Find again</string>
+    <string name="faces_remove">Remove</string>
+    <string name="faces_part_not_searched">Part of the clip has not been looked at: find again</string>
+    <string name="faces_review">Review</string>
+    <string name="faces_review_title">Faces in the clip</string>
+    <string name="faces_review_hint">Tap a face to uncover it along the clip, drag across the picture to cover an area all along it.</string>
+    <string name="faces_track">Face %1$d, %2$s to %3$s</string>
+    <string name="faces_track_added">Area %1$d, drawn, %2$s to %3$s</string>
     <string name="work_model_erase_title">Magic eraser model, %1$s</string>
     <string name="erase_tool_title">Magic eraser</string>
     <string name="erase_intro">Paint over what should go: it is filled in with what should be behind it.</string>

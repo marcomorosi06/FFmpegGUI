@@ -60,12 +60,12 @@
 | Editor | What it does |
 |---|---|
 | **Video** | Timeline of clips, speed curves, 101 transitions, keyframes, texts, overlays, effects, chroma key, denoise, subtitles, HDR |
-| **Smart features** | Subtitles from speech, transcripts, subject cut-out (and a long press that lifts a subject off a photo), translation, AI dubbing, stems (dialogue, music, effects, instruments) as separate tracks, magic eraser |
+| **Smart features** | Subtitles from speech, transcripts, subject cut-out (and a long press that lifts a subject off a photo), faces covered, translation, AI dubbing, stems (dialogue, music, effects, instruments) as separate tracks, magic eraser |
 | **Audio** | Waveform editor, ten-band equaliser, compressor, reverb and more, loudness levelling, tags and cover art |
 | **Pictures** | Photo editor, crop and perspective, filters, layers, shapes and blend modes, SVG editor, ASCII and ANSI art editor, Ultra HDR JPG |
 | **GIF** | Its own editor, with a preview that shows colours and dithering as they will be |
 
-The smart features run entirely on the phone. Their models are not in the app: the browser downloads them once, and the app imports them and checks them against pinned SHA-256 hashes. Each one, with its licence and source: [docs/MODELS.md](docs/MODELS.md).
+The smart features run entirely on the phone. Their models are not in the app (but for the face finder, a quarter of a megabyte, so that faces are covered at once and offline): the browser downloads them once, and the app imports them and checks them against pinned SHA-256 hashes. Each one, with its licence and source: [docs/MODELS.md](docs/MODELS.md).
 
 **[All the features, in detail](docs/FEATURES.md)**
 
@@ -178,6 +178,7 @@ FFmpeg GUI is made by one person, in spare time, and will stay free and open sou
 - [Piper](https://github.com/rhasspy/piper) voices (the format: MIT; each voice under its own licence, see its card), as published on [Hugging Face](https://huggingface.co/rhasspy/piper-voices) or packed by [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models), downloaded by the user
 - [MI-GAN](https://github.com/Picsart-AI-Research/MI-GAN) by Picsart AI Research (MIT) and [LaMa](https://github.com/advimman/lama) by Samsung AI Center (Apache 2.0, ONNX by [Carve](https://huggingface.co/Carve/LaMa-ONNX)), downloaded by the user
 - [EdgeTAM](https://github.com/facebookresearch/EdgeTAM) by Meta (Apache 2.0), a [Segment Anything 2](https://github.com/facebookresearch/sam2) for phones, converted to ONNX by this project (`scripts/export-edgetam.py`; what changed is in its NOTICE) and served from its [releases](https://github.com/marcomorosi06/FFmpegGUI/releases/tag/edgetam-onnx-1), downloaded by the user
+- [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) by Wei Wu, Hanyang Peng and Shiqi Yu (MIT), from OpenCV Zoo, unchanged: finds the faces the photo editor covers, the one model inside the app
 - [anti-vocale](https://github.com/RisorseArtificiali/anti-vocale) (Apache 2.0), where the idea of on-device transcription and the way to run the model come from
 - [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (SIL Open Font License)
 - [CompulsiveRacoon](https://github.com/CompulsiveRacoon), whose mockups and ideas shaped the simple shapes option ([#44](https://github.com/marcomorosi06/FFmpegGUI/issues/44)) and the video editor's steady layout and tool shelf ([#46](https://github.com/marcomorosi06/FFmpegGUI/issues/46))

@@ -46,6 +46,8 @@ data class MediaPaths(
     val hdrLut: String? = null,
     /** The stats the first x265 pass writes and the second reads (the compressor fitting a size). */
     val passLog: String? = null,
+    /** One per segment: the files of its faces' mask when it covers faces (see FaceMasks), else null. */
+    val faceMasks: List<FaceMaskFiles?> = emptyList(),
 ) {
     companion object {
         /**
@@ -57,7 +59,7 @@ data class MediaPaths(
                 if (index == 0) "input.${request.inputExtension}" else "clip_${index + 1}.${request.inputExtension}"
             },
             output = outputAlias(request),
-            concatList = if (request.encoding.streamCopy && request.isMultiSegment) "concat_list.txt" else null,
+            concatList = if (request.copiesStreams && request.isMultiSegment) "concat_list.txt" else null,
             sounds = request.sounds.indices.map { "sound_${it + 1}.mp3" },
             imageOverlays = request.imageOverlays.indices.map { "overlay_$it.png" },
             subtitles = when {
@@ -71,6 +73,9 @@ data class MediaPaths(
             coverTags = if (request.coverWriting() == CoverWriting.PICTURE_TAG) "cover_tags.txt" else null,
             hdrLut = if (request.effects.hdrLook != null) "hdr_look.cube" else null,
             passLog = if (request.twoPassVideo()) "x265_2pass.log" else null,
+            faceMasks = request.segments.mapIndexed { index, segment ->
+                request.facesOf(segment)?.let { FaceMaskFiles("face_boxes_${index + 1}.txt", "face_mask_${index + 1}.mkv") }
+            },
         )
 
         private fun outputAlias(request: ConversionRequest): String = when {
@@ -163,3 +168,6 @@ data class CommandFile(val alias: String, val uri: String, val name: String) {
         }
     }
 }
+
+/** A segment's face mask (see FaceMasks): the boxes' commands and the mask made from them. */
+data class FaceMaskFiles(val commands: String, val mask: String)

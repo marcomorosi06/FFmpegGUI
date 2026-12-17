@@ -6,6 +6,9 @@ import com.cuscus.ffmpeggui.core.provenance.aiDisclosure
 import com.cuscus.ffmpeggui.core.voice.VoiceStem
 
 import com.cuscus.ffmpeggui.core.audio.STEREO_UPMIX
+import com.cuscus.ffmpeggui.core.faces.FaceMasks
+import com.cuscus.ffmpeggui.core.model.FaceCover
+import com.cuscus.ffmpeggui.core.image.faceCoverStage
 import com.cuscus.ffmpeggui.core.image.borderPixels
 import com.cuscus.ffmpeggui.core.image.cornerFilters
 import com.cuscus.ffmpeggui.core.image.roundsCorners
@@ -101,7 +104,7 @@ class CommandBuilder(fonts: FontProvider) {
             is FrameExtraction.Sequence -> frameSequence(extraction, request, paths)
             FrameExtraction.Disabled ->
                 // A still has no stream to copy: with one in the sequence everything is encoded.
-                if (request.encoding.streamCopy && request.sources.none { it.isStill }) {
+                if (request.copiesStreams && request.sources.none { it.isStill }) {
                     streamCopy(request, paths)
                 } else {
                     transcode(request, paths, pass)
@@ -158,7 +161,7 @@ class CommandBuilder(fonts: FontProvider) {
     fun usesHardwareEncoder(request: ConversionRequest): Boolean =
         request.encoding.hardwareEncoder != null &&
             (request.format == OutputFormat.MP4 || request.format == OutputFormat.MKV) &&
-            !(request.encoding.streamCopy && request.sources.none { it.isStill }) &&
+            !(request.copiesStreams && request.sources.none { it.isStill }) &&
             request.frameExtraction == FrameExtraction.Disabled &&
             request.segmenting() == null &&
             // An HDR video is encoded by x265, in 10 bits; so is the compressor's.
@@ -247,7 +250,7 @@ class CommandBuilder(fonts: FontProvider) {
     fun needsStabilizationAnalysis(request: ConversionRequest): Boolean =
         request.stabilization != null &&
             request.format.hasVideo &&
-            !request.encoding.streamCopy &&
+            !request.copiesStreams &&
             request.frameExtraction == FrameExtraction.Disabled
 
     /**
@@ -306,9 +309,15 @@ class CommandBuilder(fonts: FontProvider) {
             args += listOf("-ss", formatTimecode(sourcePosition))
         }
         args += listOf("-i", paths.inputs[segment.source])
-        // HDR footage is tone mapped (see VideoHdr), as for every other output.
-        val toneMap = toneMapFilters(request.sources[segment.source].hdr, "yuvj444p")
-        if (toneMap.isNotEmpty()) args += listOf("-vf", toneMap.joinToString(","))
+        // HDR footage is tone mapped (see VideoHdr), as for every other output; then the faces
+        // covered there, where they are at that moment (held a little around it).
+        val source = request.sources[segment.source]
+        val toneMap = toneMapFilters(source.hdr, "yuvj444p")
+        val faces = request.facesOf(segment)?.let { faces ->
+            faceCoverStage(FaceCover(FaceMasks.areasAt(faces, sourcePosition), faces.style), source.width, source.height)
+        }
+        val filters = toneMap + (faces?.let { listOf("format=rgb24", it.filter) } ?: emptyList())
+        if (filters.isNotEmpty()) args += listOf("-vf", filters.joinToString(","))
         args += listOf("-frames:v", "1", "-q:v", "2", paths.output)
         return args
     }
@@ -544,7 +553,7 @@ class CommandBuilder(fonts: FontProvider) {
         request.effects.hdrLook?.takeIf {
             (request.format == OutputFormat.MP4 || request.format == OutputFormat.MKV) &&
                 request.frameExtraction == FrameExtraction.Disabled &&
-                !(request.encoding.streamCopy && request.sources.none { s -> s.isStill }) &&
+                !(request.copiesStreams && request.sources.none { s -> s.isStill }) &&
                 keptHdr(request) == null
         }
 
@@ -750,6 +759,54 @@ class CommandBuilder(fonts: FontProvider) {
      * @param withOverlays  also add every picture overlay file as an input, after
      *                      the segments (see [Footage.firstOverlayInput]).
      */
+    /**
+     * The filters that cover the faces of the segment at [index] (see
+     * FaceMasks.coverChain), on its frames as they come; none when it covers no
+     * face. Worked in 10 bits when HDR footage stays HDR.
+     */
+    private fun faceCover(request: ConversionRequest, paths: MediaPaths, index: Int): List<String> {
+        val segment = request.segments[index]
+        val faces = request.facesOf(segment) ?: return emptyList()
+        val mask = requireNotNull(paths.faceMasks.getOrNull(index)) { "Missing the face mask of segment $index" }
+        val source = request.sources[segment.source]
+        require(source.width > 0 && source.height > 0) { "Faces covered on footage of unknown size" }
+        val format = if (keptHdr(request) != null) "gbrp10le" else "gbrp"
+        return listOf(FaceMasks.coverChain(faces, mask.mask, source.width, source.height, "fv$index", format))
+    }
+
+    /**
+     * The commands that make the face masks (see FaceMasks), one per segment
+     * that covers faces, to run before the export; none when no face is covered.
+     */
+    fun buildFaceMasks(request: ConversionRequest, paths: MediaPaths): List<FfmpegCommand> =
+        request.segments.mapIndexedNotNull { index, segment ->
+            val faces = request.facesOf(segment) ?: return@mapIndexedNotNull null
+            val files = requireNotNull(paths.faceMasks.getOrNull(index)) { "Missing the face mask of segment $index" }
+            val source = request.sources[segment.source]
+            val (w, h) = FaceMasks.maskSize(source.width, source.height)
+            FfmpegCommand(
+                FaceMasks.maskArguments(
+                    seekedInput(segment, request, paths, limitWithDuration = true),
+                    faces.covered.size, w, h, files.commands, files.mask,
+                ),
+            )
+        }
+
+    /**
+     * The commands file of the face mask of the segment at [index] (see
+     * FaceMasks.commands), for the engine to write; null when it covers no face.
+     */
+    fun faceMaskCommands(request: ConversionRequest, index: Int): String? {
+        val segment = request.segments[index]
+        val faces = request.facesOf(segment) ?: return null
+        val source = request.sources[segment.source]
+        val (w, h) = FaceMasks.maskSize(source.width, source.height)
+        // To the end of the part, or of the file, or (neither known) past the last face.
+        val end = segment.endMs ?: source.durationMs.takeIf { it > 0L }
+            ?: (faces.covered.maxOf { it.keys.last().ms } + FaceMasks.LEAD_MS)
+        return FaceMasks.commands(faces, segment.startMs, end, w, h)
+    }
+
     private fun footage(
         request: ConversionRequest,
         paths: MediaPaths,
@@ -770,7 +827,8 @@ class CommandBuilder(fonts: FontProvider) {
         }
         val overlayCount = if (withOverlays) paths.imageOverlays.size else 0
 
-        if (segments.size == 1 && !(clipEffects && request.hasClipEdits)) {
+        // Faces covered are never left out, whatever else is: they need the full graph.
+        if (segments.size == 1 && !(clipEffects && request.hasClipEdits) && request.facesOf(segments.single()) == null) {
             // HDR footage made SDR is tone mapped first (see VideoHdr), even when nothing else is done.
             val toneMap = if (withVideo) toneMapFilters(sdrFrom(request, segments.single())) else emptyList()
             return Footage(
@@ -833,9 +891,10 @@ class CommandBuilder(fonts: FontProvider) {
             val footageSeconds = request.footageLengthMs(segment)?.let { it / 1000.0 }
             val times = SegmentTimes.of(segment, footageSeconds)
             if (withVideo) {
-                // HDR footage made SDR is tone mapped before anything else (see VideoHdr).
+                // HDR footage made SDR is tone mapped before anything else (see VideoHdr); then
+                // the faces are covered, on the frames as they come, effects or not.
                 val toneMap = toneMapFilters(sdrFrom(request, segment))
-                val chain = toneMap + if (clipEffects) {
+                val chain = toneMap + faceCover(request, paths, index) + if (clipEffects) {
                     stillMotion(segment, request) + videoFilters.clipPicture(
                         segment.effects, label = "kc$index", fileTime = times.picture, footageSeconds = footageSeconds,
                     )

@@ -15,9 +15,13 @@ drift apart.
 
 ## How the app gets a model
 
-- **None is in the app.** The APK holds no model weights (only Parakeet's
-  token list, a small text file: see below). FFmpeg GUI has no internet
-  permission at all: it cannot download anything.
+- **One is in the app: YuNet**, the face finder, a quarter of a megabyte
+  (below). Covering faces must work at once and offline, without a download
+  that would tell anyone what the user is about to do; it is checked against
+  its pin before every load, as the others are when imported. The APK holds
+  no other model weights (only Parakeet's token list, a small text file: see
+  below). FFmpeg GUI has no internet permission at all: it cannot download
+  anything.
 - **The user's browser downloads it**, from the page this record names, when
   the user taps the link in Settings, Smart features.
 - **The app imports it and checks it**: every file against the SHA-256 pinned
@@ -42,6 +46,7 @@ drift apart.
 
 | Feature | Model | Made by | Licence of the model | ONNX file by | Served from |
 |---|---|---|---|---|---|
+| Faces covered (photo editor) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
 | Subtitles from speech | Parakeet TDT 0.6B v3 | NVIDIA | CC BY 4.0 | sherpa-onnx (int8) | **this repository's releases** (sherpa-onnx's files, unchanged) |
 | Cut-out, Fast | U2-NetP | Xuebin Qin et al. | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
 | Cut-out, Precise | IS-Net (general use) | Xuebin Qin et al. (DIS) | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
@@ -473,6 +478,30 @@ the speed test that listened to the archive's recordings, are gone: a
 SmoothQuant model still on a phone is deleted at the next start
 (`RetiredModels`), and so are the recordings.
 
+## YuNet (faces covered): inside the app
+
+By Wei Wu, Hanyang Peng and Shiqi Yu ("YuNet: A Tiny Millisecond-level Face
+Detector", Machine Intelligence Research, 2023), published in OpenCV Zoo
+under MIT (https://github.com/opencv/opencv_zoo, `models/face_detection_yunet`,
+commit `f12e12798e8314f7c074a6656816c048dcc95b7a`), and carried in the APK
+unchanged as `assets/models/yunet/face_detection_yunet_2023mar.onnx`:
+
+- `face_detection_yunet_2023mar.onnx` `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` (232,589 bytes),
+  the Git LFS object of that commit; `app/.../faces/FaceModel.kt` pins it
+  and `FaceEngine` refuses to load a file that does not match.
+- Its licence, byte for byte the upstream one: `assets/licenses/yunet/LICENSE.txt`
+  (pinned in `scripts/licence-copies.lock`).
+- Trained by its authors on WIDER FACE, a set of photos published for
+  research (http://shuoyang1213.me/WIDERFACE/); see the upstream repository
+  (https://github.com/ShiqiYu/libfacedetection.train).
+- Why this one: the smallest face finder with an open licence for every use
+  that finds small faces well. InsightFace's SCRFD and RetinaFace weights are
+  for non-commercial research only, and Ultralytics' YOLO models are under
+  AGPL-3.0 with all trained weights: both left out (below).
+- The model only says where faces are. The cover itself is plain picture
+  filters (blur, blocks, fill), so the file is not marked as made with AI
+  (see ARCHITECTURE.md, Faces covered).
+
 ## Files published by others, which the app points to
 
 The app only links to these and checks them; it does not host or change them.
@@ -565,6 +594,11 @@ tracks makes it again with Bandit.
   same job on a phone.
 - **The author's ONNX of BiRefNet-lite**: the same licence, but more than
   5.7 GB of memory (see above).
+- **SCRFD and RetinaFace** (InsightFace): good face finders, but InsightFace
+  publishes every pretrained model for non-commercial research only. Left out
+  for the faces; YuNet does the job.
+- **Ultralytics YOLO face models**: the models and everything trained with
+  them are AGPL-3.0, which would bind the whole app. Left out.
 
 ## Adding or changing a model
 

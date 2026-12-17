@@ -24,11 +24,11 @@ object LiftHole {
     /**
      * Where the point ([x], [y]) of the picture after the geometry steps of
      * [stages] (the photo [width] x [height] going in) comes from in the photo:
-     * each step undone, the last first. The colour steps after them do not move
-     * anything.
+     * each step undone, the last first. The faces covered before them and the
+     * colour steps after them do not move anything.
      */
     fun sourcePoint(stages: List<ImageStage>, x: Double, y: Double, width: Int, height: Int): Pair<Double, Double> {
-        val geometry = stages.takeWhile { it.isGeometry }
+        val geometry = stages.dropWhile { it is ImageStage.FaceCover }.takeWhile { it.isGeometry }
         // The size going into each step.
         val sizes = ArrayList<Pair<Int, Int>>(geometry.size + 1)
         var w = width.coerceAtLeast(1)

@@ -58,6 +58,9 @@ data class ConversionJob(
 
 enum class ConversionStage {
     PREPARING,
+
+    /** The masks of the faces covered are being made, before the export (see FaceMasks). */
+    COVERING_FACES,
     ANALYZING,
     ENCODING,
 

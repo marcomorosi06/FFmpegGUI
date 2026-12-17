@@ -2,6 +2,9 @@
 
 package com.cuscus.ffmpeggui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
+import com.cuscus.ffmpeggui.core.model.VideoFaces
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -648,6 +651,52 @@ fun ConfigScreen(
     }
     val selectedClipIsStill = selectedClip?.let { c -> sources.firstOrNull { it.id == c.sourceId }?.isStill } == true
 
+    // -- Faces of a clip: found as the tool opens, reviewed frame by frame -------------------------
+    val faceEngine = com.cuscus.ffmpeggui.faces.LocalFaceEngine.current
+    val faceScope = rememberCoroutineScope()
+    val faceHaptic = LocalHapticFeedback.current
+    // The clip being looked at (one at a time), how far, and whether it failed.
+    var facesSearchingClip by remember { mutableStateOf<String?>(null) }
+    var facesProgress by remember { mutableFloatStateOf(0f) }
+    var facesFailedClip by remember { mutableStateOf<String?>(null) }
+    var facesReviewing by remember { mutableStateOf(false) }
+    // The part of its file a clip plays: to its end, or (open-ended) to the file's.
+    fun clipRange(clip: Clip): Pair<Uri, LongRange>? {
+        val source = sources.firstOrNull { it.id == clip.sourceId } ?: return null
+        if (source.isStill) return null
+        val end = clip.endMs ?: source.info?.durationMs?.takeIf { it > 0L } ?: return null
+        return source.uri to (clip.startMs..end)
+    }
+    val findClipFaces: (Clip) -> Unit = find@{ clip ->
+        val engine = faceEngine ?: return@find
+        val (uri, range) = clipRange(clip) ?: return@find
+        if (facesSearchingClip != null) return@find
+        facesSearchingClip = clip.id
+        facesFailedClip = null
+        facesProgress = 0f
+        faceScope.launch {
+            try {
+                val found = engine.findInClip(uri, range.first, range.last) { done -> facesProgress = done }
+                // One step of undo; the style, what was drawn by hand and a face uncovered by hand kept.
+                onUpdateEffects(clip.id) { it.copy(faces = researched(it.faces, found)) }
+                faceHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Faces", "Could not look for faces in the clip", e)
+                facesFailedClip = clip.id
+                faceHaptic.performHapticFeedback(HapticFeedbackType.Reject)
+            } finally {
+                facesSearchingClip = null
+            }
+        }
+    }
+    // Opened on a clip not looked at yet: its faces are looked for, and covered, at once.
+    LaunchedEffect(selectedTool, selectedClip?.id) {
+        val clip = selectedClip
+        if (selectedTool == EditorTool.FACES && clip != null && clip.effects.faces == null && !isManualMode) findClipFaces(clip)
+    }
+
     /** Where clip [clipId] starts in the playing sequence, or null when the trim leaves it out. */
     fun playingStartOf(clipId: String): Long? {
         val index = playingClips.indexOfFirst { it.id == clipId }
@@ -1217,6 +1266,8 @@ fun ConfigScreen(
             item(EditorTool.COLOR, clip.id),
             item(EditorTool.DETAILS, clip.id),
             item(EditorTool.KEY, clip.id),
+            // Faces move with footage; a picture clip's are a photo's (opened in the photo editor).
+            if (selectedClipIsStill) null else item(EditorTool.FACES, clip.id),
             item(EditorTool.FADE, clip.id),
             item(EditorTool.TRANSITION, clip.id),
         )
@@ -2069,6 +2120,33 @@ fun ConfigScreen(
                             frame = frame,
                             strengths = listOf(frameClipDenoise, wholeDenoise),
                             enabled = !isManualMode,
+                        )
+                    }
+                }
+                EditorTool.FACES -> selectedClip?.let { clip ->
+                    val range = clipRange(clip)
+                    val faces = clip.effects.faces
+                    VideoFacesPanel(
+                        faces = faces,
+                        searchedWhole = range == null || faces == null || faces.searched(range.second.first, range.second.last),
+                        searching = facesSearchingClip == clip.id,
+                        progress = facesProgress,
+                        failed = facesFailedClip == clip.id,
+                        enabled = !isManualMode && faceEngine != null && range != null && (facesSearchingClip == null || facesSearchingClip == clip.id),
+                        onStyle = { style -> onUpdateEffects(clip.id) { it.copy(faces = (it.faces ?: VideoFaces()).copy(style = style)) } },
+                        onReview = { facesReviewing = true },
+                        onFindAgain = { findClipFaces(clip) },
+                        onRemove = { onUpdateEffects(clip.id) { it.copy(faces = null) } },
+                    )
+                    val reviewed = faces
+                    if (facesReviewing && reviewed != null && range != null) {
+                        FaceReviewDialog(
+                            uri = range.first,
+                            faces = reviewed,
+                            fromMs = range.second.first,
+                            toMs = range.second.last,
+                            onChange = { changed -> onUpdateEffects(clip.id) { it.copy(faces = changed) } },
+                            onDismiss = { facesReviewing = false },
                         )
                     }
                 }

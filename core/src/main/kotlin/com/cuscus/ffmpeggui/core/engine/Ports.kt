@@ -93,6 +93,14 @@ interface StillMaker {
     /** A clip-ready copy of the picture at [sourceUri], or null when it is not a readable picture. */
     fun importPicture(sourceUri: String): String?
 
+    /**
+     * True when the picture at [sourceUri] is stored turned or mirrored, its
+     * orientation tag saying how to show it: FFmpeg 9 applies the tag, the
+     * platform's quick decoder does not, so such a picture is used as an
+     * upright copy ([importPicture]) for the preview and the export to agree.
+     */
+    fun isTurned(sourceUri: String): Boolean = false
+
     /** The frame of the video at [sourceUri] shown at [positionMs] of the file, or null. */
     fun captureFrame(sourceUri: String, positionMs: Long): String?
 }

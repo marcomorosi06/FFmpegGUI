@@ -7,6 +7,12 @@ import com.cuscus.ffmpeggui.core.model.AudioEncoding
 import com.cuscus.ffmpeggui.core.model.ColorKey
 import com.cuscus.ffmpeggui.core.model.ColorSettings
 import com.cuscus.ffmpeggui.core.model.Compressor
+import com.cuscus.ffmpeggui.core.model.CoverArea
+import com.cuscus.ffmpeggui.core.model.CoverStyle
+import com.cuscus.ffmpeggui.core.model.FaceCover
+import com.cuscus.ffmpeggui.core.model.FaceKey
+import com.cuscus.ffmpeggui.core.model.FaceTrack
+import com.cuscus.ffmpeggui.core.model.VideoFaces
 import com.cuscus.ffmpeggui.core.model.CropRect
 import com.cuscus.ffmpeggui.core.model.OverlayLook
 import com.cuscus.ffmpeggui.core.model.Echo
@@ -100,6 +106,28 @@ object ModelJson {
         put("transition", e.transition) { t -> jsonObject { put("kind", t.kind); put("durationMs", t.durationMs); put("effect", t.effect); put("size", t.size)
             put("sound", t.sound); put("soundVolume", t.soundVolume); put("music", t.music); put("musicVolume", t.musicVolume) } }
         put("hdrLook", e.hdrLook)
+        put("faces", e.faces) { f ->
+            jsonObject {
+                put("style", f.style)
+                put("searchedFromMs", f.searchedFromMs)
+                put("searchedToMs", f.searchedToMs)
+                putList("tracks", f.tracks) { t ->
+                    jsonObject {
+                        put("on", t.on)
+                        put("added", t.added)
+                        putList("keys", t.keys) { k ->
+                            jsonObject {
+                                put("ms", k.ms)
+                                put("cx", k.cx)
+                                put("cy", k.cy)
+                                put("rx", k.rx)
+                                put("ry", k.ry)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         put("placement", e.placement) { p ->
             jsonObject {
                 put("centerX", p.centerX)
@@ -204,6 +232,26 @@ object ModelJson {
                 )
             },
             hdrLook = o.doubleOrNull("hdrLook", d.hdrLook?.toDouble())?.toFloat(),
+            faces = o.objOrNull("faces", d.faces) { f ->
+                VideoFaces(
+                    tracks = f.list("tracks", emptyList()) { item ->
+                        (item as? Json.Obj)?.let { t ->
+                            FaceTrack(
+                                keys = t.list("keys", emptyList()) { key ->
+                                    (key as? Json.Obj)?.let { k ->
+                                        FaceKey(k.long("ms", 0L), k.float("cx", 0f), k.float("cy", 0f), k.float("rx", 0f), k.float("ry", 0f))
+                                    }
+                                },
+                                on = t.bool("on", true),
+                                added = t.bool("added", false),
+                            )
+                        }
+                    },
+                    style = f.enum("style", CoverStyle.BLUR),
+                    searchedFromMs = f.long("searchedFromMs", 0L),
+                    searchedToMs = f.long("searchedToMs", 0L),
+                )
+            },
             placement = o.objOrNull("placement", d.placement) { p ->
                 val n = VideoPlacement()
                 VideoPlacement(
@@ -883,6 +931,21 @@ object ModelJson {
                 put("background", c.background ?: 0L)
             }
         }
+        put("faces", e.faces) { f ->
+            jsonObject {
+                put("style", f.style)
+                putList("areas", f.areas) { a ->
+                    jsonObject {
+                        put("cx", a.cx)
+                        put("cy", a.cy)
+                        put("rx", a.rx)
+                        put("ry", a.ry)
+                        put("on", a.on)
+                        put("added", a.added)
+                    }
+                }
+            }
+        }
         put("hdr", e.hdr) { h ->
             jsonObject {
                 put("mode", h.mode)
@@ -946,6 +1009,23 @@ object ModelJson {
                     width = c.int("width", n.width),
                     height = c.int("height", n.height),
                     background = if (c.bool("transparent", false)) null else c.long("background", n.background ?: 0xFFFFFFFFL),
+                )
+            },
+            faces = o.objOrNull("faces", d.faces) { f ->
+                FaceCover(
+                    areas = f.list("areas", emptyList()) { item ->
+                        (item as? Json.Obj)?.let { a ->
+                            CoverArea(
+                                cx = a.float("cx", 0f),
+                                cy = a.float("cy", 0f),
+                                rx = a.float("rx", 0f),
+                                ry = a.float("ry", 0f),
+                                on = a.bool("on", true),
+                                added = a.bool("added", false),
+                            )
+                        }
+                    },
+                    style = f.enum("style", CoverStyle.BLUR),
                 )
             },
             hdr = o.objOrNull("hdr", d.hdr) { h ->

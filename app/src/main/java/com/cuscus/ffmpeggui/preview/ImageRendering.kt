@@ -202,10 +202,10 @@ suspend fun renderPicture(source: Raster, edit: ImageEdit, effects: Effects, sub
 /**
  * [renderPicture] for the editor (with the mask of a subject key, as large as
  * [source], when it has one), which asks for a new look on every move of a
- * slider: the geometry (turn, mirrors, perspective, straighten, crop), the
- * slowest part, is kept from the last time while it stays the same, so a change
- * of light, colour or effect only runs the steps after it. Use it from one
- * coroutine at a time.
+ * slider: the faces covered and the geometry (turn, mirrors, perspective,
+ * straighten, crop), the slowest part, are kept from the last time while they
+ * stay the same, so a change of light, colour or effect only runs the steps
+ * after them. Use it from one coroutine at a time.
  */
 class PictureRenderer {
     private var geometryKey: Any? = null
@@ -220,7 +220,8 @@ class PictureRenderer {
      */
     suspend fun render(source: Raster, edit: ImageEdit, effects: Effects, subjectMask: Raster? = null, sourceAlpha: Raster? = null): Raster {
         val stages = imageStages(edit, effects, source.width, source.height, subjectMask)
-        val split = stages.indexOfFirst { !it.isGeometry }.let { if (it < 0) stages.size else it }
+        // The faces covered come before the geometry and change as seldom: kept with it.
+        val split = stages.indexOfFirst { !it.isGeometry && it !is ImageStage.FaceCover }.let { if (it < 0) stages.size else it }
         val geometry = stages.subList(0, split)
         // The source is compared by identity (a new frame is a new raster), the steps by value.
         val key = source to geometry

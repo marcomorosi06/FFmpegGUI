@@ -715,6 +715,7 @@ private fun timeLeftMs(state: ConversionState.Processing, now: Long): Long? {
 
 private fun stageLabelRes(stage: ConversionStage): Int = when (stage) {
     ConversionStage.PREPARING -> R.string.export_stage_preparing
+    ConversionStage.COVERING_FACES -> R.string.export_stage_covering_faces
     ConversionStage.ANALYZING -> R.string.export_stage_analyzing
     ConversionStage.ENCODING -> R.string.export_stage_encoding
     ConversionStage.PACKING -> R.string.export_stage_packing

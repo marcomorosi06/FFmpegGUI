@@ -4,6 +4,7 @@ import com.cuscus.ffmpeggui.core.command.keyFilters
 import com.cuscus.ffmpeggui.core.command.keyOverBackground
 import com.cuscus.ffmpeggui.core.command.keyOverTranslucentBackground
 import com.cuscus.ffmpeggui.core.model.ColorKey
+import com.cuscus.ffmpeggui.core.model.CoverStyle
 import com.cuscus.ffmpeggui.core.model.KeyMode
 import com.cuscus.ffmpeggui.core.preview.ColorKeying
 import java.math.BigDecimal
@@ -432,6 +433,40 @@ sealed class ImageStage {
                 val p = input.pixels[i]
                 fun grain(c: Int) = (c + ((random.nextInt(65536) * strength) shr 16) - strength / 2).coerceIn(0, 255)
                 out[i] = rgb(grain((p shr 16) and 0xFF), grain((p shr 8) and 0xFF), grain(p and 0xFF))
+            }
+            return Raster(input.width, input.height, out)
+        }
+    }
+
+    // -- Faces covered ------------------------------------------------------------------
+
+    /**
+     * The faces covered ([com.cuscus.ffmpeggui.core.model.FaceCover]), each
+     * ellipse of [areas] in pixels of the picture going in, of [width] x
+     * [height]: see FaceCoverStage.kt. The first step of all, before the
+     * geometry; the picture keeps its size.
+     */
+    data class FaceCover(val style: CoverStyle, val areas: List<CoverEllipse>, val width: Int, val height: Int) : ImageStage() {
+        override val filter: String
+            get() = areas.mapIndexed { i, e -> link(i, e) }.joinToString(",")
+
+        private fun link(i: Int, e: CoverEllipse): String {
+            // Each box in whole pixels of the picture the step was built for, as the port cuts it.
+            val box = coverBox(e, width, height) ?: return "null"
+            val cover = (listOf("crop=w=${box.w}:h=${box.h}:x=${box.x}:y=${box.y}") + coverFilters(style, e, box) +
+                listOf("format=rgba", "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${coverAlphaExpression(e, box.x, box.y)}':i=nearest"))
+                .joinToString(",")
+            return "split[fca$i][fcb$i];[fcb$i]$cover[fcc$i];[fca$i][fcc$i]overlay=x=${box.x}:y=${box.y}:format=rgb"
+        }
+
+        override fun apply(input: Raster): Raster {
+            val out = input.pixels.copyOf()
+            for (e in areas) {
+                val box = coverBox(e, input.width, input.height) ?: continue
+                val inBox = Raster(box.w, box.h, IntArray(box.w * box.h) { k -> out[(box.y + k / box.w) * input.width + box.x + k % box.w] })
+                val covered = coverBoxPixels(style, e, box, inBox)
+                val alphas = IntArray(box.w * box.h) { k -> coverAlpha(e, box.x, box.y, k % box.w, k / box.w) }
+                laidOver(out, input.width, box, covered, alphas)
             }
             return Raster(input.width, input.height, out)
         }

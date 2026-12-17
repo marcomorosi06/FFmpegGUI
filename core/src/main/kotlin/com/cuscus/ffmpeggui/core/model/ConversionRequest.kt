@@ -175,6 +175,24 @@ data class ConversionRequest(
     fun textOverlaysOf(segment: Segment): List<TextOverlay> =
         if (segment.clipId == null) emptyList() else textOverlays.filter { it.clipId == segment.clipId }
 
+    /**
+     * The faces covered on [segment]'s frames, or null: only on footage (a
+     * picture clip is a still) with some track covered.
+     */
+    fun facesOf(segment: Segment): VideoFaces? =
+        segment.effects.faces?.takeIf { it.covered.isNotEmpty() && !sources[segment.source].isStill }
+
+    /**
+     * True when faces are covered somewhere: such a request never copies its
+     * streams as they are, whatever the encoding says (see [copiesStreams]).
+     */
+    val coversFaces: Boolean
+        get() = segments.any { facesOf(it) != null } || image.faces?.covered?.isNotEmpty() == true
+
+    /** True when the streams are copied as they are: asked for, and no face to cover. */
+    val copiesStreams: Boolean
+        get() = encoding.streamCopy && !coversFaces
+
     /** True when some segment has effects or overlays of its own. */
     val hasClipEdits: Boolean
         get() = segments.any { segment ->
