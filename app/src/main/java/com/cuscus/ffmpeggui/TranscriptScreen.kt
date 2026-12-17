@@ -111,6 +111,7 @@ import com.cuscus.ffmpeggui.core.subtitles.SubtitleBlock
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleLayout
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleStyle
 import com.cuscus.ffmpeggui.core.subtitles.WordHighlight
+import com.cuscus.ffmpeggui.preview.exactSources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -158,7 +159,8 @@ fun TranscriptScreen(
 
     // -- The player ----------------------------------------------------------------
     val player = remember(uri) {
-        ExoPlayer.Builder(context).build().apply {
+        // Seeked exactly in a VBR MP3 too, so that a line plays from where it is said.
+        ExoPlayer.Builder(context).setMediaSourceFactory(exactSources(context)).build().apply {
             setMediaItem(MediaItem.Builder().setUri(uri).build())
             prepare()
         }

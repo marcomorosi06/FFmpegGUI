@@ -228,6 +228,8 @@ internal class StemMixProcessor(private val levels: () -> Pair<Float, Float>) : 
  * ready while the current one plays: from one clip to the next the picture
  * goes on at once, instead of waiting for the new clip's first frames (decoded
  * from the key frame before the clip's start) on the same decoder.
+ *
+ * A VBR MP3 plays from the exact time asked for, where FFmpeg would cut it (see exactSources).
  */
 @OptIn(UnstableApi::class)
 internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null): ExoPlayer {
@@ -255,7 +257,7 @@ internal fun processingPlayer(context: Context, vararg processors: AudioProcesso
         private fun timed(sink: AudioSink): AudioSink = if (tap == null) sink else TimedSink(sink, tap)
     }
     renderers.experimentalSetEnableMediaCodecVideoRendererPrewarming(prewarm)
-    return ExoPlayer.Builder(context, renderers).build()
+    return ExoPlayer.Builder(context, renderers).setMediaSourceFactory(exactSources(context)).build()
 }
 
 /**
