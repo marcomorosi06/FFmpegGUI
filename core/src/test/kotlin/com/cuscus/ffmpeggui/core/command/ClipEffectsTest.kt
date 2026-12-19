@@ -80,6 +80,19 @@ class ClipEffectsTest {
     }
 
     @Test
+    fun `clip fades longer than the clip fade all of it`() {
+        // Set to 12 s, then the clip was trimmed to 3 s.
+        val clip = Segment(0, 0, 3_000, Effects(fadeInSeconds = 12f, fadeOutSeconds = 12f))
+        val graph = args(request { copy(segments = listOf(clip)) }).valueOf("-filter_complex")
+        assertTrue(graph, graph.contains("fade=t=in:st=0:d=3.0,fade=t=out:st=0.000:d=3.0[sv0]"))
+        assertTrue(graph, graph.contains("afade=t=in:st=0:d=3.0,afade=t=out:st=0.000:d=3.0[sa0]"))
+        // 7.3 s as a Float is a hair over 7.3: the fade still starts at 0, not -0.
+        val odd = Segment(0, 0, 7_300, Effects(fadeOutSeconds = 15f))
+        val oddGraph = args(request { copy(segments = listOf(odd)) }).valueOf("-filter_complex")
+        assertTrue(oddGraph, oddGraph.contains("fade=t=out:st=0.000:d=7.3[sv0]"))
+    }
+
+    @Test
     fun `a cropped or turned clip is fitted into the project frame`() {
         val turned = Segment(0, 5_000, 7_000, Effects(rotation = Rotation.DEG_90, crop = CropRect(0f, 0.1f, 1f, 0.5f)))
         val graph = args(request { copy(segments = listOf(plain, turned)) }).valueOf("-filter_complex")

@@ -1,6 +1,8 @@
 package com.cuscus.ffmpeggui.core.preview
 
 import kotlin.math.log10
+import kotlin.math.min
+import kotlin.math.roundToLong
 
 /*
  * Math shared by the live preview so that it shows what FFmpeg will produce.
@@ -10,8 +12,8 @@ import kotlin.math.log10
 
 /**
  * Brightness / loudness multiplier (0..1) produced by the fade filters at
- * [outputMs]. Mirrors `fade` / `afade`: the fade-out is skipped when it does
- * not fit in the output or the length is unknown.
+ * [outputMs]. Mirrors `fade` / `afade`, chained as in the export, each as long
+ * as it plays (see fadeLength); no fade-out when the length is unknown (0).
  */
 fun fadeLevel(
     outputMs: Long,
@@ -20,15 +22,25 @@ fun fadeLevel(
     fadeOutSeconds: Float,
 ): Float {
     val seconds = outputMs.coerceAtLeast(0L) / 1000f
+    val durationSeconds = outputDurationMs.takeIf { it > 0L }?.let { it / 1000.0 }
     var level = 1f
-    if (fadeInSeconds > 0f) level = (seconds / fadeInSeconds).coerceIn(0f, 1f)
-
-    val durationSeconds = outputDurationMs / 1000f
-    val fadeOutStart = durationSeconds - fadeOutSeconds
-    if (fadeOutSeconds > 0f && fadeOutStart > 0f) {
-        level = minOf(level, ((durationSeconds - seconds) / fadeOutSeconds).coerceIn(0f, 1f))
+    val fadeIn = fadeLength(fadeInSeconds, durationSeconds)
+    if (fadeIn > 0f) level = (seconds / fadeIn).coerceIn(0f, 1f)
+    val fadeOut = fadeLength(fadeOutSeconds, durationSeconds)
+    if (fadeOut > 0f && durationSeconds != null) {
+        level *= ((durationSeconds.toFloat() - seconds) / fadeOut).coerceIn(0f, 1f)
     }
     return level
+}
+
+/**
+ * How long a fade of [fadeSeconds] lasts on something [durationSeconds] long: at
+ * most all of it, in whole tenths as fades are set, so that one set longer (before
+ * a trim or a speed change) fades all of it. As set when the length is unknown.
+ */
+fun fadeLength(fadeSeconds: Float, durationSeconds: Double?): Float {
+    if (durationSeconds == null) return fadeSeconds
+    return min(fadeSeconds, (durationSeconds * 1000).roundToLong().coerceAtLeast(0L) / 100 / 10f)
 }
 
 /**

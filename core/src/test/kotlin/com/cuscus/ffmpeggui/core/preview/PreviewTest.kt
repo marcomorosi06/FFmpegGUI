@@ -64,10 +64,25 @@ class PreviewTest {
     }
 
     @Test
-    fun `fade out is skipped when it does not fit, like the export`() {
-        assertEquals(1f, fadeLevel(900, 1_000, 0f, 2f), 0.001f)
+    fun `overlapping fades multiply, like the chained filters`() {
+        assertEquals(0.25f, fadeLevel(1_000, 2_000, 2f, 2f), 0.001f)
+    }
+
+    @Test
+    fun `fades longer than the output fade all of it, like the export`() {
+        assertEquals(0.1f, fadeLevel(900, 1_000, 0f, 2f), 0.001f)
+        assertEquals(1f, fadeLevel(1_000, 1_000, 2f, 0f), 0.001f)
         assertEquals(1f, fadeLevel(900, 0, 0f, 2f), 0.001f)
         assertEquals(1f, fadeLevel(0, 10_000, 0f, 0f), 0.001f)
+    }
+
+    @Test
+    fun `a fade lasts at most the length, in whole tenths`() {
+        assertEquals(2f, fadeLength(2f, 10.0), 0f)
+        assertEquals(7.5f, fadeLength(15f, 7.56), 0f)
+        assertEquals(2.3f, fadeLength(15f, 2.3), 0f)
+        assertEquals(0f, fadeLength(2f, 0.05), 0f)
+        assertEquals(2f, fadeLength(2f, null), 0f)
     }
 
     // -- Colour ------------------------------------------------------------------

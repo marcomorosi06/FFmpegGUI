@@ -2088,6 +2088,12 @@ fun ConfigScreen(
                 EditorTool.FADE -> FadeSectionContent(
                     fadeInSeconds = scopeEffects.fadeInSeconds,
                     fadeOutSeconds = scopeEffects.fadeOutSeconds,
+                    // How long it plays: a clip as the trim keeps it, at its speed (0, not known, when it does not).
+                    lengthMs = if (selectedClip != null) {
+                        playingClips.firstOrNull { it.id == selectedClip.id }?.let { it.effects.playedMs(it.lengthMs) } ?: 0L
+                    } else {
+                        clock.outputDurationMs
+                    },
                     onFadeIn = { seconds -> updateScope { it.copy(fadeInSeconds = seconds) } },
                     onFadeOut = { seconds -> updateScope { it.copy(fadeOutSeconds = seconds) } },
                 )

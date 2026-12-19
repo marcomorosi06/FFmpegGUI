@@ -11,6 +11,7 @@ import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Keyframes
 import com.cuscus.ffmpeggui.core.model.PlacedSound
 import com.cuscus.ffmpeggui.core.model.SpeedCurve
+import com.cuscus.ffmpeggui.core.preview.fadeLength
 import kotlin.math.abs
 
 /**
@@ -303,11 +304,13 @@ internal class AudioFilters {
 
     private fun fades(effects: Effects, durationSeconds: Double?): List<String> {
         val filters = mutableListOf<String>()
-        if (effects.fadeInSeconds > 0f) {
-            filters += fmt("afade=t=in:st=0:d=%.1f", effects.fadeInSeconds)
+        val fadeIn = fadeLength(effects.fadeInSeconds, durationSeconds)
+        if (fadeIn > 0f) {
+            filters += fmt("afade=t=in:st=0:d=%.1f", fadeIn)
         }
-        fadeOutStart(effects.fadeOutSeconds, durationSeconds)?.let { start ->
-            filters += fmt("afade=t=out:st=%.3f:d=%.1f", start, effects.fadeOutSeconds)
+        val fadeOut = fadeLength(effects.fadeOutSeconds, durationSeconds)
+        if (fadeOut > 0f && durationSeconds != null) {
+            filters += fmt("afade=t=out:st=%.3f:d=%.1f", (durationSeconds - fadeOut).coerceAtLeast(0.0), fadeOut)
         }
         return filters
     }
