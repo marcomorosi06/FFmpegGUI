@@ -2,44 +2,21 @@
 
 package com.cuscus.ffmpeggui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FaceRetouchingOff
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,21 +44,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.CoverArea
 import com.cuscus.ffmpeggui.core.model.CoverStyle
-import com.cuscus.ffmpeggui.core.model.FaceCover
-import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
-import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
-import com.cuscus.ffmpeggui.ui.expressive.TileOption
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
 /*
- * The faces tool of the photo editor: the faces of the photo found (FaceEngine)
- * and covered, at once, the moment the tool opens. Over the picture each area
- * shows its outline: a tap uncovers it (or covers it again), a drag covers
- * any other part. Under it, how they are covered (blur, blocks, black), the
- * search made again, or the cover taken away. While the tool is open the
- * photo shows as it comes (no turn, crop or canvas), as the areas lie on it.
+ * What covering faces shows over a picture: the outlines of the faces on a
+ * frame of a clip, in its review (see VideoFacePanels: a tap uncovers one or
+ * covers it again, a drag covers any other part), the sweep of a search, and
+ * the little pictures of the ways to cover, which the photo editor's cover
+ * tool shows too (see CoverPanels).
  */
 
 /** What the faces tool shows over the picture, and what its touches do. */
@@ -228,7 +199,7 @@ private fun DrawScope.drawArea(area: CoverArea, grow: Float, alpha: Float, accen
 
 /** While the faces are looked for: a band of the theme's colour sweeping the picture, over and over. */
 @Composable
-private fun FaceScan(modifier: Modifier = Modifier) {
+internal fun FaceScan(modifier: Modifier = Modifier) {
     val tint = MaterialTheme.colorScheme.primary
     val sweep by rememberInfiniteTransition(label = "faceScan").animateFloat(
         initialValue = -0.25f,
@@ -247,119 +218,6 @@ private fun FaceScan(modifier: Modifier = Modifier) {
             ),
         )
         drawLine(tint.copy(alpha = 0.8f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
-    }
-}
-
-/**
- * The faces tool's panel: how many faces are covered (or the search under
- * way), how they are covered, and the search made again or the cover taken
- * away. [failed]: the picture could not be read.
- */
-@Composable
-internal fun FacesPanel(
-    cover: FaceCover?,
-    searching: Boolean,
-    progress: Float,
-    failed: Boolean,
-    enabled: Boolean,
-    onStyle: (CoverStyle) -> Unit,
-    onFindAgain: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val motion = MaterialTheme.motionScheme
-    val haptic = LocalHapticFeedback.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        // How it stands: looking, or how many are covered.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MorphingContainer(
-                from = MaterialShapes.Cookie9Sided,
-                to = MaterialShapes.Circle,
-                morphed = searching,
-                color = scheme.primaryContainer,
-                modifier = Modifier.size(44.dp),
-            ) {
-                Icon(Icons.Rounded.FaceRetouchingOff, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            AnimatedContent(
-                targetState = Triple(searching, failed, cover?.areas?.count { it.on } ?: 0),
-                transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
-                label = "facesStatus",
-                modifier = Modifier.weight(1f),
-            ) { (looking, unreadable, count) ->
-                Column {
-                    Text(
-                        text = when {
-                            looking -> stringResource(R.string.faces_looking)
-                            unreadable -> stringResource(R.string.faces_unreadable)
-                            count == 0 -> stringResource(R.string.faces_none)
-                            else -> pluralStringResource(R.plurals.faces_covered_count, count, count)
-                        },
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        color = scheme.onSurface,
-                    )
-                    if (!looking && !unreadable) {
-                        Text(
-                            text = stringResource(R.string.faces_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-        if (searching) {
-            val shown by animateFloatAsState(progress.coerceIn(0f, 1f), motion.defaultEffectsSpec(), label = "facesProgress")
-            LinearWavyProgressIndicator(progress = { shown }, modifier = Modifier.fillMaxWidth())
-        }
-        // How the areas are covered.
-        OptionTileRow(
-            options = CoverStyle.entries.map { style ->
-                TileOption(
-                    value = style,
-                    label = stringResource(
-                        when (style) {
-                            CoverStyle.BLUR -> R.string.faces_style_blur
-                            CoverStyle.PIXELS -> R.string.faces_style_pixels
-                            CoverStyle.FILL -> R.string.faces_style_fill
-                        },
-                    ),
-                    preview = { color -> CoverSample(style = style, color = color) },
-                )
-            },
-            selected = cover?.style ?: CoverStyle.BLUR,
-            onSelect = { style ->
-                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                onStyle(style)
-            },
-            enabled = enabled && !searching,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            FilledTonalButton(
-                onClick = onFindAgain,
-                enabled = enabled && !searching,
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.faces_find_again))
-            }
-            OutlinedButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOff)
-                    onRemove()
-                },
-                enabled = enabled && !searching && cover != null,
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.faces_remove))
-            }
-        }
     }
 }
 
@@ -399,25 +257,3 @@ private const val HALO_ALPHA = 0.35f
 
 /** How long one sweep of the search takes. */
 private const val SCAN_MS = 1_400
-
-/**
- * [cover]'s areas after a new search found [found]: what was drawn by hand
- * stays, every face found is covered again, except one where a face was
- * uncovered by hand before (its middle in an area left bare).
- */
-internal fun refound(cover: FaceCover?, found: List<CoverArea>): FaceCover {
-    val bare = cover?.areas.orEmpty().filter { !it.on && !it.added }
-    val kept = cover?.areas.orEmpty().filter { it.added }
-    val fresh = found.map { area ->
-        val wasBare = bare.any { b -> hypot((area.cx - b.cx) / b.rx, (area.cy - b.cy) / b.ry) <= 1f }
-        area.copy(on = !wasBare)
-    }
-    return FaceCover(areas = fresh + kept, style = cover?.style ?: CoverStyle.BLUR)
-}
-
-/** [cover] with the area at [index] toggled: covered or bare, or gone when it was drawn by hand. */
-internal fun toggled(cover: FaceCover, index: Int): FaceCover {
-    val area = cover.areas.getOrNull(index) ?: return cover
-    val areas = if (area.added) cover.areas.filterIndexed { i, _ -> i != index } else cover.areas.mapIndexed { i, a -> if (i == index) a.copy(on = !a.on) else a }
-    return cover.copy(areas = areas)
-}

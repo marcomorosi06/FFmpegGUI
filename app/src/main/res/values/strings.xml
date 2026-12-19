@@ -3260,10 +3260,18 @@
     <string name="autodub_problem_failed">The video could not be dubbed.</string>
     <string name="tool_magic_erase">Eraser</string>
     <string name="image_tool_faces">Faces</string>
+    <string name="image_tool_cover">Cover</string>
+    <string name="cover_find_faces">Find faces</string>
+    <string name="cover_clear">Remove all</string>
+    <string name="cover_style_color">Colour</string>
+    <string name="cover_action_delete">Delete area %1$d</string>
+    <plurals name="cover_count">
+        <item quantity="one">%1$d area covered</item>
+        <item quantity="other">%1$d areas covered</item>
+    </plurals>
     <string name="faces_looking">Looking for faces\u2026</string>
     <string name="faces_none">No faces found</string>
     <string name="faces_unreadable">The picture could not be read</string>
-    <string name="faces_hint">Tap an area to uncover it, drag across the picture to cover more.</string>
     <plurals name="faces_covered_count">
         <item quantity="one">%1$d face covered</item>
         <item quantity="other">%1$d faces covered</item>

@@ -438,23 +438,23 @@ sealed class ImageStage {
         }
     }
 
-    // -- Faces covered ------------------------------------------------------------------
+    // -- Parts covered ------------------------------------------------------------------
 
     /**
-     * The faces covered ([com.cuscus.ffmpeggui.core.model.FaceCover]), each
-     * ellipse of [areas] in pixels of the picture going in, of [width] x
-     * [height]: see FaceCoverStage.kt. The first step of all, before the
+     * The parts covered ([com.cuscus.ffmpeggui.core.model.FaceCover]), each
+     * piece of [areas] in pixels of the picture going in, of [width] x
+     * [height], a fill in [color] (RGB): see FaceCoverStage.kt. The first step of all, before the
      * geometry; the picture keeps its size.
      */
-    data class FaceCover(val style: CoverStyle, val areas: List<CoverEllipse>, val width: Int, val height: Int) : ImageStage() {
+    data class FaceCover(val style: CoverStyle, val areas: List<CoverPiece>, val width: Int, val height: Int, val color: Int = 0) : ImageStage() {
         override val filter: String
             get() = areas.mapIndexed { i, e -> link(i, e) }.joinToString(",")
 
-        private fun link(i: Int, e: CoverEllipse): String {
+        private fun link(i: Int, e: CoverPiece): String {
             // Each box in whole pixels of the picture the step was built for, as the port cuts it.
             val box = coverBox(e, width, height) ?: return "null"
-            val cover = (listOf("crop=w=${box.w}:h=${box.h}:x=${box.x}:y=${box.y}") + coverFilters(style, e, box) +
-                listOf("format=rgba", "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${coverAlphaExpression(e, box.x, box.y)}':i=nearest"))
+            val cover = (listOf("crop=w=${box.w}:h=${box.h}:x=${box.x}:y=${box.y}") + coverFilters(style, e, box, color) +
+                listOf("format=rgba", "geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${e.expression(box.x, box.y)}':i=nearest"))
                 .joinToString(",")
             return "split[fca$i][fcb$i];[fcb$i]$cover[fcc$i];[fca$i][fcc$i]overlay=x=${box.x}:y=${box.y}:format=rgb"
         }
@@ -464,9 +464,8 @@ sealed class ImageStage {
             for (e in areas) {
                 val box = coverBox(e, input.width, input.height) ?: continue
                 val inBox = Raster(box.w, box.h, IntArray(box.w * box.h) { k -> out[(box.y + k / box.w) * input.width + box.x + k % box.w] })
-                val covered = coverBoxPixels(style, e, box, inBox)
-                val alphas = IntArray(box.w * box.h) { k -> coverAlpha(e, box.x, box.y, k % box.w, k / box.w) }
-                laidOver(out, input.width, box, covered, alphas)
+                val covered = coverBoxPixels(style, e, box, inBox, color)
+                laidOver(out, input.width, box, covered, e.alphas(box.x, box.y, box.w, box.h))
             }
             return Raster(input.width, input.height, out)
         }

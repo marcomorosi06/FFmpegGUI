@@ -4,6 +4,7 @@ import com.cuscus.ffmpeggui.core.faces.FaceFinder.Found
 import com.cuscus.ffmpeggui.core.faces.FaceFinder.Pass
 import com.cuscus.ffmpeggui.core.image.Raster
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
@@ -14,32 +15,112 @@ class FaceFinderTest {
 
     private fun close(expected: Double, actual: Double) = assertTrue("$expected vs $actual", abs(expected - actual) < 1e-6)
 
-    @Test
-    fun `a small picture is looked at whole, every way round, at two sizes`() {
-        val passes = FaceFinder.passes(548, 342)
-        assertEquals(8, passes.size)
-        assertEquals(setOf(548, 274), passes.map { it.levelLong }.toSet())
-        assertEquals(setOf(0, 1, 2, 3), passes.map { it.quarterTurns }.toSet())
+    /** YuNet's outputs for [faces], each (middle x, middle y, side) in the 640 square. */
+    private fun outputs(vararg faces: Triple<Double, Double, Double>): Map<String, FloatArray> {
+        val out = listOf(8, 16, 32).flatMap { s ->
+            val n = (640 / s) * (640 / s)
+            listOf("cls_$s" to FloatArray(n), "obj_$s" to FloatArray(n), "bbox_$s" to FloatArray(n * 4), "kps_$s" to FloatArray(n * 10))
+        }.toMap()
+        for ((cx, cy, side) in faces) {
+            val i = (cy / 8).toInt() * 80 + (cx / 8).toInt()
+            out.getValue("cls_8")[i] = 0.9f
+            out.getValue("obj_8")[i] = 0.9f
+            out.getValue("bbox_8").let {
+                it[i * 4] = (cx / 8 - (cx / 8).toInt()).toFloat()
+                it[i * 4 + 1] = (cy / 8 - (cy / 8).toInt()).toFloat()
+                it[i * 4 + 2] = ln((side / 8).toFloat())
+                it[i * 4 + 3] = ln((side / 8).toFloat())
+            }
+        }
+        return out
     }
 
     @Test
-    fun `every pixel of a large picture lies in a tile at every size`() {
-        val passes = FaceFinder.passes(4000, 3000)
-        // Twice 640, four times, then the picture's own size.
-        assertEquals(setOf(640, 320, 1280, 2560, 4000), passes.map { it.levelLong }.toSet())
-        // Turned all the way round up to 1280, not upside down at 2560, upright at the full size.
-        assertEquals(setOf(0, 1, 2, 3), passes.filter { it.levelLong == 1280 }.map { it.quarterTurns }.toSet())
-        assertEquals(setOf(0, 1, 3), passes.filter { it.levelLong == 2560 }.map { it.quarterTurns }.toSet())
-        assertEquals(setOf(0), passes.filter { it.levelLong == 4000 }.map { it.quarterTurns }.toSet())
-        for ((key, tiles) in passes.filter { it.levelLong > 640 }.groupBy { it.levelLong to it.quarterTurns }) {
-            val (w, h) = FaceFinder.levelSize(4000, 3000, key.first).let { if (key.second % 2 == 1) it.second to it.first else it }
+    fun `every pixel of a large picture lies in a tile, the tiles overlapping`() {
+        assertEquals(1, FaceFinder.looks(4000, 3000, 640).size)
+        for (level in listOf(1280, 2560, 4000)) for (turns in 0..1) {
+            val tiles = FaceFinder.looks(4000, 3000, level, turns)
+            val (w, h) = FaceFinder.levelSize(4000, 3000, level).let { if (turns == 1) it.second to it.first else it }
             for (y in 0 until h step 37) for (x in 0 until w step 37) {
-                assertTrue("$key ($x, $y)", tiles.any { x >= it.left && x < it.left + 640 && y >= it.top && y < it.top + 640 })
+                assertTrue("$level ($x, $y)", tiles.any { x >= it.left && x < it.left + 640 && y >= it.top && y < it.top + 640 })
             }
-            // Next tiles overlap, so that a face cut by one lies whole in the other.
-            val lefts = tiles.map { it.left }.distinct().sorted()
-            lefts.zipWithNext().forEach { (a, b) -> assertTrue(b - a <= 640 - FaceFinder.TILE_OVERLAP) }
+            tiles.map { it.left }.distinct().sorted().zipWithNext().forEach { (a, b) -> assertTrue(b - a <= 640 - FaceFinder.TILE_OVERLAP) }
         }
+    }
+
+    @Test
+    fun `one look is enough when the faces are large, however large the photo`() {
+        var asked = 0
+        val found = FaceFinder.find(Raster(2000, 1500, IntArray(2000 * 1500)), { asked++; outputs(Triple(300.0, 200.0, 80.0)) })
+        assertEquals(1, asked)
+        assertEquals(250.0, found.single().w, 0.1)
+    }
+
+    @Test
+    fun `small faces ask for closer looks, until none is that small`() {
+        // A white square of 60 pixels on black, 19 at the first look: found wherever it is seen.
+        val w = 2000
+        val h = 1500
+        val pixels = IntArray(w * h) { 0xFF000000.toInt() }
+        for (y in 700 until 760) for (x in 900 until 960) pixels[y * w + x] = 0xFFFFFFFF.toInt()
+        val levels = mutableListOf<Int>()
+        val found = FaceFinder.find(Raster(w, h, pixels), { input ->
+            val lit = (0 until 640 * 640).filter { input[it] > 127f }
+            if (lit.isEmpty()) {
+                levels += 0
+                outputs()
+            } else {
+                val left = lit.minOf { it % 640 }
+                val right = lit.maxOf { it % 640 } + 1
+                val top = lit.minOf { it / 640 }
+                val bottom = lit.maxOf { it / 640 } + 1
+                levels += right - left
+                outputs(Triple((left + right) / 2.0, (top + bottom) / 2.0, (right - left).toDouble()))
+            }
+        })
+        // Seen at 19, then 38 (still small), then its own 60.
+        assertTrue("$levels", levels.any { it in 18..20 } && levels.any { it in 37..39 } && levels.any { it == 60 })
+        val face = found.single()
+        assertTrue("$face", abs(face.x - 900) < 3 && abs(face.y - 700) < 3 && abs(face.w - 60) < 4)
+    }
+
+    @Test
+    fun `with no face upright the picture is turned, then looked at closer, but not to the end`() {
+        var asked = 0
+        val blank = Raster(4000, 3000, IntArray(12_000_000))
+        assertTrue(FaceFinder.find(blank, { asked++; outputs() }).isEmpty())
+        val expected = 4 + FaceFinder.looks(4000, 3000, 1280).size + FaceFinder.looks(4000, 3000, 2560).size
+        assertEquals(expected, asked)
+        // Asked for every way round, the turns are looked at even with a face upright.
+        asked = 0
+        FaceFinder.find(Raster(600, 400, IntArray(600 * 400)), { asked++; outputs(Triple(300.0, 200.0, 80.0)) }, everyWay = true)
+        assertEquals(4, asked)
+    }
+
+    @Test
+    fun `a face cut by a tile's inner edge is left out, not one at the picture's edge`() {
+        val tile = Pass(1280, 0, 512, 0)
+        assertTrue(FaceFinder.cut(Found(0.0, 100.0, 50.0, 60.0, 0.9f), tile, 4000, 3000))
+        assertFalse(FaceFinder.cut(Found(60.0, 0.0, 50.0, 60.0, 0.9f), tile, 4000, 3000))
+        assertFalse(FaceFinder.cut(Found(0.0, 100.0, 50.0, 60.0, 0.9f), Pass(640, 0, 0, 0), 4000, 3000))
+    }
+
+    @Test
+    fun `a frame is looked at closely once a second, and all along while its faces are small`() {
+        val small = listOf(Found(100.0, 100.0, 50.0, 50.0, 0.9f))
+        val large = listOf(Found(100.0, 100.0, 200.0, 200.0, 0.9f))
+        assertTrue(FaceFinder.closeLook(emptyList(), 1280, 720, null))
+        assertFalse(FaceFinder.closeLook(emptyList(), 1280, 720, 250))
+        assertFalse(FaceFinder.closeLook(large, 1280, 720, 250))
+        assertTrue(FaceFinder.closeLook(small, 1280, 720, 250))
+        assertTrue(FaceFinder.closeLook(large, 1280, 720, 1_000))
+        var asked = 0
+        val frame = Raster(1280, 720, IntArray(1280 * 720))
+        FaceFinder.findInFrame(frame, { asked++; outputs() }, close = false)
+        assertEquals(1, asked)
+        asked = 0
+        FaceFinder.findInFrame(frame, { asked++; outputs() }, close = true)
+        assertEquals(1 + FaceFinder.looks(1280, 720, 1280).size, asked)
     }
 
     @Test
@@ -122,23 +203,16 @@ class FaceFinderTest {
     }
 
     @Test
-    fun `a face found several times is one, holding all its finds`() {
-        val merged = FaceFinder.merged(
+    fun `a face found several times is kept once, at its best scored box`() {
+        val kept = FaceFinder.distinct(
             listOf(
-                Found(100.0, 100.0, 50.0, 60.0, 0.9f),
                 Found(104.0, 98.0, 52.0, 63.0, 0.8f),
-                // Cut by a tile's edge: mostly inside the first.
-                Found(100.0, 100.0, 20.0, 60.0, 0.95f),
+                Found(100.0, 100.0, 50.0, 60.0, 0.9f),
                 // Another face.
-                Found(400.0, 100.0, 50.0, 60.0, 0.7f),
+                Found(400.0, 100.0, 50.0, 60.0, 0.75f),
             ),
         )
-        assertEquals(2, merged.size)
-        val face = merged.first { it.x < 300 }
-        close(100.0, face.x)
-        close(98.0, face.y)
-        close(56.0, face.w)
-        close(63.0, face.h)
+        assertEquals(listOf(Found(100.0, 100.0, 50.0, 60.0, 0.9f), Found(400.0, 100.0, 50.0, 60.0, 0.75f)), kept)
     }
 
     @Test
@@ -159,20 +233,13 @@ class FaceFinderTest {
     }
 
     @Test
-    fun `finding asks every pass and stops when called off`() {
-        val raster = Raster(800, 600, IntArray(800 * 600))
+    fun `finding tells how far it is, never going back, and stops when called off`() {
+        val raster = Raster(2000, 1500, IntArray(2000 * 1500))
+        val heard = mutableListOf<Float>()
+        FaceFinder.find(raster, { outputs() }, progress = { heard += it })
+        assertTrue(heard.zipWithNext().all { (a, b) -> b >= a } && heard.last() == 1f)
         var asked = 0
-        val none = { _: FloatArray ->
-            asked++
-            listOf(8, 16, 32).flatMap { s ->
-                val n = (640 / s) * (640 / s)
-                listOf("cls_$s" to FloatArray(n), "obj_$s" to FloatArray(n), "bbox_$s" to FloatArray(n * 4), "kps_$s" to FloatArray(n * 10))
-            }.toMap()
-        }
-        assertTrue(FaceFinder.find(raster, none).isEmpty())
-        assertEquals(FaceFinder.passes(800, 600).size, asked)
-        asked = 0
-        FaceFinder.find(raster, none, cancelled = { asked >= 3 })
+        FaceFinder.find(raster, { asked++; outputs() }, cancelled = { asked >= 3 })
         assertEquals(3, asked)
     }
 }

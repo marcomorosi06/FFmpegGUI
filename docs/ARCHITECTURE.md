@@ -355,7 +355,7 @@ What is done to it is `ImageEdit` (`core/model/ImageEdit.kt`) plus, for the
 turn, mirrors and crop, the whole video's `Effects`; texts and stickers are the
 project's own texts and pictures (whole video, no clock). In order:
 
-0. the faces covered (`ImageEdit.faces`, see Faces covered), on the photo as
+0. the parts covered (`ImageEdit.faces`, see Parts covered), on the photo as
    it comes, before anything else;
 1. geometry: mirrors, quarter turn, keystone (`perspective`), straighten
    (`rotate`, keeping the largest part of the same shape that the turned
@@ -3375,12 +3375,16 @@ animates the texts and pictures (composed at their values on the clock), the
 clip's framing (a layer scaled and moved while drawing), its colours and the
 volumes (`ClipLevels.gainAt`, `PreviewSound.volumeAt`).
 
-## Faces covered
+## Parts covered, and faces
 
-The photo editor's Faces tool (`ImageTool.FACES`, `FacePanels.kt`; a photo,
-not a frame of a video) covers the faces of the picture: blurred, in blocks
-or in black (`CoverStyle`). Pure and tested in the core: the search
-(`core/faces/FaceFinder`) and the cover (`core/image/FaceCoverStage.kt`).
+The photo editor's Cover tool (`ImageTool.COVER`, `CoverPanels.kt`; a photo,
+not a frame of a video) covers parts of the picture, a face, a number plate, a
+name: blurred, in blocks or under a colour (`CoverStyle`). They are drawn by
+hand (`CoverArea`, its `CoverShape` an ellipse, a rectangle or a brush
+stroke); the faces are added when asked for. The edit keeps its first name,
+`ImageEdit.faces` (`FaceCover`), so that older projects open as they were.
+Pure and tested in the core: the search (`core/faces/FaceFinder`) and the
+cover (`core/image/FaceCoverStage.kt`).
 
 **The model** (`faces/FaceModel`, `faces/FaceEngine`). YuNet 2023mar
 (Wei Wu, Hanyang Peng, Shiqi Yu; OpenCV Zoo, MIT), the one model inside the
@@ -3392,57 +3396,83 @@ otherwise); `scripts/check-model-pins.py` checks the asset against the pin,
 Runtime and the ModelGate like every model, and goes as soon as a search is
 done. Nothing is kept of a search but the areas, in the picture's edit.
 
-**Looking** (`FaceFinder`). YuNet sees 640 x 640 and finds faces from about
-ten pixels to a few hundred; a photo is far larger, its faces anything from a
-few pixels in a crowd to the whole frame, upright or not. So the picture (as
-FFmpeg reads it: the still is an upright PNG, decoded at most 4096 pixels
-long) is looked at many times (`passes`): whole at 640 and at 320, each turned
-the four ways; then in tiles of 640 that overlap by 128, at 1280, 2560 and so
-on up to its own size, turned the four ways up to 1280, on either side up to
-2560, upright beyond. Each level is shrunk once by averaging (`shrink`: no
-pixel skipped, so a small face is not lost between samples) and turned once
-for all its tiles. YuNet's input is blue, green and red planes of 0..255,
-black beyond the picture; its outputs are decoded as OpenCV's FaceDetectorYN
-decodes them (`decode`: score the square root of class and object, boxes from
-each stride's grid; checked against FaceDetectorYN, the same boxes), kept
-from a score of 0.6 (lower than usual: a patch covered for nothing costs less
-than a face left bare), brought back through the tile, the turn and the
-scale (`backToPicture`), and merged (`merged`): finds that overlap (IoU over
-0.3) or lie mostly inside one another (a face cut by a tile's edge) become
-one, the box growing to hold them all. Each face becomes an ellipse 1.7 times
-its box on each axis (`coverAreas`: hair, ears, chin), as fractions of the
-photo. A 4000 x 3000 photo takes 140 looks. Searched again, what was drawn by
-hand stays and a face uncovered by hand stays bare (`refound`).
+**Looking** (`FaceFinder.find`). YuNet sees 640 x 640 and finds faces from
+about ten pixels to the whole of it. The picture (as FFmpeg reads it: the
+still is an upright PNG, decoded at most 4096 pixels long) is looked at only
+as closely as its faces ask for: whole at 640 first, one look; when a face
+found is smaller than 40 pixels there, in tiles of 640 that overlap by 128 at
+twice the size, then four times and so on up to its own, until a level finds
+none that small; with no face at all, on its sides and upside down, then in
+tiles up to 2560. Looked for again, the whole picture is turned every way
+round too (`everyWay`): people lying down among others standing. Each level
+is shrunk once by averaging (`shrink`: no pixel skipped) and turned once for
+all its tiles. YuNet's input is blue, green and red planes of 0..255, black
+beyond the picture; its outputs are decoded as OpenCV's FaceDetectorYN
+decodes them (`decode`), kept from a score of 0.7, brought back through the
+tile, the turn and the scale (`backToPicture`). A face cut by a tile's inner
+edge is dropped (`cut`): it lies whole in the next tile, or was found a level
+before. One found several times is kept once, its best scored box
+(`distinct`), never the union of them, which grew. Each face becomes an
+ellipse 1.5 times its box on each axis (`coverAreas`: it holds the box's
+corners).
+
+Measured with the real model on 4000 x 3000 pictures made of one photo of six
+faces, at several sizes (two threads of a desktop processor; a phone's times
+are in the log, tag `FaceEngine`):
+
+| Faces, pixels of the photo | Looks (before: 140) | Found (before) | Box, times the face's (before) |
+|---|---|---|---|
+| 300 | 1 | 6 of 6 (5) | 1.01 (1.69) |
+| 100 | 27 | 6 of 6 (5) | 1.02 (1.29) |
+| 50 | 78 | 54 of 54 (51) | 1.03 (1.39) |
+| 25 | 78 | 216 of 216 (213) | 1.00 (1.30) |
+
+Over those 282 faces, one area was found with no face in it, against 27
+before. XNNPACK runs it where it can (`AiKernels`), as every model in floating
+point.
 
 **Covering** (`ImageStage.FaceCover`, the first step of `imageStages`,
 before the geometry: the areas lie on the photo itself, and no turn, crop,
-straighten or look can bring a face back; the preview's renderer keeps it with
-the geometry, `LiftHole.sourcePoint` steps over it). Each area, one after
-another, in a box around it: `crop`, then the cover (`boxblur` of a radius of
-0.35 of the ellipse's shorter half-axis, three times; `pixelize` in blocks of
-a sixth of its shorter axis; or `lutrgb` to black), then `geq` gives it an
-alpha whole inside the ellipse that fades out over 0.15 of its size beyond it,
-and `overlay` (straight alpha, in RGB) lays it back. The area is always
-covered in full: the fade only softens the edge outside it. The port does the
-same in the same order, boxblur as FFmpeg's own code (`boxblurExact`: rows
-then columns, a 16.16 running sum, edges mirrored), the alpha as geq computes
-it, the blend as overlay's (FAST_DIV255): equal to FFmpeg 9.0.3 in every
-pixel, for every style (`FaceCoverTest`). The cover reaches every file made
-of the picture (SVG, text art and the canvas included). It is plain picture
-filters: the model only says where faces are, so nothing is marked as made
-with AI.
+straighten or look can bring them back; the preview's renderer keeps it with
+the geometry, `LiftHole.sourcePoint` steps over it). Each area is a
+`CoverPiece`, a brush stroke a few of them (`CoverStroke`: its way simplified
+to within 0.08 of its radius and drawn as much wider, ten lines a piece, so
+that each piece's box and sum stay small). Each piece, one after another, in
+a box around it: `crop`, then the cover (`boxblur` of a radius of 0.35 of the
+area's shorter half side, three times; `pixelize` in blocks of a sixth of its
+shorter side; or `lutrgb` to the colour), then `geq` gives it an alpha whole
+inside the shape, and `overlay` (straight alpha, in RGB) lays it back. The
+alpha fades out beyond the shape: over 0.15 of an ellipse's size or of a
+stroke's radius, 0.04 of a rectangle's, whose sides stay sharp. The area is
+always covered in full: the fade only softens the edge outside it. The blur
+and the blocks of a stroke are sized by the whole of it (`half`): a face
+rubbed over with a thin brush is blurred as a face, not as the brush. The
+port does the same in the same order, boxblur as FFmpeg's own code
+(`boxblurExact`: rows then columns, a 16.16 running sum, edges mirrored), the
+alpha as geq computes it, the blend as overlay's (FAST_DIV255): equal to
+FFmpeg in every pixel, for every shape and style (`FaceCoverTest`; 240 random
+covers of up to 160 points compared with FFmpeg 9.0.2, none different). The
+cover reaches every file made of the picture (SVG, text art and the canvas
+included). It is plain picture filters: the model only says where faces are,
+so nothing is marked as made with AI.
 
-**The tool.** Opened on a photo not looked at yet, the search starts at once,
-a band of the theme's colour sweeping the picture and a wavy bar in the panel
-filling as it goes, and the faces found are covered as one step of undo.
-While it is open the photo shows as it comes (no turn, mirror, keystone,
-straighten, crop, canvas, border, corners, texts or stickers), where the
-areas lie; each area shows its outline, whole in the theme's colour while
-covered, dashed while left bare (`FaceAreasLayer`). A tap in an area uncovers
-it or covers it again (one drawn by hand goes); a drag draws a new area from
-corner to corner; two fingers zoom. TalkBack reads how many are covered and
-offers each area's cover or uncover as an action. The panel: how many are
-covered, the three ways as tiles, Find again, Remove.
+**The tool.** While it is open the photo shows as it comes (no turn, mirror,
+keystone, straighten, crop, canvas, border, corners, texts or stickers), where
+the areas lie (`CoverAreasLayer`). A drag draws the shape chosen; from inside
+an area it moves it, from a corner of the one picked up it resizes it, the
+corner across staying put (`CoverArea.movedBy`, `inBox`: a stroke's points go
+with it), the picture following. With the brush a drag always paints, but on
+the area picked up, which it moves. A tap picks an area up or puts it down; two
+fingers zoom, and put back what the first had begun to change. A whole drag is
+one step of undo. An ellipse or a rectangle just drawn is picked up at once; a
+stroke is not, as another often follows. The panel: the three shapes (and the
+brush's size), the three ways as tiles (and the fill's colour), Find faces,
+and Delete for the area picked up or Remove all. Nothing is looked for until
+Find faces is tapped; a band of the theme's colour then sweeps the picture,
+and the faces found are added as one step of undo, but for one whose middle
+lies in an area already there (`FaceCover.withFound`). Tapped again, it looks
+every way round too. TalkBack reads how many areas are covered and offers to
+delete each.
 
 ### Faces in a video
 
@@ -3485,18 +3515,24 @@ Checked with FFmpeg 9.0.3: two clips of one file, a textured box moving
 
 **Finding them** (`FaceEngine.findInClip`). The Faces tool of a clip of
 footage (`EditorTool.FACES`, `VideoFacePanels.kt`; a picture clip has no
-such tool) looks at the part of the file the clip plays as it opens, when it
-was not looked at yet: a frame every 100 ms (`FrameGrabber`, upright as FFmpeg
-reads it, at most 1280 long), each looked at with `FaceFinder.videoPasses`
-(whole at 640, upright and on either side, then tiles at 1280: fewer looks
-than a photo's, as a track holds a face between frames), the faces joined by
-`FaceTracker`; one step of undo. The part looked at is kept
+such tool) is in the clip's row of tools and in the whole video's, from which
+it opens on the clip under the playhead (the next one of footage when that is
+a picture). It looks at the part of the file the clip plays as it opens, when it
+was not looked at yet: a frame every 250 ms (`FrameGrabber`, upright as FFmpeg
+reads it, at most 1280 long), whole in one look (`FaceFinder.findInFrame`),
+and in tiles at 1280 too once a second and all along while its faces are small
+(`closeLook`). Where a face came, went or moved by 0.4 of its size since the
+frame before, the frame halfway is looked at too (`FaceTracker.needsBetween`):
+elsewhere the straight line between two keys is where the face is. The faces
+are joined by `FaceTracker`; one step of undo. The part looked at is kept
 (`VideoFaces.searchedFromMs`, `searchedToMs`): a clip made longer since shows
 it in its panel. Found again, the style, the areas drawn by hand and a face
-uncovered by hand are kept (`researched`).
+uncovered by hand are kept (`researched`). The log (tag `FaceEngine`) says how
+many frames and looks a search took, and how much of its time was the model's:
+the rest is mostly the phone decoding exact frames.
 
 **Reviewing them** (`FaceReviewDialog`). Full screen: the clip's frame at the
-slider's time with the faces there outlined as in the photo editor (a tap
+slider's time with the faces there outlined (`FaceAreasLayer`: a tap
 uncovers a face, or covers it again, all along its track; a drag draws an area
 covered all along the clip, `withStaticTrack`), each face's span on a strip,
 and a row with a switch for each face (a tap on it goes to its first moment).

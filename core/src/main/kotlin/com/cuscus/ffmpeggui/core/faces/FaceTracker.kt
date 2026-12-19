@@ -33,6 +33,21 @@ object FaceTracker {
     /** The faces found on one frame, at [ms] of the clip's file, in the pixels of a [width] x [height] frame. */
     data class Sample(val ms: Long, val faces: List<Found>, val width: Int, val height: Int)
 
+    /** A face that moved this much of its size between two frames is looked for between them too. */
+    private const val MOVED = 0.4
+
+    /**
+     * Whether the frame halfway from [a] to [b] is worth a look: a face came,
+     * went, or moved far enough that a straight line between the two may
+     * leave it. Otherwise the line its track draws is where it is.
+     */
+    fun needsBetween(a: Sample, b: Sample): Boolean {
+        fun settled(face: Found, others: List<Found>): Boolean = others.any { other ->
+            likeness(face, other) > 0.0 && shift(face, other) < MOVED
+        }
+        return a.faces.any { !settled(it, b.faces) } || b.faces.any { !settled(it, a.faces) }
+    }
+
     private class Open(val keys: MutableList<FaceKey>, var last: Found, var lastMs: Long)
 
     /** The tracks of [samples]. */
@@ -78,10 +93,13 @@ object FaceTracker {
         val ih = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
         val iou = if (iw > 0 && ih > 0) iw * ih / (a.area + b.area - iw * ih) else 0.0
         if (iou > SAME_IOU) return 1.0 + iou
-        val size = max(max(a.w, a.h), max(b.w, b.h))
-        val distance = hypot((a.x + a.w / 2) - (b.x + b.w / 2), (a.y + a.h / 2) - (b.y + b.h / 2)) / size
+        val distance = shift(a, b)
         return if (distance < NEAR) 1.0 - distance / NEAR else 0.0
     }
+
+    /** How far apart the middles of [a] and [b] are, in face sizes. */
+    private fun shift(a: Found, b: Found): Double =
+        hypot((a.x + a.w / 2) - (b.x + b.w / 2), (a.y + a.h / 2) - (b.y + b.h / 2)) / max(max(a.w, a.h), max(b.w, b.h))
 
     /** The key of [face] found on [sample]: its area to cover, as the photo's (see FaceFinder.coverAreas). */
     private fun key(face: Found, sample: Sample): FaceKey {

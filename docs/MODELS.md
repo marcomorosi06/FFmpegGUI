@@ -46,7 +46,7 @@ drift apart.
 
 | Feature | Model | Made by | Licence of the model | ONNX file by | Served from |
 |---|---|---|---|---|---|
-| Faces covered (photo editor) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
+| Faces covered (photos and videos) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
 | Subtitles from speech | Parakeet TDT 0.6B v3 | NVIDIA | CC BY 4.0 | sherpa-onnx (int8) | **this repository's releases** (sherpa-onnx's files, unchanged) |
 | Cut-out, Fast | U2-NetP | Xuebin Qin et al. | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
 | Cut-out, Precise | IS-Net (general use) | Xuebin Qin et al. (DIS) | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
@@ -500,7 +500,7 @@ unchanged as `assets/models/yunet/face_detection_yunet_2023mar.onnx`:
   AGPL-3.0 with all trained weights: both left out (below).
 - The model only says where faces are. The cover itself is plain picture
   filters (blur, blocks, fill), so the file is not marked as made with AI
-  (see ARCHITECTURE.md, Faces covered).
+  (see ARCHITECTURE.md, Parts covered, and faces).
 
 ## Files published by others, which the app points to
 

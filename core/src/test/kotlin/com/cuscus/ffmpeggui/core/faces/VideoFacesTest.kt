@@ -56,6 +56,16 @@ class VideoFacesTest {
     }
 
     @Test
+    fun `the frame between two is looked at where a face comes, goes or runs`() {
+        fun at(ms: Long, vararg x: Double) = FaceTracker.Sample(ms, x.map { Found(it, 100.0, 50.0, 50.0, 0.9f) }, 1280, 720)
+        assertFalse(FaceTracker.needsBetween(at(0), at(250)))
+        assertFalse(FaceTracker.needsBetween(at(0, 100.0), at(250, 110.0)))
+        assertTrue(FaceTracker.needsBetween(at(0, 100.0), at(250, 130.0)))
+        assertTrue(FaceTracker.needsBetween(at(0), at(250, 100.0)))
+        assertTrue(FaceTracker.needsBetween(at(0, 100.0, 600.0), at(250, 100.0)))
+    }
+
+    @Test
     fun `a box holds every place the face takes over its step`() {
         val box = FaceMasks.boxOver(track, 1_400, 1_600)!!
         assertEquals(0.28 - 0.05, box[0], 1e-6)

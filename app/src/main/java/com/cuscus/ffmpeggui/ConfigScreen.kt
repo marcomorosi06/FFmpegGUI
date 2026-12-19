@@ -1199,6 +1199,19 @@ fun ConfigScreen(
         }
     }.toSet()
     var addSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // Faces are a clip's: from the whole video's row the tool opens on the clip under the
+    // playhead, or when that is a picture on the next clip of footage (or the first one).
+    val footageClips = playingClips.filter { clip -> sources.firstOrNull { it.id == clip.sourceId }?.isStill == false }
+    val facesHere = if (footageClips.isEmpty()) {
+        null
+    } else {
+        ToolbarItem(EditorTool.FACES.labelRes, EditorTool.FACES.icon, enabled = !isManualMode, family = EditorTool.FACES.family, key = EditorTool.FACES.name) {
+            val footage = footageClips.map { it.id }.toSet()
+            val here = playingClips.indexOfFirst { it.id == clipAtPlayhead }.coerceAtLeast(0)
+            val clip = playingClips.drop(here).firstOrNull { it.id in footage } ?: footageClips.first()
+            openTool(EditorTool.FACES, clip.id)
+        }
+    }
     val wholeRow = if (audioMode) audioWholeItems else listOfNotNull(
         splitHere,
         freezeHere,
@@ -1225,6 +1238,7 @@ fun ConfigScreen(
         item(EditorTool.COLOR, null),
         item(EditorTool.DETAILS, null),
         item(EditorTool.KEY, null),
+        facesHere,
         // A GIF holds no HDR.
         if (gifMode) null else item(EditorTool.HDR, null),
         item(EditorTool.STABILIZE, null),

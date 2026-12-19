@@ -8,6 +8,8 @@ import com.cuscus.ffmpeggui.core.model.ColorKey
 import com.cuscus.ffmpeggui.core.model.ColorSettings
 import com.cuscus.ffmpeggui.core.model.Compressor
 import com.cuscus.ffmpeggui.core.model.CoverArea
+import com.cuscus.ffmpeggui.core.model.CoverPoint
+import com.cuscus.ffmpeggui.core.model.CoverShape
 import com.cuscus.ffmpeggui.core.model.CoverStyle
 import com.cuscus.ffmpeggui.core.model.FaceCover
 import com.cuscus.ffmpeggui.core.model.FaceKey
@@ -934,6 +936,7 @@ object ModelJson {
         put("faces", e.faces) { f ->
             jsonObject {
                 put("style", f.style)
+                put("color", f.color)
                 putList("areas", f.areas) { a ->
                     jsonObject {
                         put("cx", a.cx)
@@ -942,6 +945,16 @@ object ModelJson {
                         put("ry", a.ry)
                         put("on", a.on)
                         put("added", a.added)
+                        if (a.shape != CoverShape.ELLIPSE) put("shape", a.shape)
+                        if (a.radius != 0f) put("radius", a.radius)
+                        if (a.points.isNotEmpty()) {
+                            putList("points", a.points) { p ->
+                                jsonObject {
+                                    put("x", p.x)
+                                    put("y", p.y)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1022,10 +1035,16 @@ object ModelJson {
                                 ry = a.float("ry", 0f),
                                 on = a.bool("on", true),
                                 added = a.bool("added", false),
+                                shape = a.enum("shape", CoverShape.ELLIPSE),
+                                points = a.list("points", emptyList()) { item ->
+                                    (item as? Json.Obj)?.let { p -> CoverPoint(p.float("x", 0f), p.float("y", 0f)) }
+                                },
+                                radius = a.float("radius", 0f),
                             )
                         }
                     },
                     style = f.enum("style", CoverStyle.BLUR),
+                    color = f.int("color", 0x000000),
                 )
             },
             hdr = o.objOrNull("hdr", d.hdr) { h ->

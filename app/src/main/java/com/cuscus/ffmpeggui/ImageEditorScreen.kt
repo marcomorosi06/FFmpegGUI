@@ -46,7 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.FaceRetouchingOff
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BorderOuter
@@ -138,6 +138,7 @@ import com.cuscus.ffmpeggui.core.image.pictureSize
 import com.cuscus.ffmpeggui.core.model.PictureCanvas
 import com.cuscus.ffmpeggui.core.vector.VectorImage
 import com.cuscus.ffmpeggui.core.image.roundsCorners
+import com.cuscus.ffmpeggui.core.model.CoverShape
 import com.cuscus.ffmpeggui.core.model.CropRect
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.ImageBorder
@@ -225,8 +226,8 @@ internal enum class ImageTool(@StringRes val labelRes: Int, val icon: ImageVecto
     KEY(R.string.tool_key, Icons.Rounded.ContentCut, ToolFamily.PICTURE),
     // What is painted over goes, filled in with what should be behind it.
     ERASE(R.string.tool_magic_erase, Icons.Rounded.AutoFixHigh, ToolFamily.PICTURE),
-    // The faces found and covered, on the photo itself.
-    FACES(R.string.image_tool_faces, Icons.Rounded.FaceRetouchingOff, ToolFamily.PICTURE),
+    // Parts of the photo covered (a face, a number plate), on the photo itself.
+    COVER(R.string.image_tool_cover, Icons.Rounded.BlurOn, ToolFamily.PICTURE),
     DRAW(R.string.image_tool_draw, Icons.Rounded.Brush, ToolFamily.OVERLAY),
     // Every text and sticker of the picture, in their stacking order.
     LAYERS(R.string.image_tool_layers, Icons.Rounded.Layers, ToolFamily.OVERLAY),
@@ -421,22 +422,22 @@ fun ImageEditorScreen(
 
     // -- What the picture looks like, made off the main thread -----------------------------
     val cropping = selectedTool == ImageTool.CROP
-    // Covering faces: the photo as it comes (no turn, mirror, keystone, straighten nor crop),
+    // Covering parts of it: the photo as it comes (no turn, mirror, keystone, straighten nor crop),
     // where the areas lie.
-    val coveringFaces = selectedTool == ImageTool.FACES && !isVideo
+    val covering = selectedTool == ImageTool.COVER && !isVideo
     // While cropping, the whole (turned, straightened) picture shows under the crop frame.
     val viewEffects = when {
-        coveringFaces -> Effects()
+        covering -> Effects()
         cropping -> wholeEffects.copy(crop = null)
         else -> wholeEffects
     }
-    // The picture's own canvas, while it shows (cropping, covering faces and comparing show the picture alone).
-    val shownCanvas = imageEdit.canvas?.sane()?.takeIf { !cropping && !comparing && !coveringFaces }
+    // The picture's own canvas, while it shows (cropping, covering and comparing show the picture alone).
+    val shownCanvas = imageEdit.canvas?.sane()?.takeIf { !cropping && !comparing && !covering }
     // Saved as an SVG, with the shapes tool open: the picture traced, shown over it.
     val tracing = format == OutputFormat.SVG && selectedTool == ImageTool.TRACE
     // The cut-out as the chosen format holds it (white instead of transparency for JPG and BMP).
     val shownEdit = imageEdit.keyFor(format)
-    val viewEdit = if (coveringFaces) shownEdit.copy(perspectiveH = 0f, perspectiveV = 0f, straightenDegrees = 0f) else shownEdit
+    val viewEdit = if (covering) shownEdit.copy(perspectiveH = 0f, perspectiveV = 0f, straightenDegrees = 0f) else shownEdit
     val currentLook by rememberUpdatedState(viewEdit.look() to viewEffects.geometry())
     // The last picture stays on screen while the next one is made (a new frame, a slider
     // moving). Every picture is finished and shown: while a slider moves, the next one is
@@ -745,8 +746,8 @@ fun ImageEditorScreen(
         if (imageEdit.canvas == null) item(ImageTool.HDR) else null,
         item(ImageTool.KEY),
         item(ImageTool.ERASE),
-        // A photo's faces (a frame of a video moves: not here).
-        if (!isVideo) item(ImageTool.FACES) else null,
+        // On a photo (what is in a frame of a video moves: not here).
+        if (!isVideo) item(ImageTool.COVER) else null,
         ToolbarItem(R.string.tool_text, Icons.Rounded.Title, enabled = !isManualMode, family = ToolFamily.OVERLAY, onClick = addText),
         ToolbarItem(R.string.image_tool_sticker, Icons.Rounded.AddPhotoAlternate, enabled = !isManualMode, family = ToolFamily.OVERLAY) {
             if (stickerShelf != null) stickerSheetOpen = true else stickerPicker.launch(arrayOf("image/*"))
@@ -876,46 +877,67 @@ fun ImageEditorScreen(
     val refineEngine = LocalSubjectCut.current?.refine
     val openSmartFeatures = LocalSubjectCut.current?.onOpenSmartFeatures
     val lifter = remember(refineEngine) { refineEngine?.let { com.cuscus.ffmpeggui.cutout.SubjectLifter(context, it) } }
-    // -- Faces covered: found as the tool opens, changed over the picture -------------------------
+    // -- Parts covered: drawn over the picture, its faces added when asked for --------------------
     val faceEngine = com.cuscus.ffmpeggui.faces.LocalFaceEngine.current
     val faceScope = rememberCoroutineScope()
     var faceSearching by remember(source?.uri) { mutableStateOf(false) }
     var faceProgress by remember(source?.uri) { mutableFloatStateOf(0f) }
-    var faceFailed by remember(source?.uri) { mutableStateOf(false) }
+    var faceResult by remember(source?.uri) { mutableStateOf<FaceSearchResult?>(null) }
+    var coverShape by rememberSaveable { mutableStateOf(CoverShape.ELLIPSE) }
+    var coverBrush by rememberSaveable { mutableFloatStateOf(DEFAULT_COVER_BRUSH) }
+    var coverPicked by remember(source?.uri) { mutableStateOf<Int?>(null) }
+    // Put down when the tool closes, or when an undo takes the area away.
+    LaunchedEffect(covering, imageEdit.faces?.areas?.size) {
+        if (!covering || (coverPicked ?: 0) >= (imageEdit.faces?.areas?.size ?: 0)) coverPicked = null
+    }
+    fun editCover(key: String?, change: (FaceCover) -> FaceCover) = onImageEdit(key) { it.copy(faces = change(it.faces ?: FaceCover())) }
+    val deleteCover: (Int) -> Unit = { index ->
+        coverPicked = null
+        editCover(null) { c -> c.copy(areas = c.areas.filterIndexed { i, _ -> i != index }) }
+    }
     val findFaces: () -> Unit = findFaces@{
         val uri = source?.takeIf { described && !isVideo }?.uri ?: return@findFaces
         val engine = faceEngine ?: return@findFaces
         if (faceSearching) return@findFaces
+        // Looked for again, the photo is turned every way round too: for a face on its side the first look left out.
+        val everyWay = faceResult != null
         faceSearching = true
-        faceFailed = false
+        faceResult = null
         faceProgress = 0f
+        coverPicked = null
         faceScope.launch {
             try {
-                val found = engine.find(uri) { done -> faceProgress = done }
-                // One step of undo; what was drawn by hand, and a face uncovered by hand, kept.
-                onImageEdit(null) { it.copy(faces = refound(it.faces, found)) }
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                val found = engine.find(uri, everyWay) { done -> faceProgress = done }
+                // One step of undo; a face already under an area (moved, resized, drawn) is left to it.
+                if (found.isNotEmpty()) editCover(null) { it.withFound(found) }
+                faceResult = if (found.isEmpty()) FaceSearchResult.NONE else FaceSearchResult.FOUND
+                haptic.performHapticFeedback(if (found.isEmpty()) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("Faces", "Could not look for faces", e)
-                faceFailed = true
+                android.util.Log.w("Cover", "Could not look for faces", e)
+                faceResult = FaceSearchResult.FAILED
                 haptic.performHapticFeedback(HapticFeedbackType.Reject)
             } finally {
                 faceSearching = false
             }
         }
     }
-    // Opened on a photo not looked at yet: its faces are looked for, and covered, at once.
-    LaunchedEffect(coveringFaces) {
-        if (coveringFaces && imageEdit.faces == null && !isManualMode) findFaces()
-    }
-    val faceLayer = if (coveringFaces) {
-        FaceLayer(
+    val coverLayer = if (covering && !isManualMode) {
+        CoverLayer(
             areas = imageEdit.faces?.areas.orEmpty(),
+            shape = coverShape,
+            brush = coverBrush,
+            selected = coverPicked,
             searching = faceSearching,
-            onToggle = { index -> onImageEdit(null) { e -> e.faces?.let { e.copy(faces = toggled(it, index)) } ?: e } },
-            onAdd = { area -> onImageEdit(null) { e -> e.copy(faces = (e.faces ?: FaceCover()).let { it.copy(areas = it.areas + area) }) } },
+            onSelect = { index -> coverPicked = index },
+            onAdd = { area ->
+                // What was just drawn can be adjusted at once; a stroke is followed by others.
+                if (area.shape != CoverShape.BRUSH) coverPicked = imageEdit.faces?.areas?.size ?: 0
+                editCover(null) { it.copy(areas = it.areas + area) }
+            },
+            onChange = { key, index, area -> editCover(key) { c -> c.copy(areas = c.areas.mapIndexed { i, a -> if (i == index) area else a }) } },
+            onDelete = deleteCover,
         )
     } else {
         null
@@ -1163,9 +1185,9 @@ fun ImageEditorScreen(
                 picture = if (comparing) original else hdrPicture ?: rendered,
                 zones = zoneTint?.takeIf { showZones && selectedTool == ImageTool.HDR && !comparing && !cropping },
                 failed = source == null || loadFailed,
-                border = if (comparing || cropping || coveringFaces) null else imageEdit.border,
+                border = if (comparing || cropping || covering) null else imageEdit.border,
                 // The corners as the export rounds them; the whole picture while cropping.
-                corners = if (comparing || cropping || coveringFaces) 0f else imageEdit.corners,
+                corners = if (comparing || cropping || covering) 0f else imageEdit.corners,
                 cornerFill = imageEdit.cornerFillFor(format)?.let { Color(0xFF000000L or it.toLong()) },
                 canvas = shownCanvas,
                 vector = traced.first.takeIf { tracing && shownCanvas == null },
@@ -1179,7 +1201,7 @@ fun ImageEditorScreen(
                         else -> Color(fill or 0xFF000000L)
                     }
                 },
-                showOverlays = !comparing && !cropping && !coveringFaces,
+                showOverlays = !comparing && !cropping && !covering,
                 // A cut-out shows a checkerboard through it, and so does a picture's own transparency.
                 transparent = (sourceAlpha != null) || (!comparing && shownEdit.isTransparent),
                 crop = if (cropping) wholeEffects.crop ?: CropRect() else null,
@@ -1198,7 +1220,7 @@ fun ImageEditorScreen(
                 brush = brush,
                 onStroke = onAddStroke,
                 lift = pictureLift,
-                faces = faceLayer.takeIf { !comparing },
+                cover = coverLayer.takeIf { !comparing },
                 // Above the selected sticker's actions while they show (the note would sit under them).
                 noteBottom = noteBottom,
                 modifier = Modifier
@@ -1544,15 +1566,29 @@ fun ImageEditorScreen(
                         onOpacity = { opacity -> onUpdateImage(sticker.id, "opacity") { it.copy(opacity = opacity) } },
                     )
                 }
-                ImageTool.FACES -> FacesPanel(
+                ImageTool.COVER -> CoverPanel(
                     cover = imageEdit.faces,
+                    shape = coverShape,
+                    brush = coverBrush,
+                    selected = coverPicked != null,
                     searching = faceSearching,
                     progress = faceProgress,
-                    failed = faceFailed,
-                    enabled = !isManualMode && faceEngine != null && !isVideo,
-                    onStyle = { style -> onImageEdit(null) { e -> e.copy(faces = (e.faces ?: FaceCover()).copy(style = style)) } },
-                    onFindAgain = findFaces,
-                    onRemove = { onImageEdit(null) { it.copy(faces = null) } },
+                    result = faceResult,
+                    enabled = !isManualMode && !isVideo,
+                    canFind = faceEngine != null,
+                    onShape = { shape ->
+                        coverShape = shape
+                        coverPicked = null
+                    },
+                    onBrush = { coverBrush = it },
+                    onStyle = { style -> editCover(null) { it.copy(style = style) } },
+                    onColor = { color -> editCover(null) { it.copy(color = color) } },
+                    onFind = findFaces,
+                    onDelete = { coverPicked?.let(deleteCover) },
+                    onClear = {
+                        coverPicked = null
+                        editCover(null) { it.copy(areas = emptyList()) }
+                    },
                 )
                 ImageTool.ERASE -> source?.takeIf { described && !isVideo }?.let { picture ->
                     com.cuscus.ffmpeggui.erase.MagicEraseContent(picture.uri, enabled = !isManualMode) { erased ->
@@ -1819,8 +1855,8 @@ private fun PictureStage(
     lift: PictureLift? = null,
     /** Room kept under the long press's note: the selected sticker's actions sit there. */
     noteBottom: androidx.compose.ui.unit.Dp = 12.dp,
-    /** The faces tool's areas over the picture, and their touches; null: closed. */
-    faces: FaceLayer? = null,
+    /** The cover tool's areas over the picture, and their touches; null: closed. */
+    cover: CoverLayer? = null,
     modifier: Modifier = Modifier,
 ) {
     val zoom = rememberStageZoom()
@@ -2013,8 +2049,8 @@ private fun PictureStage(
                     if (lift != null) {
                         LiftEffects(lift = lift, modifier = Modifier.fillMaxSize())
                     }
-                    if (faces != null) {
-                        FaceAreasLayer(layer = faces, modifier = Modifier.fillMaxSize())
+                    if (cover != null) {
+                        CoverAreasLayer(layer = cover, modifier = Modifier.fillMaxSize())
                     }
                     if (crop != null) {
                         CropOverlay(

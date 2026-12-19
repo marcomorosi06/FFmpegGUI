@@ -6,4 +6,4 @@
 * Export redrawn: up to 8K, any frame rate, more bitrates
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
 * Smooth seeking: a key frame every two seconds
-* Faces covered in photos and videos
+* Cover parts of photos, faces in videos

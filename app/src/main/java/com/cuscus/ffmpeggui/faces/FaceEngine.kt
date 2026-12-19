@@ -30,7 +30,7 @@ import kotlin.math.max
 /**
  * Finds the faces of a photo with [FaceModel] (YuNet, through ONNX Runtime on
  * the processor) and gives the areas to cover (`core.faces.FaceFinder` does
- * the looking: every size, every way round, in tiles).
+ * the looking: whole, and closer only where the faces are small).
  *
  * The model goes through the app's ModelGate like every other: loaded for a
  * search, alone in memory, let go of as soon as the search is done. Nothing
@@ -56,23 +56,20 @@ class FaceEngine(context: Context) {
 
     /**
      * The areas to cover on the picture at [uri] (as FFmpeg and the preview read
-     * it), as fractions of it. [progress] hears the share done, on any thread.
+     * it), as fractions of it. [everyWay]: looked at on its sides and upside down
+     * too, whatever is found upright. [progress] hears the share done, on any thread.
      */
-    suspend fun find(uri: Uri, progress: (Float) -> Unit = {}): List<CoverArea> = withContext(Dispatchers.Default) {
+    suspend fun find(uri: Uri, everyWay: Boolean = false, progress: (Float) -> Unit = {}): List<CoverArea> = withContext(Dispatchers.Default) {
         val picture = decode(uri) ?: throw Unreadable()
-        val raster = try {
-            val pixels = IntArray(picture.width * picture.height)
-            picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
-            Raster(picture.width, picture.height, pixels)
-        } finally {
-            picture.recycle()
-        }
+        val raster = pixelsOf(picture)
         val context = currentCoroutineContext()
         slot.run {
             val model = loaded ?: load().also { loaded = it }
             val started = SystemClock.elapsedRealtime()
-            val found = FaceFinder.find(raster, { input -> run(model, input) }, progress, cancelled = { !context.isActive })
-            Log.i(TAG, "${FaceFinder.passes(raster.width, raster.height).size} looks in ${SystemClock.elapsedRealtime() - started} ms")
+            var looks = 0
+            val detect = { input: FloatArray -> looks++; run(model, input) }
+            val found = FaceFinder.find(raster, detect, progress, cancelled = { !context.isActive }, everyWay = everyWay)
+            Log.i(TAG, "${raster.width} x ${raster.height}: $looks looks in ${SystemClock.elapsedRealtime() - started} ms")
             FaceFinder.coverAreas(found, raster.width, raster.height)
         }
     }
@@ -80,42 +77,66 @@ class FaceEngine(context: Context) {
     /**
      * The faces of the part [fromMs]..[toMs] of the video at [uri] (its file's
      * milliseconds), as tracks: a frame every [SAMPLE_MS] (upright, as FFmpeg
-     * reads it, at most [VIDEO_SIDE] long) looked at with the video's looks
-     * (FaceFinder.videoPasses), the faces joined by FaceTracker. [progress]
+     * reads it, at most [VIDEO_SIDE] long), closely when there are small faces
+     * or it is time to look for some (FaceFinder.closeLook), then the frame
+     * halfway between two where a face came, went or moved far
+     * (FaceTracker.needsBetween), the faces joined by FaceTracker. [progress]
      * hears the share done, on any thread.
      */
     suspend fun findInClip(uri: Uri, fromMs: Long, toMs: Long, progress: (Float) -> Unit = {}): VideoFaces = withContext(Dispatchers.Default) {
         val context = currentCoroutineContext()
         val times = generateSequence(fromMs) { it + SAMPLE_MS }.takeWhile { it <= toMs }.toList().ifEmpty { listOf(fromMs) }
-        val samples = ArrayList<FaceTracker.Sample>(times.size)
+        val samples = ArrayList<FaceTracker.Sample>(times.size * 2)
         FrameGrabber(appContext, uri).use { grabber ->
             slot.run {
                 val model = loaded ?: load().also { loaded = it }
                 val started = SystemClock.elapsedRealtime()
+                var looks = 0
+                var frames = 0
+                var modelMs = 0L
+                val detect = { input: FloatArray ->
+                    looks++
+                    val at = SystemClock.elapsedRealtime()
+                    run(model, input).also { modelMs += SystemClock.elapsedRealtime() - at }
+                }
+                fun sample(ms: Long, close: (Raster) -> Boolean): FaceTracker.Sample? {
+                    val raster = grabber.frameAt(ms, VIDEO_SIDE)?.let(::pixelsOf) ?: return null
+                    frames++
+                    val found = FaceFinder.findInFrame(raster, detect, close(raster), cancelled = { !context.isActive })
+                    return FaceTracker.Sample(ms, found, raster.width, raster.height)
+                }
+                var last: FaceTracker.Sample? = null
+                var closeMs: Long? = null
                 times.forEachIndexed { i, ms ->
                     if (!context.isActive) return@forEachIndexed
-                    val frame = grabber.frameAt(ms, VIDEO_SIDE) ?: return@forEachIndexed
-                    val raster = try {
-                        val pixels = IntArray(frame.width * frame.height)
-                        frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
-                        Raster(frame.width, frame.height, pixels)
-                    } finally {
-                        frame.recycle()
+                    val before = last
+                    var close = false
+                    val now = sample(ms) { frame ->
+                        close = FaceFinder.closeLook(before?.faces.orEmpty(), frame.width, frame.height, closeMs?.let { ms - it })
+                        close
+                    } ?: return@forEachIndexed
+                    if (close) closeMs = ms
+                    if (before != null && FaceTracker.needsBetween(before, now) && context.isActive) {
+                        sample((before.ms + ms) / 2) { close }?.let { samples += it }
                     }
-                    val found = FaceFinder.find(
-                        raster,
-                        { input -> run(model, input) },
-                        cancelled = { !context.isActive },
-                        all = FaceFinder.videoPasses(raster.width, raster.height),
-                    )
-                    samples += FaceTracker.Sample(ms, found, raster.width, raster.height)
+                    samples += now
+                    last = now
                     progress((i + 1).toFloat() / times.size)
                 }
-                Log.i(TAG, "${times.size} frames in ${SystemClock.elapsedRealtime() - started} ms")
+                Log.i(TAG, "${toMs - fromMs} ms of video: $frames frames, $looks looks in ${SystemClock.elapsedRealtime() - started} ms (the model: $modelMs ms)")
             }
         }
         context.ensureActive()
         VideoFaces(tracks = FaceTracker.track(samples), searchedFromMs = fromMs, searchedToMs = toMs)
+    }
+
+    /** [frame]'s pixels; the bitmap is let go of. */
+    private fun pixelsOf(frame: Bitmap): Raster = try {
+        val pixels = IntArray(frame.width * frame.height)
+        frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+        Raster(frame.width, frame.height, pixels)
+    } finally {
+        frame.recycle()
     }
 
     /** Frees the model's memory now (it loads again when next needed). */
@@ -188,8 +209,8 @@ class FaceEngine(context: Context) {
         /** The longest side looked at, as the cut-out's: a larger photo is halved until it fits. */
         const val MAX_SIDE = 4096
 
-        /** How often a video's frames are looked at: ten a second (a track holds a face in between). */
-        const val SAMPLE_MS = 100L
+        /** How often a video's frames are looked at: four a second, eight where a face comes, goes or runs. */
+        const val SAMPLE_MS = 250L
 
         /** A video's frames are looked at this long at most: its faces' tiles are 1280 wide anyway. */
         const val VIDEO_SIDE = 1280
