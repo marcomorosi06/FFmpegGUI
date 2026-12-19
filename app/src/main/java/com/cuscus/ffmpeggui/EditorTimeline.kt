@@ -272,7 +272,7 @@ fun EditorTimeline(
      * tapped (the editor says where they are being edited).
      */
     heldParts: Set<HeldPart> = emptySet(),
-    /** The clips are drawn as their sound's waveform rather than as frames. */
+    /** The clips are drawn as their sound's waveform rather than as frames (a sound file is made: no picture). */
     soundClips: Boolean = false,
     /**
      * The sound of each video clip's own file drawn along the bottom of its frames
@@ -395,6 +395,9 @@ fun EditorTimeline(
     val currentTotal by rememberUpdatedState(totalMs)
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentScratch by rememberUpdatedState(scratch)
+    // A drag asks the preview for a frame at most this often, as each one is decoded; a sound
+    // file has no picture, so every position goes and the waveform above keeps up with the finger.
+    val currentScrubInterval by rememberUpdatedState(if (soundClips) 0L else SCRUB_INTERVAL_NANOS)
     fun position(): Float =
         if (drag.active) drag.positionMs.floatValue
         else (currentTrimStart + playback.playheadMs.longValue).toFloat().coerceIn(0f, currentTotal.toFloat())
@@ -415,7 +418,7 @@ fun EditorTimeline(
         val now = System.nanoTime()
         // A fling never turns back: only the finger scratches.
         currentScratch?.drag(delta, now)
-        if (now - drag.lastScrubNanos >= SCRUB_INTERVAL_NANOS) {
+        if (now - drag.lastScrubNanos >= currentScrubInterval) {
             drag.lastScrubNanos = now
             currentOnScrub(after.toLong())
         }
@@ -913,7 +916,7 @@ fun EditorTimeline(
                             lastSnapped = snapped
                             val at = start + (if (edge == ItemEdge.START) from - clip.startMs else to - clip.startMs)
                             val now = System.nanoTime()
-                            if (at in start..(start + clip.lengthMs) && now - lastScrub >= SCRUB_INTERVAL_NANOS) {
+                            if (at in start..(start + clip.lengthMs) && now - lastScrub >= currentScrubInterval) {
                                 lastScrub = now
                                 currentOnScrub(at)
                             }
@@ -1185,7 +1188,7 @@ fun EditorTimeline(
                             lastSnapped = snapped
                             lastHeld = held
                             val now = System.nanoTime()
-                            if (now - lastScrub >= SCRUB_INTERVAL_NANOS) {
+                            if (now - lastScrub >= currentScrubInterval) {
                                 lastScrub = now
                                 currentOnScrub(Math.round(state.toTimeline(ms)).coerceAtLeast(0L))
                             }

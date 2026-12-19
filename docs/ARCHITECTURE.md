@@ -1446,7 +1446,9 @@ for ten seconds at 4x (on a bare Media3 player, with Android's speed, or as
 the preview builds its players) or decode its sound as fast as the decoder
 goes, and report the speed reached.
 
-Dragging the timeline asks the preview for a frame about 20 times a second.
+Dragging the timeline asks the preview for a frame about 20 times a second;
+for a sound file, which has no picture to decode, it asks at every move, so
+that the big waveform keeps up with the finger.
 Plain exact seeks would each start over before the one before had shown
 anything, so the picture stood still until the finger stopped; instead the
 timeline's seeks are scrubs (`PreviewSeek.scrubbing`,
