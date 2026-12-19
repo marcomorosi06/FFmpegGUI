@@ -246,8 +246,9 @@ private const val MAX_FADE_SECONDS = 15f
 /** Longest fade of a text or picture, in seconds: enough to show or hide it. */
 private const val MAX_OVERLAY_FADE_SECONDS = 5f
 
-/** The longest fade of something [lengthMs] long (see fadeLength). */
-private fun longestFade(lengthMs: Long): Float = fadeLength(MAX_FADE_SECONDS, lengthMs / 1000.0).coerceAtLeast(0.1f)
+/** The longest fade of something [lengthMs] long, 0 when it is not known (see fadeLength). */
+private fun longestFade(lengthMs: Long): Float =
+    if (lengthMs <= 0L) MAX_FADE_SECONDS else fadeLength(MAX_FADE_SECONDS, lengthMs / 1000.0).coerceAtLeast(0.1f)
 
 /** Colours offered for captions, ARGB. */
 private val CAPTION_COLORS = listOf(

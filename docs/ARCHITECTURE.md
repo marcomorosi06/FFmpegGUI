@@ -1320,7 +1320,7 @@ the export lives in `:core`, package `preview`, and is unit tested:
 | brightness/contrast/saturation | colour matrix equal to FFmpeg `eq`; clip and whole matrices combined |
 | speed (clip and whole)      | player rate changes from clip to clip, pitch preserved like `atempo`   |
 | reverse (clip and whole)    | the clip's part reversed by FFmpeg, picture and sound, played forwards in its place (see below); until it is made the paused player is stepped backwards, silent |
-| fades (clip and whole)      | black layers + audio volume, same ramps as `fade`/`afade` (`fadeLevel`) |
+| fades (clip and whole)      | black layers + audio volume, same ramps as `fade`/`afade`, chained as they are (`fadeLevel`); like the export and the sliders, a fade lasts at most as long as what it fades, in whole tenths (`fadeLength`), so one set before a trim or a speed change fades all of it |
 | text, image overlays        | Compose layers using the export's position and size rules, shown during their windows of the output clock with the same opacity and fade ramps; an overlay's own colour matrix, turn (a layout that reports the turned box, as the export places it) and mirrors |
 | video overlays              | a silent player per video on a `TextureView`, driven to the output clock every 50 ms (loaded 1 s before it shows); its sound plays as a placed sound |
 | still motion (Ken Burns)    | the still is scaled and shifted with the clip's progress, the same curve as `zoompan` |

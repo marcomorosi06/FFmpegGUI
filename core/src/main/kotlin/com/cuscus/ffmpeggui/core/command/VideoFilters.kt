@@ -262,7 +262,7 @@ internal class VideoFilters(private val fonts: FontProvider) {
         }
         val fadeOut = fadeLength(effects.fadeOutSeconds, durationSeconds)
         if (fadeOut > 0f && durationSeconds != null) {
-            filters += fmt("fade=t=out:st=%.3f:d=%.1f", durationSeconds - fadeOut, fadeOut)
+            filters += fmt("fade=t=out:st=%.3f:d=%.1f", (durationSeconds - fadeOut).coerceAtLeast(0.0), fadeOut)
         }
         return filters
     }

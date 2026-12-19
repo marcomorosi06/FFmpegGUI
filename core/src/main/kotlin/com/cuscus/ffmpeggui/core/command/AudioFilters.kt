@@ -310,7 +310,7 @@ internal class AudioFilters {
         }
         val fadeOut = fadeLength(effects.fadeOutSeconds, durationSeconds)
         if (fadeOut > 0f && durationSeconds != null) {
-            filters += fmt("afade=t=out:st=%.3f:d=%.1f", durationSeconds - fadeOut, fadeOut)
+            filters += fmt("afade=t=out:st=%.3f:d=%.1f", (durationSeconds - fadeOut).coerceAtLeast(0.0), fadeOut)
         }
         return filters
     }

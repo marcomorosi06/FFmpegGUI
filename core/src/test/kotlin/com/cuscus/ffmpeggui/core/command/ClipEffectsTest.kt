@@ -86,6 +86,10 @@ class ClipEffectsTest {
         val graph = args(request { copy(segments = listOf(clip)) }).valueOf("-filter_complex")
         assertTrue(graph, graph.contains("fade=t=in:st=0:d=3.0,fade=t=out:st=0.000:d=3.0[sv0]"))
         assertTrue(graph, graph.contains("afade=t=in:st=0:d=3.0,afade=t=out:st=0.000:d=3.0[sa0]"))
+        // 7.3 s as a Float is a hair over 7.3: the fade still starts at 0, not -0.
+        val odd = Segment(0, 0, 7_300, Effects(fadeOutSeconds = 15f))
+        val oddGraph = args(request { copy(segments = listOf(odd)) }).valueOf("-filter_complex")
+        assertTrue(oddGraph, oddGraph.contains("fade=t=out:st=0.000:d=7.3[sv0]"))
     }
 
     @Test
