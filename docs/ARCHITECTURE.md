@@ -1489,17 +1489,29 @@ rare exact ones stay in `previewSeek`; a shared token tells which came last.
 For the same reason `ConfigScreen` reads the clock only for a selected thing
 that has keyframes.
 
-A placed sound out of its place while playing is sought at most twice a second,
-and to where the clock will be when the seek lands, by how long the last one
-took (`SoundVoices.drive`): sought to where the clock was, a slow decoder landed
-late each time, was sought again, and was not heard. A seek
-aims ahead by the time the last one took; landing too soon, the sound waits for the
-clock instead of being sought again. Its speed is nudged only
-once it has played two seconds and stayed off for 0.7 s: players starting together
-report positions that jump about at first, and following them was heard. While the
+Each placed sound is kept in its place by a `SoundPilot`, which seeks as little as
+it can. A seek closes the speaker's track and opens another (Media3's
+`DefaultAudioSink.flush`), and the player says it is ready long before that one is
+heard: on some phones its position stands still for about half a second. Judged
+meanwhile, the sound looked late and was sought again, twice a second, so that it was
+hardly heard at all. After a start or a seek it is therefore left alone until its
+position moves; the time that took is how far ahead the next seek aims. Ahead of the
+clock, it waits for it instead of being sought; and seeks that do not help are made
+0.5, 1, 2, 4 and then 8 seconds apart, so that at worst it is heard out of place. Its speed is nudged
+only once it has played two seconds and stayed 0.1 s off for 1.5 s: players starting
+together report positions that jump about at first, and so does one whose speed was
+just changed, so a nudge lasts 1.5 s at least, is never turned into its opposite, and
+is not made again for 5 s. While the
 footage loads for more than 0.3 s the sounds wait with the clock (a shorter stall,
 common as a video starts, does not stop them); while the timeline is dragged they are left where
 they are, and go to their place once when it stops.
+
+Footage with a sound of its own waits for that one to be heard, and the output clock
+with it. Silent footage starts at once, and the sounds laid on it lost their beginning:
+so when it starts, starts over or is moved while playing, the clock stands still until
+the sounds due there are heard (`EditorPreviewPlayer.waitsForSounds`), 1.5 s at most. A
+sound that starts further on is told to play, silent, as long before its start as
+starting was measured to take (`SoundPilot.StartLag`), to be heard right on it.
 
 From one clip to the next the main player goes on along its playlist without
 a seek. A clip rarely starts on a key frame, so its first frames have to be

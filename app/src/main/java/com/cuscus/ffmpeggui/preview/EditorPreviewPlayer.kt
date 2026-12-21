@@ -349,6 +349,13 @@ class EditorPreviewPlayer(context: Context) {
     /** Since when the footage has been loading while it should play, 0 while it plays. */
     private var stalledSince = 0L
 
+    /**
+     * The clock starts, or was moved while playing, and stands still until the placed sounds
+     * are heard (see [waitsForSounds]), at most since [soundsDueSince] (0: not counted yet).
+     */
+    private var soundsDue = false
+    private var soundsDueSince = 0L
+
     /** The timeline is being dragged: a frame is asked for many times a second. */
     val isScrubbing: Boolean get() = scrubbing
     /** True while the clip on screen is being stepped frame by frame rather than played. */
@@ -514,6 +521,7 @@ class EditorPreviewPlayer(context: Context) {
         outputClockMs = currentOutputMs().toDouble()
         playing = true
         lastTickNanos = 0L
+        expectSounds()
         applyPlayState()
     }
 
@@ -664,7 +672,16 @@ class EditorPreviewPlayer(context: Context) {
         val stalled = playing && !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
         if (!stalled) stalledSince = 0L else if (stalledSince == 0L) stalledSince = now
         val held = stalled && now - stalledSince >= HOLD_SOUNDS_NANOS
-        voices.sync(outputMs, playing && !held, soundGain, fade, mayPark = !held && !scrubbing)
+        // Waiting for them, the footage comes first: the sounds start once it is ready.
+        val waiting = playing && soundsDue
+        voices.sync(
+            outputMs,
+            playing = playing && !held && !(waiting && stalled),
+            gain = soundGain,
+            fade = fade,
+            mayPark = (!held || waiting) && !scrubbing,
+            clockWaits = waiting,
+        )
 
         return PreviewSnapshot(
             outputMs = outputMs,
@@ -780,6 +797,10 @@ class EditorPreviewPlayer(context: Context) {
      * Returns the media position now on screen.
      */
     private fun drive(elapsedMs: Double, now: Long): Long {
+        if (waitsForSounds(now)) {
+            videoPlayer.playWhenReady = false
+            return timeline.mediaMsForOutput(outputClockMs.toLong())
+        }
         // A player still loading holds the clock, so that it does not run ahead of the picture.
         val loading = !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
         if (!loading) outputClockMs += elapsedMs
@@ -787,7 +808,10 @@ class EditorPreviewPlayer(context: Context) {
         // on its own: the clock wraps and brings it to the start at once (not after
         // RESEEK_NANOS, during which it sat on the last frame).
         val wrapped = outputClockMs >= timeline.outputDurationMs
-        if (wrapped) outputClockMs = 0.0
+        if (wrapped) {
+            outputClockMs = 0.0
+            expectSounds()
+        }
         val targetMs = timeline.mediaMsForOutput(outputClockMs.toLong())
         val target = timeline.locate(targetMs)
         // Along a speed curve the rate changes all the time: it is handed over in small steps.
@@ -858,6 +882,36 @@ class EditorPreviewPlayer(context: Context) {
             }
             targetMs
         }
+    }
+
+    /** The clock starts or was moved: the placed sounds are to be heard before it goes on. */
+    private fun expectSounds() {
+        soundsDue = true
+        soundsDueSince = 0L
+        voices.startOver()
+    }
+
+    /**
+     * Whether the clock still waits for the placed sounds. A speaker's track is heard some
+     * time after it is told to play, over half a second on some phones. Footage with a sound
+     * of its own waits for it by itself, and the clock with the footage; a silent one starts
+     * at once, and the sounds laid on it lost their beginning. At most [MAX_SOUND_WAIT_NANOS]
+     * from when the footage is ready.
+     */
+    private fun waitsForSounds(now: Long): Boolean {
+        if (!soundsDue) return false
+        val outputMs = outputClockMs.toLong()
+        val segment = timeline.locate(timeline.mediaMsForOutput(outputMs)).segment
+        val soundOfItsOwn = videoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) ||
+            reversedSounds.getOrNull(segment) != null ||
+            (clips.size > 1 && timeline.transitionAt(outputMs) != null)
+        val late = soundsDueSince != 0L && now - soundsDueSince >= MAX_SOUND_WAIT_NANOS
+        if (soundOfItsOwn || late || !voices.unheard(outputMs)) {
+            soundsDue = false
+            return false
+        }
+        if (soundsDueSince == 0L && videoPlayer.playbackState != Player.STATE_BUFFERING) soundsDueSince = now
+        return true
     }
 
     /** Where the clip coming in is, for its sound and its picture. */
@@ -1060,6 +1114,7 @@ class EditorPreviewPlayer(context: Context) {
         seekPlayer(point)
         val head = appliedHeads.getOrElse(point.segment) { 0L }
         outputClockMs = timeline.outputMs(timeline.mediaMs(if (point.offsetMs < head) point.copy(offsetMs = head) else point)).toDouble()
+        if (playing) expectSounds()
     }
 
     /** When the player last failed and was prepared again, and how many times in a row. */
@@ -1125,6 +1180,9 @@ class EditorPreviewPlayer(context: Context) {
 
         /** How long the footage must have been loading before the placed sounds wait for it (well within their drift). */
         const val HOLD_SOUNDS_NANOS = 300_000_000L
+
+        /** The longest the clock waits for the placed sounds to be heard. */
+        const val MAX_SOUND_WAIT_NANOS = 1_500_000_000L
 
         /** A scrub faster than this (seconds of footage a second) may show key frames only. */
         const val FAST_SCRUB_SPEED = 4.0
