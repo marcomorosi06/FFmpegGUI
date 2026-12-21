@@ -123,6 +123,7 @@ import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
@@ -251,9 +252,12 @@ internal fun TextArtEditorScreen(
             if (value != null) delay(ART_SETTLE_MS)
             working = true
             value = withContext(Dispatchers.Default) {
-                val raw = TextArtRenderer.render(pic, s, font, ansi)
+                // Given up between its steps when a newer art is wanted: that one waits for this to end.
+                val job = this
+                val raw = TextArtRenderer.render(pic, s, font, ansi, check = { job.ensureActive() })
                 val composed = TextArtLayout.compose(raw, s.layout, cp437 = ansi && s.layout.encoding == ArtEncoding.CP437)
                 val bytes = TextArtWriter.bytes(composed, s, ansi)
+                job.ensureActive()
                 val report = TextArtReport.of(composed, bytes.size, s, font, ansi)
                 val painted = TextArtPainter.paint(composed, ansi, s.palette.theme)
                 // Where the art's own cells are, inside the frame and the margins.
@@ -285,8 +289,10 @@ internal fun TextArtEditorScreen(
             if (pic == null) return@collectLatest
             delay(ART_SETTLE_MS * 2)
             value = withContext(Dispatchers.Default) {
+                val job = this
                 val small = fitted(pic.toBitmap(), PREVIEW_PX).toRaster()
                 ArtMode.entries.associateWith { m ->
+                    job.ensureActive()
                     val ms = s.copy(mode = m, alphabet = com.cuscus.ffmpeggui.core.textart.TextArtPresets.alphabetFor(m, s.alphabet))
                     TextArtPainter.paint(TextArtRenderer.render(small, ms, font, ansi), ansi, ms.palette.theme, maxSide = PREVIEW_PX).bitmap
                 }

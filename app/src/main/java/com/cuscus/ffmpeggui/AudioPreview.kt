@@ -124,7 +124,15 @@ internal fun AudioPreview(
             // Rises over a frame or two and falls slowly: no flicker from one frame to the next.
             level = if (peak > level) level + (peak - level) * LEVEL_ATTACK else level * LEVEL_RELEASE
             shape += (level.coerceIn(0f, 1f) - shape) * SHAPE_FOLLOW
-            if (playing) spin = (spin + elapsed * SPIN_DEGREES_PER_SECOND) % 360f
+            if (playing) {
+                spin = (spin + elapsed * SPIN_DEGREES_PER_SECOND) % 360f
+            } else if (level < SILENT_LEVEL && shape < SILENT_LEVEL) {
+                // Still: nothing is drawn again, nor looked at, until it plays.
+                level = 0f
+                shape = 0f
+                snapshotFlow { playing }.first { it }
+                last = 0L
+            }
         }
     }
 
@@ -477,3 +485,6 @@ private const val HANDOVER_TOLERANCE_MS = 250L
 private const val LEVEL_RELEASE = 0.88f
 
 private const val SPIN_DEGREES_PER_SECOND = 24f
+
+/** A level below this no longer shows. */
+private const val SILENT_LEVEL = 0.002f

@@ -41,9 +41,9 @@ import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
 import com.cuscus.ffmpeggui.core.preview.hueColorMatrix
 import com.cuscus.ffmpeggui.effects.EffectLibrary
+import com.cuscus.ffmpeggui.preview.LayerPilot
 import com.cuscus.ffmpeggui.preview.setColorMatrix
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /*
@@ -171,6 +171,8 @@ private fun EffectSurface(
     val player = remember(uri, once?.trimStartMs, once?.trimEndMs) {
         ExoPlayer.Builder(context).build().apply {
             volume = 0f
+            // Silent: a sound track, if it has one, is not decoded for nothing.
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
             val item = MediaItem.Builder().setUri(uri)
             if (once != null) {
                 item.setClippingConfiguration(
@@ -196,6 +198,7 @@ private fun EffectSurface(
     DisposableEffect(player) { onDispose { player.release() } }
     val current by rememberUpdatedState(effect)
     LaunchedEffect(player, lengthMs) {
+        val pilot = LayerPilot(player, EFFECT_DRIFT_MS, EFFECT_PARKED_DRIFT_MS)
         while (true) {
             val now = outputMs()
             val shown = current
@@ -209,17 +212,7 @@ private fun EffectSurface(
                 else -> 0L
             }
             val run = playing() && now >= shown.startMs && now < end
-            val loading = player.playbackState == Player.STATE_BUFFERING
-            var drift = abs(player.currentPosition - position)
-            // A loop just round its end is not behind.
-            if (shown.video == null && turn > 0L) drift = minOf(drift, turn - drift)
-            if (!run) {
-                if (player.isPlaying) player.pause()
-                if (!loading && drift > EFFECT_PARKED_DRIFT_MS) player.seekTo(position)
-            } else {
-                if (!loading && drift > EFFECT_DRIFT_MS) player.seekTo(position)
-                if (!player.isPlaying && player.playbackState == Player.STATE_READY) player.play()
-            }
+            pilot.drive(position, run, turnMs = if (shown.video == null) turn else 0L)
             delay(EFFECT_SYNC_MS)
         }
     }

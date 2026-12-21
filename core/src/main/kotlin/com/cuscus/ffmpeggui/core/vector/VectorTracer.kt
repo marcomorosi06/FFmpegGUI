@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui.core.vector
 
 import com.cuscus.ffmpeggui.core.image.Raster
+import com.cuscus.ffmpeggui.core.image.Rows
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -179,21 +180,34 @@ class VectorImage(val width: Int, val height: Int, val layers: List<VectorLayer>
 
 object VectorTracer {
 
-    /** [raster] traced as [settings] say (brought to the traced size first). */
-    fun trace(raster: Raster, settings: TraceSettings = TraceSettings()): VectorImage {
+    /**
+     * [raster] traced as [settings] say (brought to the traced size first).
+     * [check] is called between the steps and before each colour: it may throw to
+     * give up a trace no longer wanted (from any thread, so it must allow that).
+     */
+    fun trace(raster: Raster, settings: TraceSettings = TraceSettings(), check: () -> Unit = {}): VectorImage {
         val s = settings.sane()
         val picture = shrunk(raster, s.maxSide)
+        check()
         val w = picture.width
         val h = picture.height
-        val (labels, palette) = if (s.mono) mono(picture) else quantized(picture, s.colors)
+        val (labels, palette) = if (s.mono) mono(picture) else quantized(picture, s.colors, check)
         // Pixels of each colour; a colour that shows nowhere is left out.
         val counts = IntArray(palette.size)
         for (l in labels) if (l >= 0) counts[l]++
         val order = palette.indices.filter { counts[it] > 0 }.sortedByDescending { counts[it] }
         val layers = if (s.gradients && !s.mono) {
-            shadedLayers(picture, labels, palette, order, s)
+            shadedLayers(picture, labels, palette, order, s, check)
         } else {
-            order.mapNotNull { label -> layer(labels, w, h, label, null, palette[label], counts[label], s, null) }
+            val bounds = boundsOf(labels, w, h, palette.size)
+            // Each colour on its own: at the same time.
+            val found = arrayOfNulls<VectorLayer>(order.size)
+            Rows.each(order.size) { i ->
+                check()
+                val label = order[i]
+                found[i] = layer(labels, w, h, label, bounds[label], palette[label], counts[label], s, null)
+            }
+            found.filterNotNull()
         }
         return VectorImage(w, h, layers, stroked = !s.mono)
     }
@@ -220,7 +234,7 @@ object VectorTracer {
      * colours run as a gradient, made a layer of its own with it, just above
      * the flat rest of its colour.
      */
-    private fun shadedLayers(picture: Raster, labels: IntArray, palette: IntArray, order: List<Int>, s: TraceSettings): List<VectorLayer> {
+    private fun shadedLayers(picture: Raster, labels: IntArray, palette: IntArray, order: List<Int>, s: TraceSettings, check: () -> Unit): List<VectorLayer> {
         val w = picture.width
         val h = picture.height
         val n = w * h
@@ -238,7 +252,11 @@ object VectorTracer {
             .sortedByDescending { start[it + 1] - start[it] }
             .take(MAX_GRADIENTS)
         val gradientOf = arrayOfNulls<TracedGradient>(count)
-        for (c in candidates) gradientOf[c] = fitted(picture, members, start[c], start[c + 1])
+        Rows.each(candidates.size) { i ->
+            check()
+            val c = candidates[i]
+            gradientOf[c] = fitted(picture, members, start[c], start[c + 1])
+        }
         // The flat rest of each colour keeps its label; each shaded shape gets an id after the palette.
         val shadedIds = IntArray(count) { -1 }
         var next = palette.size
@@ -259,15 +277,20 @@ object VectorTracer {
             pixels[r]++
         }
         val shadedOf = (0 until count).filter { shadedIds[it] >= 0 }.groupBy { labelOf[it] }
-        val out = ArrayList<VectorLayer>()
+        // What each layer is made of, in order: its mark, its colour, its gradient.
+        class Part(val id: Int, val label: Int, val gradient: TracedGradient?)
+        val parts = ArrayList<Part>()
         for (label in order) {
-            if (pixels[label] > 0) layer(region, w, h, label, bounds[label], palette[label], pixels[label], s, null)?.let { out += it }
-            for (c in shadedOf[label].orEmpty().sortedByDescending { pixels[shadedIds[it]] }) {
-                val id = shadedIds[c]
-                layer(region, w, h, id, bounds[id], palette[label], pixels[id], s, gradientOf[c])?.let { out += it }
-            }
+            if (pixels[label] > 0) parts += Part(label, label, null)
+            for (c in shadedOf[label].orEmpty().sortedByDescending { pixels[shadedIds[it]] }) parts += Part(shadedIds[c], label, gradientOf[c])
         }
-        return out
+        val out = arrayOfNulls<VectorLayer>(parts.size)
+        Rows.each(parts.size) { i ->
+            check()
+            val part = parts[i]
+            out[i] = layer(region, w, h, part.id, bounds[part.id], palette[part.label], pixels[part.id], s, part.gradient)
+        }
+        return out.filterNotNull()
     }
 
     /**
@@ -534,13 +557,22 @@ object VectorTracer {
      * opaque pixels, started by k-means++ with a fixed seed so that the same
      * picture always traces the same); -1 for a transparent pixel.
      */
-    private fun quantized(picture: Raster, k: Int): Pair<IntArray, IntArray> {
+    private fun quantized(picture: Raster, k: Int, check: () -> Unit): Pair<IntArray, IntArray> {
         val px = picture.pixels
-        val opaque = px.indices.filter { ((px[it] ushr 24) and 0xFF) >= OPAQUE_ENOUGH }
-        if (opaque.isEmpty()) return IntArray(px.size) { -1 } to IntArray(0)
-        val step = max(1, opaque.size / SAMPLE)
-        val sample = opaque.filterIndexed { i, _ -> i % step == 0 }.map { px[it] }
-        val distinct = sample.map { it and 0xFFFFFF }.distinct()
+        var opaque = 0
+        for (p in px) if (((p ushr 24) and 0xFF) >= OPAQUE_ENOUGH) opaque++
+        if (opaque == 0) return IntArray(px.size) { -1 } to IntArray(0)
+        val step = max(1, opaque / SAMPLE)
+        val sample = IntArray((opaque + step - 1) / step)
+        var seen = 0
+        for (p in px) if (((p ushr 24) and 0xFF) >= OPAQUE_ENOUGH) {
+            if (seen % step == 0) sample[seen / step] = p and 0xFFFFFF
+            seen++
+        }
+        // Each colour of the sample once, in the order they come, and how many times it does.
+        val times = LinkedHashMap<Int, Int>()
+        for (p in sample) times[p] = (times[p] ?: 0) + 1
+        val distinct = times.keys.toIntArray()
         val count = min(k, distinct.size)
         val random = Random(SEED)
         // k-means++: each new centre far from those already chosen.
@@ -551,7 +583,7 @@ object VectorTracer {
             val last = centres.last()
             var total = 0.0
             for (i in sample.indices) {
-                nearest[i] = min(nearest[i], distance(rgb(sample[i]), last))
+                nearest[i] = min(nearest[i], distance(sample[i], last[0], last[1], last[2]))
                 total += nearest[i]
             }
             if (total <= 0.0) break
@@ -563,19 +595,51 @@ object VectorTracer {
             }
             centres += rgb(sample[chosen])
         }
-        repeat(ITERATIONS) {
-            val sums = Array(centres.size) { DoubleArray(4) }
-            for (p in sample) {
-                val c = rgb(p)
-                val j = closest(centres, c)
-                sums[j][0] += c[0]; sums[j][1] += c[1]; sums[j][2] += c[2]; sums[j][3] += 1.0
+        // Whole numbers add up the same in any order: by colour, times how often it comes.
+        val counted = times.values.toIntArray()
+        val nearestCentre = IntArray(distinct.size)
+        for (round in 0 until ITERATIONS) {
+            check()
+            val flat = flattened(centres)
+            Rows.run(distinct.size, distinct.size * centres.size) { from, to -> for (i in from until to) nearestCentre[i] = closest(flat, distinct[i]) }
+            val sums = Array(centres.size) { LongArray(4) }
+            for (i in distinct.indices) {
+                val p = distinct[i]
+                val n = counted[i].toLong()
+                val sum = sums[nearestCentre[i]]
+                sum[0] += ((p shr 16) and 0xFF) * n; sum[1] += ((p shr 8) and 0xFF) * n; sum[2] += (p and 0xFF) * n; sum[3] += n
             }
-            for (j in centres.indices) if (sums[j][3] > 0) centres[j] = doubleArrayOf(sums[j][0] / sums[j][3], sums[j][1] / sums[j][3], sums[j][2] / sums[j][3])
+            var moved = false
+            for (j in centres.indices) if (sums[j][3] > 0) {
+                val n = sums[j][3].toDouble()
+                val next = doubleArrayOf(sums[j][0] / n, sums[j][1] / n, sums[j][2] / n)
+                if (!next.contentEquals(centres[j])) moved = true
+                centres[j] = next
+            }
+            // Settled: every round after would be this one again.
+            if (!moved) break
         }
-        val cache = HashMap<Int, Int>()
-        val labels = IntArray(px.size) { i ->
-            val p = px[i]
-            if (((p ushr 24) and 0xFF) < OPAQUE_ENOUGH) -1 else cache.getOrPut(p and 0xFFFFFF) { closest(centres, rgb(p)) }
+        check()
+        val flat = flattened(centres)
+        val labels = IntArray(px.size)
+        Rows.run(px.size, px.size) { from, to ->
+            // The colours met lately and their centres, each at a place of its own.
+            val known = IntArray(KNOWN_COLOURS) { -1 }
+            val answer = IntArray(KNOWN_COLOURS)
+            for (i in from until to) {
+                val p = px[i]
+                if (((p ushr 24) and 0xFF) < OPAQUE_ENOUGH) {
+                    labels[i] = -1
+                    continue
+                }
+                val colour = p and 0xFFFFFF
+                val at = ((colour * 0x9E3779B1.toInt()) ushr 20) and (KNOWN_COLOURS - 1)
+                if (known[at] != colour) {
+                    known[at] = colour
+                    answer[at] = closest(flat, colour)
+                }
+                labels[i] = answer[at]
+            }
         }
         val palette = IntArray(centres.size) { j ->
             val c = centres[j]
@@ -639,14 +703,46 @@ object VectorTracer {
         return 2 * dr * dr + 4 * dg * dg + 3 * db * db
     }
 
-    private fun closest(centres: List<DoubleArray>, c: DoubleArray): Int {
+    /** [distance] of the colour [p] from ([r], [g], [b]). */
+    private fun distance(p: Int, r: Double, g: Double, b: Double): Double {
+        val dr = ((p shr 16) and 0xFF) - r
+        val dg = ((p shr 8) and 0xFF) - g
+        val db = (p and 0xFF) - b
+        return 2 * dr * dr + 4 * dg * dg + 3 * db * db
+    }
+
+    /** [centres] one after the other in one array, three numbers each. */
+    private fun flattened(centres: List<DoubleArray>): DoubleArray = DoubleArray(centres.size * 3) { centres[it / 3][it % 3] }
+
+    /** Which of the centres ([flattened]) is nearest the colour [p]. */
+    private fun closest(flat: DoubleArray, p: Int): Int {
         var best = 0
         var bestD = Double.MAX_VALUE
-        for (j in centres.indices) {
-            val d = distance(centres[j], c)
-            if (d < bestD) { bestD = d; best = j }
+        var j = 0
+        while (j < flat.size) {
+            val d = distance(p, flat[j], flat[j + 1], flat[j + 2])
+            if (d < bestD) { bestD = d; best = j / 3 }
+            j += 3
         }
         return best
+    }
+
+    /** Places for the colours met lately (a power of two). */
+    private const val KNOWN_COLOURS = 4096
+
+    /** The box (minX, minY, maxX, maxY) of the pixels of each label 0 until [count]; maxX below 0 for one that has none. */
+    private fun boundsOf(labels: IntArray, w: Int, h: Int, count: Int): Array<IntArray> {
+        val bounds = Array(count) { intArrayOf(w, h, -1, -1) }
+        for (y in 0 until h) for (x in 0 until w) {
+            val label = labels[y * w + x]
+            if (label < 0) continue
+            val b = bounds[label]
+            if (x < b[0]) b[0] = x
+            if (y < b[1]) b[1] = y
+            if (x > b[2]) b[2] = x
+            if (y > b[3]) b[3] = y
+        }
+        return bounds
     }
 
     // -- Outlines ---------------------------------------------------------------------
@@ -682,13 +778,13 @@ object VectorTracer {
         // Up to two edges leave each corner of the grid.
         val first = IntArray(stride * (bh + 1)) { -1 }
         val second = IntArray(stride * (bh + 1)) { -1 }
-        val from = ArrayList<Int>()
-        val to = ArrayList<Int>()
+        val from = Ints()
+        val to = Ints()
         fun edge(ax: Int, ay: Int, bx: Int, by: Int) {
             val a = ay * stride + ax
             val index = from.size
-            from += a
-            to += by * stride + bx
+            from.add(a)
+            to.add(by * stride + bx)
             if (first[a] < 0) first[a] = index else second[a] = index
         }
         for (y in 0 until bh) for (x in 0 until bw) {
@@ -700,15 +796,16 @@ object VectorTracer {
         }
         val used = BooleanArray(from.size)
         val result = ArrayList<IntArray>()
-        for (start in from.indices) {
+        val points = Ints()
+        for (start in 0 until from.size) {
             if (used[start]) continue
-            val points = ArrayList<Int>()
+            points.clear()
             var e = start
             while (!used[e]) {
                 used[e] = true
                 val a = from[e]
-                points += a % stride + minX
-                points += a / stride + minY
+                points.add(a % stride + minX)
+                points.add(a / stride + minY)
                 val b = to[e]
                 val dx = b % stride - a % stride
                 val dy = b / stride - a / stride
@@ -732,11 +829,29 @@ object VectorTracer {
         return result
     }
 
+    /** A growing run of numbers, not one object each: an outline has hundreds of thousands. */
+    private class Ints {
+        private var values = IntArray(256)
+        var size = 0
+            private set
+
+        operator fun get(i: Int): Int = values[i]
+
+        fun add(v: Int) {
+            if (size == values.size) values = values.copyOf(size * 2)
+            values[size++] = v
+        }
+
+        fun clear() { size = 0 }
+
+        fun toIntArray(): IntArray = values.copyOf(size)
+    }
+
     /** [points] (x, y pairs of a closed outline) without the ones on a straight run. */
     private fun corners(points: IntArray): IntArray {
         val n = points.size / 2
         if (n < 3) return points
-        val kept = ArrayList<Int>()
+        val kept = Ints()
         for (i in 0 until n) {
             val p = (i + n - 1) % n
             val q = (i + 1) % n
@@ -745,8 +860,8 @@ object VectorTracer {
             val bx = points[2 * q] - points[2 * i]
             val by = points[2 * q + 1] - points[2 * i + 1]
             if (ax * by - ay * bx != 0 || ax * bx + ay * by < 0) {
-                kept += points[2 * i]
-                kept += points[2 * i + 1]
+                kept.add(points[2 * i])
+                kept.add(points[2 * i + 1])
             }
         }
         return kept.toIntArray()

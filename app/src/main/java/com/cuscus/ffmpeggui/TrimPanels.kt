@@ -80,6 +80,7 @@ import com.cuscus.ffmpeggui.preview.smallFrameAt
 import com.cuscus.ffmpeggui.preview.smallPicture
 import com.cuscus.ffmpeggui.ui.expressive.ValueSlider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -530,6 +531,9 @@ internal fun rememberClipThumbnail(uri: Uri, positionMs: Long, still: Boolean): 
     // Rounded to the second: dragging a trim handle should not decode a frame per pixel.
     val second = positionMs / 1000
     val thumbnail by produceState<ImageBitmap?>(initialValue = null, uri, second, still) {
+        // Each one opens a decoder of its own, which cannot be called off once started: while a
+        // handle is dragged only the second it rests on is asked for.
+        if (value != null) delay(THUMBNAIL_SETTLE_MS)
         value = withContext(Dispatchers.IO) {
             if (still) return@withContext smallPicture(context, uri, THUMBNAIL_PX)?.asImageBitmap()
             val retriever = MediaMetadataRetriever()
@@ -551,6 +555,9 @@ internal fun rememberClipThumbnail(uri: Uri, positionMs: Long, still: Boolean): 
 }
 
 private const val THUMBNAIL_PX = 160
+
+/** How long a clip's start must rest before its picture is decoded again. */
+private const val THUMBNAIL_SETTLE_MS = 120L
 
 /** "12.3s", or "1:02.3" from one minute up. */
 private fun formatSeconds(ms: Long): String {

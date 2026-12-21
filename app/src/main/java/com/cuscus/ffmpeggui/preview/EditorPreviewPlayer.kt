@@ -346,6 +346,11 @@ class EditorPreviewPlayer(context: Context) {
     private var scrubToleranceMs = 0L
     private var lastStepNanos = 0L
     private var lastSeekNanos = 0L
+    /** Since when the footage has been loading while it should play, 0 while it plays. */
+    private var stalledSince = 0L
+
+    /** The timeline is being dragged: a frame is asked for many times a second. */
+    val isScrubbing: Boolean get() = scrubbing
     /** True while the clip on screen is being stepped frame by frame rather than played. */
     private var stepping = false
     /** Playback rate and pitch last handed to the player. */
@@ -654,7 +659,11 @@ class EditorPreviewPlayer(context: Context) {
         // While the footage loads the clock stands still: the placed sounds wait with it, rather
         // than play on and be sought back again and again. A dragged timeline does not move them
         // either: they go to their place once, when it stops.
-        val held = playing && !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
+        // Only once it lasts: a video's decoder often runs dry for a frame or two as it starts, and
+        // pausing the sounds each time broke them up. Meanwhile they go on, a hair ahead.
+        val stalled = playing && !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
+        if (!stalled) stalledSince = 0L else if (stalledSince == 0L) stalledSince = now
+        val held = stalled && now - stalledSince >= HOLD_SOUNDS_NANOS
         voices.sync(outputMs, playing && !held, soundGain, fade, mayPark = !held && !scrubbing)
 
         return PreviewSnapshot(
@@ -1113,6 +1122,9 @@ class EditorPreviewPlayer(context: Context) {
 
         /** How long the timeline must rest before scrubbing ends and its frame is shown exactly. */
         const val SCRUB_SETTLE_NANOS = 180_000_000L
+
+        /** How long the footage must have been loading before the placed sounds wait for it (well within their drift). */
+        const val HOLD_SOUNDS_NANOS = 300_000_000L
 
         /** A scrub faster than this (seconds of footage a second) may show key frames only. */
         const val FAST_SCRUB_SPEED = 4.0

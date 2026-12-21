@@ -117,7 +117,7 @@ class SvgDrawingStore private constructor(context: Context) {
         _cards.value = root.listFiles()?.filter { it.isDirectory && File(it, SVG).isFile }.orEmpty().map { dir ->
             val svg = File(dir, SVG)
             val thumb = File(dir, THUMB).takeIf { it.isFile }
-            val nodes = runCatching { SvgDocument.parse(svg.readText()).nodeCount }.getOrDefault(0)
+            val nodes = nodesOf(svg)
             ProjectCard(
                 id = dir.name,
                 name = File(dir, NAME).takeIf { it.isFile }?.readText()?.ifBlank { null } ?: "drawing",
@@ -134,6 +134,25 @@ class SvgDrawingStore private constructor(context: Context) {
                 drawing = true,
             )
         }.sortedByDescending { it.editedAtMs }
+    }
+
+    private class Counted(val modified: Long, val bytes: Long, val nodes: Int)
+
+    /** The drawings counted already, by path. Only the worker touches it. */
+    private val counted = HashMap<String, Counted>()
+
+    /**
+     * How many shapes the drawing [svg] has. Every save publishes all the drawings:
+     * only the one that changed is read again.
+     */
+    private fun nodesOf(svg: File): Int {
+        val modified = svg.lastModified()
+        val bytes = svg.length()
+        counted[svg.path]?.let { if (it.modified == modified && it.bytes == bytes) return it.nodes }
+        val nodes = runCatching { SvgDocument.parse(svg.readText()).nodeCount }.getOrDefault(0)
+        if (counted.size >= MAX_COUNTED) counted.clear()
+        counted[svg.path] = Counted(modified, bytes, nodes)
+        return nodes
     }
 
     /** [doc] drawn at most [THUMB_SIDE] px on its longer side, on white where it is transparent. */
@@ -158,6 +177,9 @@ class SvgDrawingStore private constructor(context: Context) {
         private const val NAME = "name.txt"
         private const val THUMB = "thumb.png"
         private const val THUMB_SIDE = 480.0
+
+        /** Drawings whose count is kept. */
+        private const val MAX_COUNTED = 500
 
         @Volatile
         private var instance: SvgDrawingStore? = null

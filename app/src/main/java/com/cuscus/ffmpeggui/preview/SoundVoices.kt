@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.preview
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -16,6 +17,7 @@ import com.cuscus.ffmpeggui.core.audio.AudioStage
 import com.cuscus.ffmpeggui.core.audio.soundEqualizerStages
 import com.cuscus.ffmpeggui.core.model.Keyframes
 import com.cuscus.ffmpeggui.core.model.KeyProperty
+import com.cuscus.ffmpeggui.debug.DebugBench
 import kotlin.math.abs
 
 /**
@@ -101,10 +103,22 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
         /** How long its last such seek took to land: the next one aims that much further on, ms. */
         var landMs = 0L
 
+        /** Its last seek landed this far ahead of the clock: it waits, silent, for the clock to get there. 0 = no wait. */
+        var heldMs = 0L
+
         /** The speed is nudged while it is a little off its place (see [nudge]): 1 = not. */
         var nudge = 1f
+
+        /** Since when it has been off its place by enough to be nudged, 0 while it is not. */
+        var offSince = 0L
+
+        /** Since when it has been playing without a stop, 0 while it does not. */
+        var steadySince = 0L
         lateinit var player: ExoPlayer
     }
+
+    /** A build that can be debugged logs what is done to each sound while it plays (tag "SoundVoices"). */
+    private val diagnosing = DebugBench.isDebuggable(context)
 
     private var sounds: List<PreviewSound> = emptyList()
     private val voices = HashMap<String, Voice>()
@@ -162,7 +176,15 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
             // pitch of the final sound comes on top of the sound's own.
             // A sound a little off its place is brought back by playing it a little faster or
             // slower (not heard), rather than by a seek (heard): a long one such as a dub drifts.
-            if (playing && inside) voice.nudge = nudge(voice, filePosition(sound, localMs), sound.rangeMs) else voice.nudge = 1f
+            if (playing && inside) {
+                val before = voice.nudge
+                voice.nudge = nudge(voice, filePosition(sound, localMs), sound.rangeMs)
+                if (diagnosing && voice.nudge != before) Log.d(TAG, "${sound.id}: speed x${voice.nudge} at $localMs ms")
+            } else {
+                voice.nudge = 1f
+                voice.offSince = 0L
+                voice.steadySince = 0L
+            }
             // Within what Android changes (see processingPlayer): up to 6x, pitch within 0.25..4.
             val parameters = PlaybackParameters(
                 (sound.speed * voice.nudge).coerceIn(MIN_RATE, MAX_ANDROID_RATE),
@@ -183,16 +205,31 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
      * (which lasts [rangeMs]): a little slower when it is ahead, faster when
      * behind, from [NUDGE_FROM_MS] off until it is within [NUDGE_UNTIL_MS].
      * A sound looping round, or far off (a seek puts it back), is left.
+     *
+     * Every change of speed is heard a little, so only a sound that stays off for
+     * [NUDGE_AFTER_NANOS] is nudged, and none in its first moments
+     * ([SETTLE_NANOS]): two players starting together report positions that jump
+     * about until their speakers' clocks settle, and following those jumps changed
+     * the speed over and over just as the sound began.
      */
     private fun nudge(voice: Voice, positionMs: Long, rangeMs: Long): Float {
         val player = voice.player
-        if (player.playbackState != Player.STATE_READY || !player.isPlaying) return 1f
+        val now = System.nanoTime()
+        if (player.playbackState != Player.STATE_READY || !player.isPlaying) {
+            voice.steadySince = 0L
+            voice.offSince = 0L
+            return 1f
+        }
+        if (voice.steadySince == 0L) voice.steadySince = now
         val drift = player.currentPosition - positionMs
         if (abs(drift) > DRIFT_MS || (rangeMs > 0L && abs(drift) > rangeMs / 2)) return 1f
         val correcting = voice.nudge != 1f
+        if (!correcting) {
+            if (abs(drift) < NUDGE_FROM_MS) voice.offSince = 0L else if (voice.offSince == 0L) voice.offSince = now
+            if (voice.offSince == 0L || now - voice.offSince < NUDGE_AFTER_NANOS || now - voice.steadySince < SETTLE_NANOS) return 1f
+        }
         return when {
             abs(drift) <= NUDGE_UNTIL_MS -> 1f
-            !correcting && abs(drift) < NUDGE_FROM_MS -> 1f
             drift > 0 -> 1f - NUDGE
             else -> 1f + NUDGE
         }
@@ -255,14 +292,17 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
      * Keeps [voice] at [positionMs] of its part (which may wrap round), running
      * while [run]. Playing, it is sought at most every [RESEEK_NANOS], and to where
      * the clock will be once the seek lands: sought to where the clock is, a slow
-     * decoder landed late every time, was sought again, and was never heard.
+     * decoder landed late every time, was sought again, and was never heard. One
+     * that lands too soon waits for the clock rather than being sought again.
      */
     private fun drive(voice: Voice, positionMs: Long, run: Boolean, mayPark: Boolean) {
         val player = voice.player
         val rangeMs = voice.sound.rangeMs
         val now = System.nanoTime()
+        val ahead = LayerPilot.aheadOf(player.currentPosition, positionMs, if (voice.sound.repeats > 1) rangeMs else 0L)
         if (voice.landing && player.playbackState == Player.STATE_READY) {
             voice.landing = false
+            voice.heldMs = if (ahead > LayerPilot.HOLD_FROM_MS) ahead else 0L
             voice.landMs = ((now - voice.soughtNanos) / 1_000_000L).coerceIn(0L, MAX_LAND_MS)
         }
         // A player still loading after a seek is left alone, or every tick would seek again.
@@ -274,21 +314,33 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
         val exhausted = player.playbackState == Player.STATE_ENDED && positionMs >= player.currentPosition
         if (!run) {
             // Also one still loading: it must not start by itself once it is ready.
-            if (player.playWhenReady) player.pause()
+            if (player.playWhenReady) {
+                if (diagnosing) Log.d(TAG, "${voice.sound.id}: paused at $positionMs ms")
+                player.pause()
+            }
             voice.landing = false
+            voice.heldMs = 0L
             // Waiting at the right place, so that it starts on time.
             if (mayPark && !loading && !exhausted && drift > PARKED_DRIFT_MS) player.seekTo(positionMs)
             return
         }
+        if (voice.heldMs > 0L) {
+            voice.heldMs = LayerPilot.stillHeld(ahead, voice.heldMs)
+            if (voice.heldMs > 0L) {
+                if (player.playWhenReady) player.pause()
+                return
+            }
+        }
         if (!loading && !exhausted && drift > DRIFT_MS && now - voice.soughtNanos >= RESEEK_NANOS) {
+            if (diagnosing) Log.d(TAG, "${voice.sound.id}: seek to $positionMs ms, $drift ms off, state ${player.playbackState}")
             voice.soughtNanos = now
             voice.landing = true
-            val ahead = positionMs + (voice.landMs * voice.sound.speed).toLong()
+            val target = positionMs + (voice.landMs * voice.sound.speed).toLong()
             player.seekTo(
                 when {
-                    rangeMs <= 0L -> ahead
-                    voice.sound.repeats > 1 -> ahead % rangeMs
-                    else -> ahead.coerceAtMost(rangeMs)
+                    rangeMs <= 0L -> target
+                    voice.sound.repeats > 1 -> target % rangeMs
+                    else -> target.coerceAtMost(rangeMs)
                 },
             )
         }
@@ -302,6 +354,8 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
     }
 
     private companion object {
+        const val TAG = "SoundVoices"
+
         /** A player is made ready this long before its sound starts. */
         const val PRELOAD_MS = 3_000L
 
@@ -315,11 +369,15 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
         const val RESEEK_NANOS = 500_000_000L
 
         /** The most a seek aims ahead of the clock for the time it takes to land. */
-        const val MAX_LAND_MS = 1_000L
+        const val MAX_LAND_MS = 2_000L
 
         /** From this far off a playing sound is nudged back, until it is this close. */
         const val NUDGE_FROM_MS = 60L
         const val NUDGE_UNTIL_MS = 15L
+
+        /** How long it must stay that far off, and have been playing, before it is nudged. */
+        const val NUDGE_AFTER_NANOS = 700_000_000L
+        const val SETTLE_NANOS = 2_000_000_000L
 
         /** How much faster or slower a nudged sound plays. */
         const val NUDGE = 0.04f

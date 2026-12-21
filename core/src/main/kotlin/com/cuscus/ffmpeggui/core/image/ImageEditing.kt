@@ -318,14 +318,17 @@ const val LAST_FRAME_MARGIN_MS = 100L
  * colours, opaque), as `alphaextract` gives it: what the picture's own
  * transparency goes through the geometry as (see [withSourceAlpha]).
  */
-fun alphaOf(raster: Raster): Raster = Raster(
-    raster.width,
-    raster.height,
-    IntArray(raster.pixels.size) { i ->
-        val a = raster.pixels[i] ushr 24
-        (0xFF shl 24) or (a shl 16) or (a shl 8) or a
-    },
-)
+fun alphaOf(raster: Raster): Raster {
+    val src = raster.pixels
+    val out = IntArray(src.size)
+    Rows.run(src.size, src.size) { from, to ->
+        for (i in from until to) {
+            val a = src[i] ushr 24
+            out[i] = (0xFF shl 24) or (a shl 16) or (a shl 8) or a
+        }
+    }
+    return Raster(raster.width, raster.height, out)
+}
 
 /**
  * [picture] (what [stages] made of the source, which they read opaque) with the
@@ -355,16 +358,19 @@ fun mergeAlpha(picture: Raster, shaped: Raster): Raster {
     val w = picture.width
     val h = picture.height
     val out = IntArray(w * h)
+    val src = picture.pixels
+    val mask = shaped.pixels
     val same = shaped.width == w && shaped.height == h
-    for (y in 0 until h) {
-        // Off by a pixel of rounding (or another size): the nearest pixel of the alpha.
-        val sy = if (same) y else (y * shaped.height / h).coerceIn(0, shaped.height - 1)
-        for (x in 0 until w) {
-            val sx = if (same) x else (x * shaped.width / w).coerceIn(0, shaped.width - 1)
-            val p = picture.pixels[y * w + x]
-            val own = shaped.pixels[sy * shaped.width + sx] and 0xFF
-            val a = (p ushr 24) * own / 255
-            out[y * w + x] = (p and 0xFFFFFF) or (a shl 24)
+    Rows.run(h, w * h) { from, to ->
+        for (y in from until to) {
+            // Off by a pixel of rounding (or another size): the nearest pixel of the alpha.
+            val row = (if (same) y else (y * shaped.height / h).coerceIn(0, shaped.height - 1)) * shaped.width
+            for (x in 0 until w) {
+                val sx = if (same) x else (x * shaped.width / w).coerceIn(0, shaped.width - 1)
+                val p = src[y * w + x]
+                val a = (p ushr 24) * (mask[row + sx] and 0xFF) / 255
+                out[y * w + x] = (p and 0xFFFFFF) or (a shl 24)
+            }
         }
     }
     return Raster(w, h, out)

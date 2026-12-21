@@ -374,14 +374,17 @@ private fun OpenInCard(kind: NestedKind, enabled: Boolean, again: Boolean, onOpe
                 color = scheme.onSurfaceVariant,
             )
             if (again) {
+                // A quiet line in the kind's own colour, not a filled chip: beside the badge it
+                // shouted, and on two lines (a large font, a long language) it became a slab.
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clip(CircleShape).background(container).padding(start = 6.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
-                ) {
-                    Icon(Icons.Rounded.History, contentDescription = null, tint = content, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(stringResource(R.string.stack_open_again), style = MaterialTheme.typography.labelMedium, color = content)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.History, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.stack_open_again),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = accent,
+                    )
                 }
             }
         }

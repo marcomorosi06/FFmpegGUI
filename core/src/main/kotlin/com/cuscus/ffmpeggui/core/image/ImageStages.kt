@@ -55,15 +55,28 @@ sealed class ImageStage {
         override fun apply(input: Raster): Raster {
             val w = input.width
             val h = input.height
+            val src = input.pixels
             val out = IntArray(w * h)
-            for (y in 0 until h) for (x in 0 until w) {
-                val p = input.pixels[y * w + x]
-                // Output is h wide and w tall.
-                val ox = if (clockwise) h - 1 - y else y
-                val oy = if (clockwise) x else w - 1 - x
-                out[oy * h + ox] = p
+            // Output is h wide and w tall. A few of its rows at a time, so that the source is
+            // read along its own rows rather than down its columns.
+            Rows.run(w, w * h) { from, to ->
+                var top = from
+                while (top < to) {
+                    val bottom = min(top + TURN_ROWS, to)
+                    for (y in 0 until h) {
+                        val ox = if (clockwise) h - 1 - y else y
+                        val row = y * w
+                        for (oy in top until bottom) out[oy * h + ox] = src[row + if (clockwise) oy else w - 1 - oy]
+                    }
+                    top = bottom
+                }
             }
             return Raster(h, w, out)
+        }
+
+        private companion object {
+            /** Rows of the output written together. */
+            const val TURN_ROWS = 16
         }
     }
 
@@ -73,11 +86,18 @@ sealed class ImageStage {
         override fun apply(input: Raster): Raster {
             val w = input.width
             val h = input.height
+            val src = input.pixels
             val out = IntArray(w * h)
-            for (y in 0 until h) for (x in 0 until w) {
-                val sx = if (horizontal) w - 1 - x else x
-                val sy = if (horizontal) y else h - 1 - y
-                out[y * w + x] = input.pixels[sy * w + sx]
+            if (horizontal) {
+                Rows.run(h, w * h) { from, to ->
+                    for (y in from until to) {
+                        val row = y * w
+                        var at = row + w - 1
+                        for (x in row until row + w) out[x] = src[at--]
+                    }
+                }
+            } else {
+                for (y in 0 until h) System.arraycopy(src, (h - 1 - y) * w, out, y * w, w)
             }
             return Raster(w, h, out)
         }
@@ -103,9 +123,11 @@ sealed class ImageStage {
             val h = input.height
             val (x0, x1, x2, x3, x4, x5, x6, x7, x8) = mapping(w, h)
             val out = IntArray(w * h)
-            for (y in 0 until h) for (x in 0 until w) {
-                val d = x6 * x + x7 * y + x8
-                out[y * w + x] = sample(input, (x0 * x + x1 * y + x2) / d, (x3 * x + x4 * y + x5) / d)
+            Rows.run(h, w * h) { from, to ->
+                for (y in from until to) for (x in 0 until w) {
+                    val d = x6 * x + x7 * y + x8
+                    out[y * w + x] = sample(input, (x0 * x + x1 * y + x2) / d, (x3 * x + x4 * y + x5) / d)
+                }
             }
             return Raster(w, h, out)
         }
@@ -171,37 +193,37 @@ sealed class ImageStage {
             val c = intSin(angle + INT_PI / 2).toInt()
             val xi = -(outw - 1) * c / 2
             val yi = (outw - 1) * s / 2
-            var xprime = -(outh - 1) * s / 2
-            var yprime = -(outh - 1) * c / 2
+            val xprime0 = -(outh - 1) * s / 2
+            val yprime0 = -(outh - 1) * c / 2
             val out = IntArray(outw * outh) { 0xFF shl 24 }
             val src = input.pixels
-            for (j in 0 until outh) {
-                var x = xprime + xi + FIXP * (inw - 1) / 2
-                var y = yprime + yi + FIXP * (inh - 1) / 2
-                for (i in 0 until outw) {
-                    val x1 = x shr 16
-                    val y1 = y shr 16
-                    if (x1 >= -1 && x1 <= inw && y1 >= -1 && y1 <= inh) {
-                        val ix = x1.coerceIn(0, inw - 1)
-                        val iy = y1.coerceIn(0, inh - 1)
-                        val fx = x and 0xFFFF
-                        val fy = y and 0xFFFF
-                        val ix1 = min(ix + 1, inw - 1)
-                        val iy1 = min(iy + 1, inh - 1)
-                        val p00 = src[iy * inw + ix]
-                        val p01 = src[iy * inw + ix1]
-                        val p10 = src[iy1 * inw + ix]
-                        val p11 = src[iy1 * inw + ix1]
-                        out[j * outw + i] = (0xFF shl 24) or
-                            (rotateChannel(p00, p01, p10, p11, fx, fy, 16) shl 16) or
-                            (rotateChannel(p00, p01, p10, p11, fx, fy, 8) shl 8) or
-                            rotateChannel(p00, p01, p10, p11, fx, fy, 0)
+            Rows.run(outh, outw * outh) { from, to ->
+                for (j in from until to) {
+                    var x = xprime0 + j * s + xi + FIXP * (inw - 1) / 2
+                    var y = yprime0 + j * c + yi + FIXP * (inh - 1) / 2
+                    for (i in 0 until outw) {
+                        val x1 = x shr 16
+                        val y1 = y shr 16
+                        if (x1 >= -1 && x1 <= inw && y1 >= -1 && y1 <= inh) {
+                            val ix = x1.coerceIn(0, inw - 1)
+                            val iy = y1.coerceIn(0, inh - 1)
+                            val fx = x and 0xFFFF
+                            val fy = y and 0xFFFF
+                            val ix1 = min(ix + 1, inw - 1)
+                            val iy1 = min(iy + 1, inh - 1)
+                            val p00 = src[iy * inw + ix]
+                            val p01 = src[iy * inw + ix1]
+                            val p10 = src[iy1 * inw + ix]
+                            val p11 = src[iy1 * inw + ix1]
+                            out[j * outw + i] = (0xFF shl 24) or
+                                (rotateChannel(p00, p01, p10, p11, fx, fy, 16) shl 16) or
+                                (rotateChannel(p00, p01, p10, p11, fx, fy, 8) shl 8) or
+                                rotateChannel(p00, p01, p10, p11, fx, fy, 0)
+                        }
+                        x += c
+                        y -= s
                     }
-                    x += c
-                    y -= s
                 }
-                xprime += s
-                yprime += c
             }
             return Raster(outw, outh, out)
         }
@@ -236,10 +258,13 @@ sealed class ImageStage {
 
         override fun apply(input: Raster): Raster {
             val (r, g, b) = tables()
-            val out = IntArray(input.pixels.size)
-            for (i in out.indices) {
-                val p = input.pixels[i]
-                out[i] = rgb(r[(p shr 16) and 0xFF], g[(p shr 8) and 0xFF], b[p and 0xFF])
+            val src = input.pixels
+            val out = IntArray(src.size)
+            Rows.run(src.size, src.size) { from, to ->
+                for (i in from until to) {
+                    val p = src[i]
+                    out[i] = rgb(r[(p shr 16) and 0xFF], g[(p shr 8) and 0xFF], b[p and 0xFF])
+                }
             }
             return Raster(input.width, input.height, out)
         }
@@ -277,17 +302,21 @@ sealed class ImageStage {
         private fun mix(input: Raster, k: List<Double>): Raster {
             // The filter's tables: every product rounded to the nearest integer (lrint).
             val lut = Array(9) { j -> IntArray(256) { i -> Math.rint(i * k[j]).toInt() } }
-            val out = IntArray(input.pixels.size)
-            for (i in out.indices) {
-                val p = input.pixels[i]
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-                out[i] = rgb(
-                    (lut[0][r] + lut[1][g] + lut[2][b]).coerceIn(0, 255),
-                    (lut[3][r] + lut[4][g] + lut[5][b]).coerceIn(0, 255),
-                    (lut[6][r] + lut[7][g] + lut[8][b]).coerceIn(0, 255),
-                )
+            val (rr, rg, rb, gr, gg) = lut
+            val gb = lut[5]
+            val br = lut[6]
+            val bg = lut[7]
+            val bb = lut[8]
+            val src = input.pixels
+            val out = IntArray(src.size)
+            Rows.run(src.size, src.size) { from, to ->
+                for (i in from until to) {
+                    val p = src[i]
+                    val r = (p shr 16) and 0xFF
+                    val g = (p shr 8) and 0xFF
+                    val b = p and 0xFF
+                    out[i] = rgb(clip255(rr[r] + rg[g] + rb[b]), clip255(gr[r] + gg[g] + gb[b]), clip255(br[r] + bg[g] + bb[b]))
+                }
             }
             return Raster(input.width, input.height, out)
         }
@@ -322,24 +351,26 @@ sealed class ImageStage {
         override fun apply(input: Raster): Raster {
             val w = input.width
             val h = input.height
+            val src = input.pixels
             val out = IntArray(w * h)
-            var by = 0
-            while (by < h) {
-                var bx = 0
-                val bh = min(block, h - by)
-                while (bx < w) {
-                    val bw = min(block, w - bx)
-                    var r = 0L; var g = 0L; var b = 0L
-                    for (y in by until by + bh) for (x in bx until bx + bw) {
-                        val p = input.pixels[y * w + x]
-                        r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF
+            Rows.run((h + block - 1) / block, w * h) { from, to ->
+                for (row in from until to) {
+                    val top = row * block
+                    val bottom = min(top + block, h)
+                    var left = 0
+                    while (left < w) {
+                        val right = min(left + block, w)
+                        var r = 0L; var g = 0L; var b = 0L
+                        for (y in top until bottom) for (i in y * w + left until y * w + right) {
+                            val p = src[i]
+                            r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF
+                        }
+                        val n = (right - left) * (bottom - top)
+                        val color = rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+                        for (y in top until bottom) out.fill(color, y * w + left, y * w + right)
+                        left = right
                     }
-                    val n = bw * bh
-                    val color = rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
-                    for (y in by until by + bh) for (x in bx until bx + bw) out[y * w + x] = color
-                    bx += block
                 }
-                by += block
             }
             return Raster(w, h, out)
         }
@@ -351,13 +382,18 @@ sealed class ImageStage {
 
         override fun apply(input: Raster): Raster {
             val w = input.width
-            val out = IntArray(input.pixels.size)
-            for (y in 0 until input.height) for (x in 0 until w) {
-                val row = y * w
-                val red = (input.pixels[row + (x - shift).coerceIn(0, w - 1)] shr 16) and 0xFF
-                val green = (input.pixels[row + x] shr 8) and 0xFF
-                val blue = input.pixels[row + (x + shift).coerceIn(0, w - 1)] and 0xFF
-                out[row + x] = rgb(red, green, blue)
+            val src = input.pixels
+            val out = IntArray(src.size)
+            Rows.run(input.height, src.size) { from, to ->
+                for (y in from until to) {
+                    val row = y * w
+                    for (x in 0 until w) {
+                        val red = (src[row + (x - shift).coerceIn(0, w - 1)] shr 16) and 0xFF
+                        val green = (src[row + x] shr 8) and 0xFF
+                        val blue = src[row + (x + shift).coerceIn(0, w - 1)] and 0xFF
+                        out[row + x] = rgb(red, green, blue)
+                    }
+                }
             }
             return Raster(w, input.height, out)
         }
@@ -376,22 +412,38 @@ sealed class ImageStage {
         override fun apply(input: Raster): Raster {
             val w = input.width
             val h = input.height
+            val src = input.pixels
             val out = IntArray(w * h)
             val rd = rdiv.toFloat()
             val bs = bias.toFloat()
-            for (y in 0 until h) for (x in 0 until w) {
-                var r = 0; var g = 0; var b = 0
-                var k = 0
-                for (dy in -1..1) for (dx in -1..1) {
-                    val p = input.pixels[mirror(y + dy, h) * w + mirror(x + dx, w)]
-                    val c = kernel[k++]
-                    r += c * ((p shr 16) and 0xFF); g += c * ((p shr 8) and 0xFF); b += c * (p and 0xFF)
+            val c = kernel.toIntArray()
+            Rows.run(h, w * h) { from, to ->
+                for (y in from until to) {
+                    val above = mirror(y - 1, h) * w
+                    val here = y * w
+                    val below = mirror(y + 1, h) * w
+                    for (x in 0 until w) {
+                        val left = if (x > 0) x - 1 else mirror(-1, w)
+                        val right = if (x < w - 1) x + 1 else mirror(w, w)
+                        val p0 = src[above + left]; val p1 = src[above + x]; val p2 = src[above + right]
+                        val p3 = src[here + left]; val p4 = src[here + x]; val p5 = src[here + right]
+                        val p6 = src[below + left]; val p7 = src[below + x]; val p8 = src[below + right]
+                        val r = c[0] * ((p0 shr 16) and 0xFF) + c[1] * ((p1 shr 16) and 0xFF) + c[2] * ((p2 shr 16) and 0xFF) +
+                            c[3] * ((p3 shr 16) and 0xFF) + c[4] * ((p4 shr 16) and 0xFF) + c[5] * ((p5 shr 16) and 0xFF) +
+                            c[6] * ((p6 shr 16) and 0xFF) + c[7] * ((p7 shr 16) and 0xFF) + c[8] * ((p8 shr 16) and 0xFF)
+                        val g = c[0] * ((p0 shr 8) and 0xFF) + c[1] * ((p1 shr 8) and 0xFF) + c[2] * ((p2 shr 8) and 0xFF) +
+                            c[3] * ((p3 shr 8) and 0xFF) + c[4] * ((p4 shr 8) and 0xFF) + c[5] * ((p5 shr 8) and 0xFF) +
+                            c[6] * ((p6 shr 8) and 0xFF) + c[7] * ((p7 shr 8) and 0xFF) + c[8] * ((p8 shr 8) and 0xFF)
+                        val b = c[0] * (p0 and 0xFF) + c[1] * (p1 and 0xFF) + c[2] * (p2 and 0xFF) +
+                            c[3] * (p3 and 0xFF) + c[4] * (p4 and 0xFF) + c[5] * (p5 and 0xFF) +
+                            c[6] * (p6 and 0xFF) + c[7] * (p7 and 0xFF) + c[8] * (p8 and 0xFF)
+                        out[here + x] = rgb(
+                            clip255((r * rd + bs + 0.5f).toInt()),
+                            clip255((g * rd + bs + 0.5f).toInt()),
+                            clip255((b * rd + bs + 0.5f).toInt()),
+                        )
+                    }
                 }
-                out[y * w + x] = rgb(
-                    (r * rd + bs + 0.5f).toInt().coerceIn(0, 255),
-                    (g * rd + bs + 0.5f).toInt().coerceIn(0, 255),
-                    (b * rd + bs + 0.5f).toInt().coerceIn(0, 255),
-                )
             }
             return Raster(w, h, out)
         }
@@ -406,19 +458,53 @@ sealed class ImageStage {
             val h = input.height
             val x0 = w / 2
             val y0 = h / 2
-            val dmax = hypot(w / 2.0, h / 2.0)
+            val shade = shadeOf(w, h, angle)
+            val wide = x0 + 1
+            val src = input.pixels
             val out = IntArray(w * h)
-            for (y in 0 until h) for (x in 0 until w) {
-                val d = hypot((x - x0).toDouble(), (y - y0).toDouble()) / dmax
-                val f = if (d > 1) 0.0 else cos(angle * d).let { it * it * it * it }
-                val p = input.pixels[y * w + x]
-                out[y * w + x] = rgb(
-                    (((p shr 16) and 0xFF) * f + 0.5).toInt(),
-                    (((p shr 8) and 0xFF) * f + 0.5).toInt(),
-                    ((p and 0xFF) * f + 0.5).toInt(),
-                )
+            Rows.run(h, w * h) { from, to ->
+                for (y in from until to) {
+                    val row = abs(y - y0) * wide
+                    for (x in 0 until w) {
+                        val f = shade[row + abs(x - x0)]
+                        val p = src[y * w + x]
+                        out[y * w + x] = rgb(
+                            (((p shr 16) and 0xFF) * f + 0.5).toInt(),
+                            (((p shr 8) and 0xFF) * f + 0.5).toInt(),
+                            ((p and 0xFF) * f + 0.5).toInt(),
+                        )
+                    }
+                }
             }
             return Raster(w, h, out)
+        }
+
+        private companion object {
+            private class Shade(val width: Int, val height: Int, val angle: Double, val factors: DoubleArray)
+
+            /** The last one worked out: every other slider asks for the same again at each of its moves. */
+            @Volatile
+            private var last: Shade? = null
+
+            /** How much is left of the light of a [w] x [h] picture, by how far across and down from its middle: one quarter tells all four. */
+            fun shadeOf(w: Int, h: Int, angle: Double): DoubleArray {
+                last?.let { if (it.width == w && it.height == h && it.angle == angle) return it.factors }
+                val wide = w / 2 + 1
+                val high = h / 2 + 1
+                val dmax = hypot(w / 2.0, h / 2.0)
+                val out = DoubleArray(wide * high)
+                Rows.run(high, out.size * SHADE_COST) { from, to ->
+                    for (y in from until to) for (x in 0 until wide) {
+                        val d = hypot(x.toDouble(), y.toDouble()) / dmax
+                        out[y * wide + x] = if (d > 1) 0.0 else cos(angle * d).let { it * it * it * it }
+                    }
+                }
+                last = Shade(w, h, angle, out)
+                return out
+            }
+
+            /** What a cosine costs, in plain pixels. */
+            private const val SHADE_COST = 8
         }
     }
 
@@ -427,14 +513,25 @@ sealed class ImageStage {
         override val filter: String get() = "noise=alls=$strength:allf=u"
 
         override fun apply(input: Raster): Raster {
-            val random = java.util.Random(GRAIN_SEED)
-            val out = IntArray(input.pixels.size)
-            for (i in out.indices) {
-                val p = input.pixels[i]
-                fun grain(c: Int) = (c + ((random.nextInt(65536) * strength) shr 16) - strength / 2).coerceIn(0, 255)
-                out[i] = rgb(grain((p shr 16) and 0xFF), grain((p shr 8) and 0xFF), grain(p and 0xFF))
+            val w = input.width
+            val src = input.pixels
+            val out = IntArray(src.size)
+            val less = strength / 2
+            Rows.run(input.height, src.size) { from, to ->
+                // java.util.Random's own numbers, three a pixel, taken up where this run of rows starts.
+                var state = Lcg.skipped((GRAIN_SEED xor Lcg.MULTIPLIER) and Lcg.MASK, from.toLong() * w * 3)
+                for (i in from * w until to * w) {
+                    val p = src[i]
+                    state = Lcg.next(state)
+                    val r = ((p shr 16) and 0xFF) + ((Lcg.bits16(state) * strength) shr 16) - less
+                    state = Lcg.next(state)
+                    val g = ((p shr 8) and 0xFF) + ((Lcg.bits16(state) * strength) shr 16) - less
+                    state = Lcg.next(state)
+                    val b = (p and 0xFF) + ((Lcg.bits16(state) * strength) shr 16) - less
+                    out[i] = rgb(clip255(r), clip255(g), clip255(b))
+                }
             }
-            return Raster(input.width, input.height, out)
+            return Raster(w, input.height, out)
         }
     }
 
@@ -463,7 +560,8 @@ sealed class ImageStage {
             val out = input.pixels.copyOf()
             for (e in areas) {
                 val box = coverBox(e, input.width, input.height) ?: continue
-                val inBox = Raster(box.w, box.h, IntArray(box.w * box.h) { k -> out[(box.y + k / box.w) * input.width + box.x + k % box.w] })
+                val inBox = Raster(box.w, box.h, IntArray(box.w * box.h))
+                for (row in 0 until box.h) System.arraycopy(out, (box.y + row) * input.width + box.x, inBox.pixels, row * box.w, box.w)
                 val covered = coverBoxPixels(style, e, box, inBox, color)
                 laidOver(out, input.width, box, covered, e.alphas(box.x, box.y, box.w, box.h))
             }
@@ -683,7 +781,8 @@ private fun mirror(i: Int, size: Int): Int {
 
 /** Bilinear sample at ([x], [y]); outside the picture is black. */
 private fun sample(input: Raster, x: Double, y: Double): Int {
-    if (x < -0.5 || y < -0.5 || x > input.width - 0.5 || y > input.height - 0.5) return rgb(0, 0, 0)
+    // Asked this way round, a place that is not a number (the horizon of a strong keystone) is outside too.
+    if (!(x >= -0.5 && y >= -0.5 && x <= input.width - 0.5 && y <= input.height - 0.5)) return rgb(0, 0, 0)
     val cx = x.coerceIn(0.0, input.width - 1.0)
     val cy = y.coerceIn(0.0, input.height - 1.0)
     val x0 = floor(cx).toInt()
@@ -708,34 +807,102 @@ private fun sample(input: Raster, x: Double, y: Double): Int {
     return rgb(ch(16), ch(8), ch(0))
 }
 
-private fun splitChannels(input: Raster): List<IntArray> = listOf(16, 8, 0).map { shift ->
-    IntArray(input.pixels.size) { (input.pixels[it] shr shift) and 0xFF }
+private fun splitChannels(input: Raster): List<IntArray> {
+    val src = input.pixels
+    val r = IntArray(src.size)
+    val g = IntArray(src.size)
+    val b = IntArray(src.size)
+    Rows.run(src.size, src.size) { from, to ->
+        for (i in from until to) {
+            val p = src[i]
+            r[i] = (p shr 16) and 0xFF
+            g[i] = (p shr 8) and 0xFF
+            b[i] = p and 0xFF
+        }
+    }
+    return listOf(r, g, b)
 }
 
-private fun joinChannels(channels: List<IntArray>, width: Int, height: Int): Raster =
-    Raster(width, height, IntArray(width * height) { rgb(channels[0][it], channels[1][it], channels[2][it]) })
+private fun joinChannels(channels: List<IntArray>, width: Int, height: Int): Raster {
+    val (r, g, b) = channels
+    val out = IntArray(width * height)
+    Rows.run(out.size, out.size) { from, to -> for (i in from until to) out[i] = rgb(r[i], g[i], b[i]) }
+    return Raster(width, height, out)
+}
 
 /** One pass of a box average of [radius] along rows ([horizontal]) or columns, edges repeated. */
 internal fun boxPass(plane: IntArray, width: Int, height: Int, radius: Int, horizontal: Boolean): IntArray {
     val out = IntArray(plane.size)
+    if (width <= 0 || height <= 0) return out
     val length = if (horizontal) width else height
-    val lines = if (horizontal) height else width
     val r = radius.coerceAtMost(max(0, (length - 1) / 2)).coerceAtLeast(0)
     val size = 2 * r + 1
-    for (line in 0 until lines) {
-        fun at(i: Int): Int {
-            val c = i.coerceIn(0, length - 1)
-            return if (horizontal) plane[line * width + c] else plane[c * width + line]
+    val half = size / 2
+    val last = length - 1
+    if (horizontal) {
+        Rows.run(height, plane.size) { from, to ->
+            for (y in from until to) {
+                val row = y * width
+                var sum = 0
+                for (i in -r..r) sum += plane[row + i.coerceIn(0, last)]
+                for (x in 0 until width) {
+                    out[row + x] = (sum + half) / size
+                    sum += plane[row + min(x + r + 1, last)] - plane[row + max(x - r, 0)]
+                }
+            }
         }
-        var sum = 0
-        for (i in -r..r) sum += at(i)
-        for (i in 0 until length) {
-            val value = (sum + size / 2) / size
-            if (horizontal) out[line * width + i] = value else out[i * width + line] = value
-            sum += at(i + r + 1) - at(i - r)
+    } else {
+        // Every column of a run at once, row after row: down one column at a time each step
+        // would be a jump in memory.
+        Rows.run(width, plane.size) { from, to ->
+            val sums = IntArray(to - from)
+            for (i in -r..r) {
+                val row = i.coerceIn(0, last) * width + from
+                for (x in sums.indices) sums[x] += plane[row + x]
+            }
+            for (y in 0 until height) {
+                val row = y * width + from
+                val enters = min(y + r + 1, last) * width + from
+                val leaves = max(y - r, 0) * width + from
+                for (x in sums.indices) {
+                    val sum = sums[x]
+                    out[row + x] = (sum + half) / size
+                    sums[x] = sum + plane[enters + x] - plane[leaves + x]
+                }
+            }
         }
     }
     return out
+}
+
+/** [v] within a channel's 0..255. */
+private fun clip255(v: Int): Int = if (v < 0) 0 else if (v > 255) 255 else v
+
+/** The numbers of java.util.Random, without an object that locks at each of them, and from any place on. */
+private object Lcg {
+    const val MULTIPLIER = 0x5DEECE66DL
+    private const val INCREMENT = 0xBL
+    const val MASK = (1L shl 48) - 1
+
+    fun next(state: Long): Long = (state * MULTIPLIER + INCREMENT) and MASK
+
+    /** What nextInt(65536) gives from [state]: its top 16 bits. */
+    fun bits16(state: Long): Int = (state ushr 32).toInt()
+
+    /** [state] after [steps] more numbers, by doubling. */
+    fun skipped(state: Long, steps: Long): Long {
+        var left = steps
+        var times = MULTIPLIER
+        var plus = INCREMENT
+        var out = state
+        while (left > 0) {
+            if (left and 1L == 1L) out = (out * times + plus) and MASK
+            plus = (plus * (times + 1)) and MASK
+            times = (times * times) and MASK
+            left = left shr 1
+        }
+        return out
+    }
 }
 
 /** Nine numbers: a projective mapping's. */

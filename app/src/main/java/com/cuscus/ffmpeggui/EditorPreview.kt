@@ -157,6 +157,7 @@ import com.cuscus.ffmpeggui.playback.NowPlaying
 import com.cuscus.ffmpeggui.playback.PreviewMediaSession
 import com.cuscus.ffmpeggui.effects.transitionEffects
 import com.cuscus.ffmpeggui.preview.EditorPreviewPlayer
+import com.cuscus.ffmpeggui.preview.LayerPilot
 import com.cuscus.ffmpeggui.preview.PictureCache
 import com.cuscus.ffmpeggui.preview.PreviewSnapshot
 import com.cuscus.ffmpeggui.preview.followingClips
@@ -203,6 +204,9 @@ import kotlinx.coroutines.withContext
 
 /** How often the player is polled and the fades / subtitles are refreshed. */
 private const val TICK_MS = 33L
+
+/** Time between two looks at a preview that neither plays nor is dragged. */
+private const val IDLE_TICK_MS = 33L
 
 /** Ticks closer together than this (a screen faster than 60 Hz) are skipped. */
 private const val MIN_TICK_NANOS = 15_000_000L
@@ -489,7 +493,9 @@ fun PreviewContainer(
             // On every frame the screen draws, so that the playhead, the waveform and the
             // timeline glide instead of moving in steps; when nothing is drawn (the app in
             // the background) still about 30 times a second.
-            withTimeoutOrNull(TICK_MS) { withFrameNanos { } }
+            // Standing still there is nothing to glide: a few looks a second find what a seek
+            // brought, without waking the screen up at every frame.
+            if (playback.isPlaying.value || player.isScrubbing) withTimeoutOrNull(TICK_MS) { withFrameNanos { } } else delay(IDLE_TICK_MS)
             val now = System.nanoTime()
             if (now - lastTick < MIN_TICK_NANOS) continue
             lastTick = now
@@ -2629,6 +2635,8 @@ private fun VideoOverlaySurface(
     val player = remember(uri, media.trimStartMs, media.trimEndMs) {
         ExoPlayer.Builder(context).build().apply {
             volume = 0f
+            // Its sound plays with the placed sounds: here it is not even decoded.
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
             setMediaItem(
                 androidx.media3.common.MediaItem.Builder()
                     .setUri(uri)
@@ -2646,21 +2654,14 @@ private fun VideoOverlaySurface(
     DisposableEffect(player) { onDispose { player.release() } }
     val currentMedia by rememberUpdatedState(media)
     LaunchedEffect(player) {
+        val pilot = LayerPilot(player, OVERLAY_DRIFT_MS, OVERLAY_PARKED_DRIFT_MS)
         while (true) {
             val now = outputMs?.invoke() ?: 0L
             val span = currentMedia
             // Where in its part of the file it is (the player counts from the trim start).
             val position = span.fileMsAt(now) - span.trimStartMs
             val run = playing() && now >= span.startMs && now < span.endMs
-            val loading = player.playbackState == androidx.media3.common.Player.STATE_BUFFERING
-            val drift = kotlin.math.abs(player.currentPosition - position)
-            if (!run) {
-                if (player.isPlaying) player.pause()
-                if (!loading && drift > OVERLAY_PARKED_DRIFT_MS) player.seekTo(position)
-            } else {
-                if (!loading && drift > OVERLAY_DRIFT_MS) player.seekTo(position)
-                if (!player.isPlaying && player.playbackState == androidx.media3.common.Player.STATE_READY) player.play()
-            }
+            pilot.drive(position, run)
             delay(OVERLAY_SYNC_MS)
         }
     }

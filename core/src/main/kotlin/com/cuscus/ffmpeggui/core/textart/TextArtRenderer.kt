@@ -1,6 +1,9 @@
 package com.cuscus.ffmpeggui.core.textart
 
 import com.cuscus.ffmpeggui.core.image.Raster
+import com.cuscus.ffmpeggui.core.image.Rows
+import java.lang.ref.SoftReference
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.max
@@ -57,6 +60,10 @@ class TextArt(
 object TextArtRenderer {
     private const val BIAS_SCALE = 0.25f
     private const val SHAPE_BIAS_SCALE = 0.05f
+
+    /** Sub-cells of a glyph compared between two looks at whether it can still win. */
+    private const val SHAPE_STEP = 8
+
     private const val SAME_COLORS = 0.035f
 
     /**
@@ -105,8 +112,12 @@ object TextArtRenderer {
         return ColorClusters.of(colors.toIntArray(), count)
     }
 
-    /** [picture] made into text by [settings], measured with [atlas]; [ansi] for an ANSI file (colours). */
-    fun render(picture: Raster, settings: TextArtSettings, atlas: GlyphAtlas, ansi: Boolean): TextArt {
+    /**
+     * [picture] made into text by [settings], measured with [atlas]; [ansi] for an
+     * ANSI file (colours). [check] is called between the steps: it may throw to give
+     * up an art no longer wanted.
+     */
+    fun render(picture: Raster, settings: TextArtSettings, atlas: GlyphAtlas, ansi: Boolean, check: () -> Unit = {}): TextArt {
         val (columns, rows) = gridSize(picture.width, picture.height, settings, atlas).let { it[0] to it[1] }
         val depth = depthOf(settings, ansi)
         val mode = modeOf(settings, ansi)
@@ -118,10 +129,12 @@ object TextArtRenderer {
             ArtMode.BRAILLE -> 2 to 4
             else -> 1 to 1
         }
-        val samples = Samples.of(picture, columns * sx, rows * sy)
+        val samples = samplesOf(picture, columns * sx, rows * sy)
+        check()
         val ink = samples.ink(settings)
         val visible = samples.visible(settings.hide, picture.width, picture.height)
         val colors = if (depth == ArtColor.NONE) null else Palette.of(settings, depth)
+        check()
         val cells = Cells(columns, rows)
         val context = Context(settings, atlas, samples, ink, visible, sx, sy, cells, colors, cp437)
         when (mode) {
@@ -131,15 +144,42 @@ object TextArtRenderer {
             ArtMode.QUADRANTS -> context.quadrants()
             ArtMode.BRAILLE -> context.braille()
         }
+        check()
         context.colorCells()
         var drawn = 0
         for (i in cells.drawn.indices) if (cells.drawn[i]) drawn++
         return TextArt(columns, rows, cells.chars, cells.fg, cells.bg, depth, colors?.entries ?: IntArray(0), settings.paper, drawn)
     }
 
+    private class KeptSamples(val picture: WeakReference<Raster>, val samples: SoftReference<Samples>)
+
+    /**
+     * The samples of the last picture read, let go when memory runs short: most
+     * sliders change what is done with them, not the picture nor the grid.
+     */
+    @Volatile
+    private var keptSamples: KeptSamples? = null
+
+    private fun samplesOf(picture: Raster, nx: Int, ny: Int): Samples {
+        keptSamples?.let { kept ->
+            val samples = kept.samples.get()
+            if (samples != null && kept.picture.get() === picture && samples.width == nx && samples.height == ny) return samples
+        }
+        val samples = Samples.of(picture, nx, ny)
+        // The style tiles draw a tiny copy: it does not take the real picture's place.
+        if (picture.pixels.size >= KEPT_FROM_PIXELS) keptSamples = KeptSamples(WeakReference(picture), SoftReference(samples))
+        return samples
+    }
+
+    private const val KEPT_FROM_PIXELS = 200_000
+
     /** The samples of a picture: mean colour (opacity weighed), opacity, and OKLab. */
     internal class Samples(val width: Int, val height: Int, val rgb: IntArray, val alpha: FloatArray) {
-        val labs: Array<Lab> = Array(rgb.size) { ArtColors.oklab(rgb[it]) }
+        val labs: Array<Lab> = arrayOfNulls<Lab>(rgb.size).let { out ->
+            Rows.run(out.size, out.size * LAB_COST) { from, to -> for (i in from until to) out[i] = ArtColors.oklab(rgb[i]) }
+            @Suppress("UNCHECKED_CAST")
+            out as Array<Lab>
+        }
 
         /** The ink each sample asks for, 0 paper .. 1 full, after the tone. */
         fun ink(settings: TextArtSettings): FloatArray {
@@ -256,6 +296,12 @@ object TextArtRenderer {
         }
 
         companion object {
+            /** What a colour's cube roots cost, in plain pixels. */
+            private const val LAB_COST = 8
+
+            /** An opacity byte as a share of one. */
+            private val SHARE = DoubleArray(256) { it / 255.0 }
+
             /** [picture] read into [nx] x [ny] samples, every pixel into exactly one. */
             fun of(picture: Raster, nx: Int, ny: Int): Samples {
                 val w = picture.width.coerceAtLeast(1)
@@ -267,18 +313,24 @@ object TextArtRenderer {
                 val sa = DoubleArray(n)
                 val count = IntArray(n)
                 val xs = IntArray(w) { (it.toLong() * nx / w).toInt().coerceIn(0, nx - 1) }
-                for (y in 0 until picture.height) {
-                    val row = ((y.toLong() * ny / h).toInt().coerceIn(0, ny - 1)) * nx
-                    val base = y * picture.width
-                    for (x in 0 until picture.width) {
-                        val p = picture.pixels[base + x]
-                        val a = ((p ushr 24) and 0xFF) / 255.0
-                        val i = row + xs[x]
-                        sr[i] += ((p shr 16) and 0xFF) * a
-                        sg[i] += ((p shr 8) and 0xFF) * a
-                        sb[i] += (p and 0xFF) * a
-                        sa[i] += a
-                        count[i]++
+                val pixels = picture.pixels
+                // A run of sample rows reads the pixel rows that fall in it, and no others.
+                Rows.run(ny, pixels.size) { from, to ->
+                    val top = ((from.toLong() * h + ny - 1) / ny).toInt()
+                    val bottom = min(((to.toLong() * h + ny - 1) / ny).toInt(), picture.height)
+                    for (y in top until bottom) {
+                        val row = ((y.toLong() * ny / h).toInt().coerceIn(0, ny - 1)) * nx
+                        val base = y * picture.width
+                        for (x in 0 until picture.width) {
+                            val p = pixels[base + x]
+                            val a = SHARE[(p ushr 24) and 0xFF]
+                            val i = row + xs[x]
+                            sr[i] += ((p shr 16) and 0xFF) * a
+                            sg[i] += ((p shr 8) and 0xFF) * a
+                            sb[i] += (p and 0xFF) * a
+                            sa[i] += a
+                            count[i]++
+                        }
                     }
                 }
                 val rgb = IntArray(n)
@@ -556,13 +608,24 @@ object TextArtRenderer {
                         val map = maps[g]
                         var err = 0f
                         var errSwap = 0f
-                        for (k in 0 until n) {
+                        if (fgLab == null) {
+                            // The error only grows: a glyph already worse than the best is left there.
+                            val less = bias[g] * SHAPE_BIAS_SCALE
+                            var k = 0
+                            while (k < n) {
+                                val end = min(k + SHAPE_STEP, n)
+                                while (k < end) {
+                                    val d = map[k] - target[k]
+                                    err += d * d
+                                    k++
+                                }
+                                if (err / n - less >= bestCost) break
+                            }
+                        } else for (k in 0 until n) {
                             val d = map[k] - target[k]
                             err += d * d
-                            if (fgLab != null) {
-                                val e = map[k] - (1f - target[k])
-                                errSwap += e * e
-                            }
+                            val e = map[k] - (1f - target[k])
+                            errSwap += e * e
                         }
                         val cost = err / n - bias[g] * SHAPE_BIAS_SCALE
                         if (cost < bestCost) { bestCost = cost; best = g; swapped = false }

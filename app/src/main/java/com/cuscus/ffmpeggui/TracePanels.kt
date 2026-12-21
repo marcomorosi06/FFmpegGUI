@@ -45,6 +45,7 @@ import com.cuscus.ffmpeggui.preview.toRaster
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /*
@@ -70,7 +71,12 @@ internal fun rememberTraced(picture: Bitmap?, settings: TraceSettings, active: B
         }
         value = value.first to true
         delay(TRACE_SETTLE_MS)
-        val traced = withContext(Dispatchers.Default) { VectorTracer.trace(picture.toRaster(), settings) }
+        // Given up as soon as the settings change: a slider would else leave a trace behind for
+        // each place it stopped at, all still working.
+        val traced = withContext(Dispatchers.Default) {
+            val job = this
+            VectorTracer.trace(picture.toRaster(), settings, check = { job.ensureActive() })
+        }
         value = traced to false
     }
 

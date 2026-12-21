@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.preview
 
+import com.cuscus.ffmpeggui.core.image.Rows
 import com.cuscus.ffmpeggui.core.model.ColorKey
 import com.cuscus.ffmpeggui.core.model.KeyMode
 import com.cuscus.ffmpeggui.core.model.SpillScreen
@@ -59,39 +60,41 @@ object ColorKeying {
         val bgB = background?.let { it and 0xFF } ?: 0
         val bgA = key.backgroundAlpha
         val translucent = key.hasTranslucentBackground
-        for (i in 0 until count) {
-            val p = pixels[i]
-            var r = (p shr 16) and 0xFF
-            var g = (p shr 8) and 0xFF
-            var b = p and 0xFF
-            if (screen != null) {
-                val rf = r / 255f
-                val gf = g / 255f
-                val bf = b / 255f
-                // Every channel goes through despill's float round trip, the screen's lowered.
-                if (screen == SpillScreen.GREEN) {
-                    val map = maxOf(gf - (rf * SPILL_MIX + bf * SPILL_FACTOR), 0f)
-                    g = clipByte(maxOf(gf - map * spill, 0f) * 255f)
-                    b = clipByte(bf * 255f)
-                } else {
-                    val map = maxOf(bf - (rf * SPILL_MIX + gf * SPILL_FACTOR), 0f)
-                    b = clipByte(maxOf(bf - map * spill, 0f) * 255f)
-                    g = clipByte(gf * 255f)
+        Rows.run(count, count) { from, to ->
+            for (i in from until to) {
+                val p = pixels[i]
+                var r = (p shr 16) and 0xFF
+                var g = (p shr 8) and 0xFF
+                var b = p and 0xFF
+                if (screen != null) {
+                    val rf = r / 255f
+                    val gf = g / 255f
+                    val bf = b / 255f
+                    // Every channel goes through despill's float round trip, the screen's lowered.
+                    if (screen == SpillScreen.GREEN) {
+                        val map = maxOf(gf - (rf * SPILL_MIX + bf * SPILL_FACTOR), 0f)
+                        g = clipByte(maxOf(gf - map * spill, 0f) * 255f)
+                        b = clipByte(bf * 255f)
+                    } else {
+                        val map = maxOf(bf - (rf * SPILL_MIX + gf * SPILL_FACTOR), 0f)
+                        b = clipByte(maxOf(bf - map * spill, 0f) * 255f)
+                        g = clipByte(gf * 255f)
+                    }
+                    r = clipByte(rf * 255f)
                 }
-                r = clipByte(rf * 255f)
-            }
-            // The picture's own transparency, multiplied in as FFmpeg's blend does: (a * b) / 255.
-            val a = if (keepAlpha) alphas[i] * ((p ushr 24) and 0xFF) / 255 else alphas[i]
-            out[i] = if (background == null) {
-                (a shl 24) or (r shl 16) or (g shl 8) or b
-            } else if (translucent) {
-                overlayStraight(r, g, b, a, bgR, bgG, bgB, bgA)
-            } else {
-                val keep = a / 255f
-                val nr = (r * keep + bgR * (1f - keep)).roundToInt()
-                val ng = (g * keep + bgG * (1f - keep)).roundToInt()
-                val nb = (b * keep + bgB * (1f - keep)).roundToInt()
-                (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                // The picture's own transparency, multiplied in as FFmpeg's blend does: (a * b) / 255.
+                val a = if (keepAlpha) alphas[i] * ((p ushr 24) and 0xFF) / 255 else alphas[i]
+                out[i] = if (background == null) {
+                    (a shl 24) or (r shl 16) or (g shl 8) or b
+                } else if (translucent) {
+                    overlayStraight(r, g, b, a, bgR, bgG, bgB, bgA)
+                } else {
+                    val keep = a / 255f
+                    val nr = (r * keep + bgR * (1f - keep)).roundToInt()
+                    val ng = (g * keep + bgG * (1f - keep)).roundToInt()
+                    val nb = (b * keep + bgB * (1f - keep)).roundToInt()
+                    (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                }
             }
         }
         return out
@@ -204,16 +207,18 @@ object ColorKeying {
             val kb = key.color and 0xFF
             // colorkey keeps 1 / blend as a float and treats 10000 and above as a hard edge.
             val inverse = 1f / blend
-            for (i in 0 until count) {
-                val p = pixels[i]
-                val dr = (((p shr 16) and 0xFF) - kr).toDouble()
-                val dg = (((p shr 8) and 0xFF) - kg).toDouble()
-                val db = ((p and 0xFF) - kb).toDouble()
-                val diff = sqrt((dr * dr + dg * dg + db * db) / (255.0 * 255.0 * 3.0))
-                out[i] = if (inverse < 10000f) {
-                    (((diff - similarity) * inverse).coerceIn(0.0, 1.0) * 255.0).toInt()
-                } else {
-                    if (diff > similarity) 255 else 0
+            Rows.run(count, count) { from, to ->
+                for (i in from until to) {
+                    val p = pixels[i]
+                    val dr = (((p shr 16) and 0xFF) - kr).toDouble()
+                    val dg = (((p shr 8) and 0xFF) - kg).toDouble()
+                    val db = ((p and 0xFF) - kb).toDouble()
+                    val diff = sqrt((dr * dr + dg * dg + db * db) / (255.0 * 255.0 * 3.0))
+                    out[i] = if (inverse < 10000f) {
+                        (((diff - similarity) * inverse).coerceIn(0.0, 1.0) * 255.0).toInt()
+                    } else {
+                        if (diff > similarity) 255 else 0
+                    }
                 }
             }
             return out
@@ -221,30 +226,24 @@ object ColorKeying {
         // Each pixel's own distance to the key colour's chroma.
         val (keyU, keyV) = keyChroma(key.color)
         val distance = DoubleArray(count)
-        for (i in 0 until count) {
-            val p = pixels[i]
-            val r = (p shr 16) and 0xFF
-            val g = (p shr 8) and 0xFF
-            val b = p and 0xFF
-            val du = tvChromaU(r, g, b) - keyU
-            val dv = tvChromaV(r, g, b) - keyV
-            distance[i] = sqrt((du * du + dv * dv) / (255.0 * 255.0 * 2.0))
+        Rows.run(count, count) { from, to ->
+            for (i in from until to) {
+                val p = pixels[i]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                val du = tvChromaU(r, g, b) - keyU
+                val dv = tvChromaV(r, g, b) - keyV
+                distance[i] = sqrt((du * du + dv * dv) / (255.0 * 255.0 * 2.0))
+            }
         }
         // The 3 x 3 average; a neighbour outside the picture keeps the value its slot last had.
-        val slots = DoubleArray(9)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                var sum = 0.0
-                for (yo in 0 until 3) {
-                    val ny = y + yo - 1
-                    for (xo in 0 until 3) {
-                        val nx = x + xo - 1
-                        val slot = yo * 3 + xo
-                        if (nx in 0 until width && ny in 0 until height) slots[slot] = distance[ny * width + nx]
-                        sum += slots[slot]
-                    }
-                }
-                val diff = sum / 9.0
+        Rows.run(height, count) { from, to ->
+            val slots = DoubleArray(9)
+            // What the slots held when the row before was done: its last two pixels set them all.
+            if (from > 0) for (x in maxOf(0, width - 2) until width) average(distance, width, height, x, from - 1, slots)
+            for (y in from until to) for (x in 0 until width) {
+                val diff = average(distance, width, height, x, y, slots) / 9.0
                 out[y * width + x] = if (blend > 0.0001f) {
                     ((diff - similarity) / blend).coerceIn(0.0, 1.0).times(255.0).toInt()
                 } else {
@@ -253,6 +252,22 @@ object ColorKeying {
             }
         }
         return out
+    }
+
+    /** The sum of the 3 x 3 [distance]s round ([x], [y]); [slots] keeps the last value of each of the nine places. */
+    private fun average(distance: DoubleArray, width: Int, height: Int, x: Int, y: Int, slots: DoubleArray): Double {
+        var sum = 0.0
+        for (yo in 0 until 3) {
+            val ny = y + yo - 1
+            val rowIn = ny in 0 until height
+            for (xo in 0 until 3) {
+                val nx = x + xo - 1
+                val slot = yo * 3 + xo
+                if (rowIn && nx in 0 until width) slots[slot] = distance[ny * width + nx]
+                sum += slots[slot]
+            }
+        }
+        return sum
     }
 
     /** The key colour's U and V, as chromakey works them out (full-range coefficients, 10-bit fixed point). */

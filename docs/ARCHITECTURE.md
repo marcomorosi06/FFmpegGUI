@@ -493,6 +493,17 @@ AI marks (`AiSeal.Way.NONE`: with marks on, such an export is refused, never
 written unmarked). Android names the type only from 12; `PublicCopies.mimeTypeOf`
 names AVIF and WebM itself, so the copy still lands with the pictures.
 
+**Speed.** The steps on pixels (`ImageStage`, `ColorKeying`, the alpha's), the
+tracer and the text art's reading run a few rows on each core (`Rows` in
+`core/image`: the thread that asks works too, at most three helpers, small pictures
+are not split). They give the very pixels they gave one row after the other
+(`RowsTest`): the grain, for one, is still a single run of `java.util.Random`,
+taken up where each part starts. `VectorTracer.trace` and `TextArtRenderer.render`
+take a `check` that may give them up when a slider moves on. The samples of the
+last picture made into text are kept while memory allows; the colours matched to a
+palette are not, since they depend on which colour comes first, and the editor
+and the export must draw the same art.
+
 ### SVG
 
 **Opening one.** FFmpeg cannot read an SVG: when the probe fails, the file is
@@ -907,7 +918,10 @@ Where each one acts:
   (`ic_launcher_foreground`, `ic_launcher_foreground_teal`,
   `ic_launcher_monochrome`), which take the place of `src/main`'s by name, with
   the same colours, on the launcher and wherever the app draws its glyph, so
-  that it is never taken for the release installed beside it;
+  that it is never taken for the release installed beside it. Its splash screen
+  is the release's as a wireframe too (`splash_icon`, `splash_icon_animated`
+  and its teal one, in `src/debug` by the same names): the lines draw
+  themselves, then the handles pop in, in the release's one second;
 - vibration: off, `MainActivity` provides a `LocalHapticFeedback` that does
   nothing, so every haptic of the app goes quiet at once;
 - copies: after a successful export the view model copies the file through
@@ -1458,6 +1472,10 @@ which shows each frame as soon as it can, and leaves it once no frame has been
 asked for 180 ms, showing the last one exactly. A tap, a frame step or a seek
 from the media notification stays a plain exact seek.
 
+Videos and effects laid over follow the clock the same way (`LayerPilot`), on
+players that do not decode their sound. Standing still, the preview looks at its
+players about 30 times a second rather than at every frame of the screen.
+
 An exact frame is decoded from the key frame before it, and many files have one
 only every several seconds (eight, in a phone clip: up to 250 frames decoded for
 each one shown). So a fast drag (over `FAST_SCRUB_SPEED` seconds of footage a
@@ -1474,8 +1492,13 @@ that has keyframes.
 A placed sound out of its place while playing is sought at most twice a second,
 and to where the clock will be when the seek lands, by how long the last one
 took (`SoundVoices.drive`): sought to where the clock was, a slow decoder landed
-late each time, was sought again, and was not heard. While the footage loads,
-the sounds wait with the clock; while the timeline is dragged they are left where
+late each time, was sought again, and was not heard. A seek
+aims ahead by the time the last one took; landing too soon, the sound waits for the
+clock instead of being sought again. Its speed is nudged only
+once it has played two seconds and stayed off for 0.7 s: players starting together
+report positions that jump about at first, and following them was heard. While the
+footage loads for more than 0.3 s the sounds wait with the clock (a shorter stall,
+common as a video starts, does not stop them); while the timeline is dragged they are left where
 they are, and go to their place once when it stops.
 
 From one clip to the next the main player goes on along its playlist without

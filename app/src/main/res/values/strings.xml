@@ -3584,7 +3584,7 @@
     <string name="stack_here">You are here</string>
     <string name="stack_open_hint">The editor opens on top of this one. Apply there brings back what you made, in its place here; going back without applying leaves it as it is. Left open, the editors come back with the project.</string>
     <string name="stack_open_unavailable">Not here: it has nothing of the kind, or something is being exported or applied</string>
-    <string name="stack_open_again">Edited there before: opens with your edits</string>
+    <string name="stack_open_again">Continue your edits</string>
     <string name="stack_back_below">Back to the editor below</string>
     <string name="stack_map_show">Show the map of the editors</string>
     <plurals name="stack_map_count">
