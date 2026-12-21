@@ -297,8 +297,9 @@ fun EditorTimeline(
     splitClips: Set<String> = emptySet(),
     /**
      * The most it may grow to, to show more rows of lanes before they scroll (the
-     * tools beside the player have the whole height); it is never lower than
-     * [TIMELINE_HEIGHT], nor taller than its rows need.
+     * tools beside the player have the whole height); it is never taller than its
+     * rows need. Less than [TIMELINE_HEIGHT] shows fewer rows, one at least
+     * ([TIMELINE_LEAST_HEIGHT]); the others scroll.
      */
     maxHeight: Dp = TIMELINE_HEIGHT,
     /** Told of every step of a drag, to spot a DJ's scratch (see DjScratch); null: not looked for. */
@@ -355,10 +356,15 @@ fun EditorTimeline(
             hasItems = items.isNotEmpty(),
         )
     }
-    // As tall as its rows need, between its usual height and [maxHeight]; the rows past it scroll.
+    // As tall as its rows need, between its usual height and [maxHeight] (when that is less,
+    // just that); the rows past it scroll.
     val neededHeight = with(density) { (lanesTop + lanes.contentHeight).toDp() }
-    val targetHeight = neededHeight.coerceIn(TIMELINE_HEIGHT, maxOf(TIMELINE_HEIGHT, maxHeight))
-    val timelineHeight by animateDpAsState(targetHeight, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "timelineHeight")
+    val room = maxOf(TIMELINE_LEAST_HEIGHT, maxHeight)
+    val targetHeight = neededHeight.coerceIn(minOf(TIMELINE_HEIGHT, room), room)
+    val springyHeight by animateDpAsState(targetHeight, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "timelineHeight")
+    // Its room taken by the finger on the preview's grip, it gives way at once: springing
+    // after it, it would push the rows of buttons under it off the screen.
+    val timelineHeight = minOf(springyHeight, room)
     val lanesViewport = with(density) { (timelineHeight - RULER_HEIGHT - ROW_GAP - trackDp - ROW_GAP).toPx() }
 
     // Zoom (pixels per millisecond); 0 until the width is known.
@@ -3128,6 +3134,9 @@ private const val LAST_FRAME_MS = 33.0
  * row of sounds; more rows of sounds scroll.
  */
 val TIMELINE_HEIGHT = 20.dp + 6.dp + 56.dp + 6.dp + 20.dp * 2 + 28.dp + 4.dp * 2 + 4.dp
+
+/** The least it can be made: ruler, track, and room for one row under it, of sounds or of anything laid over. */
+val TIMELINE_LEAST_HEIGHT = 20.dp + 6.dp + 56.dp + 6.dp + 28.dp + 4.dp
 
 private val MIN_DP_PER_SECOND = 4.dp
 private val MAX_DP_PER_SECOND = 400.dp

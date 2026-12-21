@@ -2715,7 +2715,11 @@ fun ConfigScreen(
                 val share = gripShare ?: savedShare
                 val tallestTools = (maxHeight - chrome - MIN_PREVIEW_HEIGHT).coerceAtLeast(EDITOR_TOOLS_HEIGHT)
                 val previewRoom = steadyPreviewHeight(shownFrameRatio, maxWidth, maxHeight, share)
-                val steadyTools = (maxHeight - chrome - previewRoom).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
+                // Pulled down, the grip leaves the timeline one row under the clips (the others
+                // scroll) and the rows of buttons that show; never pulled, the usual rows.
+                val leastTools = TIMELINE_LEAST_HEIGHT + TOOLBAR_HEIGHT + 8.dp + (if (addShown.isEmpty()) 0.dp else ADD_BAR_HEIGHT)
+                val pulled = gripShare != null || savedShare != PreviewSize.DEFAULT
+                val steadyTools = (maxHeight - chrome - previewRoom).coerceIn(if (pulled) leastTools else EDITOR_TOOLS_HEIGHT, tallestTools)
                 // The shares the grip can reach here: no less than the smallest preview, no more
                 // than the picture needs across the width or than leaves the tools their room.
                 val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -2723,7 +2727,7 @@ fun ConfigScreen(
                 val mostShare = minOf(
                     PreviewSize.MAX,
                     steadyPreviewHeight(shownFrameRatio, maxWidth, maxHeight, PreviewSize.MAX) / maxHeight,
-                    (maxHeight - chrome - EDITOR_TOOLS_HEIGHT) / maxHeight,
+                    (maxHeight - chrome - leastTools) / maxHeight,
                 ).coerceAtLeast(leastShare)
                 val shownShare = (maxHeight - chrome - steadyTools) / maxHeight
                 val keepShare: (Float) -> Unit = { wanted ->

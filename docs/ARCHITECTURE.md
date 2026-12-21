@@ -964,7 +964,9 @@ Where each one acts:
   tools take the rest, and the timeline grows into it. A grip under the
   preview's controls (`PreviewGrip`) sets that share: pulled down the preview
   grows, up the timeline does, between `MIN_PREVIEW_HEIGHT` and what the
-  picture needs; let go, it is a setting (`AppSettings.previewShare`, kept
+  picture needs, as long as the timeline keeps one row under the clips
+  (`TIMELINE_LEAST_HEIGHT`; the other rows scroll) and the rows of buttons
+  their place; let go, it is a setting (`AppSettings.previewShare`, kept
   within bounds by `core/tools/PreviewSize`, tested), the same from video to
   video; a double tap, or the screen reader's actions ("larger", "smaller",
   "default"), step or reset it. An open tool's panel takes the tools' place (the
