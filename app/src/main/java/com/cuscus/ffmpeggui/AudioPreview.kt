@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -21,13 +22,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -59,6 +64,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -98,7 +104,7 @@ internal fun AudioPreview(
     isPlaying: Boolean,
     meter: LevelMeter,
     partsMs: List<Long>,
-    activeEffects: List<String>,
+    activeEffects: List<ActiveSoundEffect>,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     cover: ImageBitmap? = null,
@@ -106,8 +112,16 @@ internal fun AudioPreview(
     spectrum: SpectrumHub? = null,
     /** The spectrum is wanted (Settings > Editor); it still gives way to the waveform when there is no room. */
     showSpectrum: Boolean = false,
+    /** The sound is heard without what is done to it, to compare; [onOriginal] turns that on and off. */
+    original: Boolean = false,
+    onOriginal: (Boolean) -> Unit = {},
+    /** Opens the tool of an effect in use; null: the effects are only named. */
+    onOpenEffect: ((ActiveSoundEffect) -> Unit)? = null,
+    /** Takes every effect away; null: not offered. */
+    onClearEffects: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     // The level that is playing: quick to rise, slow to fall, read while drawing.
     var level by remember { mutableFloatStateOf(0f) }
     var spin by remember { mutableFloatStateOf(0f) }
@@ -199,10 +213,44 @@ internal fun AudioPreview(
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             ) {
-                activeEffects.forEach { label ->
-                    Pill(text = label, container = colors.tertiaryContainer, content = colors.onTertiaryContainer)
+                // First, the sound as it was: what the effects do is told by switching to it and back.
+                if (activeEffects.any { it.live }) {
+                    ActionPill(
+                        text = stringResource(R.string.audio_compare_original),
+                        icon = Icons.Rounded.Hearing,
+                        container = if (original) colors.primary else colors.surfaceContainerHighest,
+                        content = if (original) colors.onPrimary else colors.onSurface,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onOriginal(!original)
+                        },
+                        toggled = original,
+                    )
+                }
+                activeEffects.forEach { effect ->
+                    ActionPill(
+                        text = if (effect.live) effect.label else stringResource(R.string.audio_effect_export_only, effect.label),
+                        icon = null,
+                        // Not heard now: only in the export, or switched off to compare.
+                        container = if (effect.live && !original) colors.tertiaryContainer else colors.surfaceContainerHighest,
+                        content = if (effect.live && !original) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                        onClick = onOpenEffect?.let { open -> { open(effect) } },
+                    )
+                }
+                if (onClearEffects != null) {
+                    ActionPill(
+                        text = stringResource(R.string.audio_effects_clear),
+                        icon = Icons.Rounded.Close,
+                        container = colors.surfaceContainerHighest,
+                        content = colors.onSurface,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onClearEffects()
+                        },
+                    )
                 }
             }
         }
@@ -283,6 +331,38 @@ private fun Pill(text: String, container: androidx.compose.ui.graphics.Color, co
             .background(container)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
+}
+
+/** A pill that does something: opens an effect's tool, or, with [toggled] not null, is on or off. */
+@Composable
+private fun ActionPill(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    container: androidx.compose.ui.graphics.Color,
+    content: androidx.compose.ui.graphics.Color,
+    onClick: (() -> Unit)?,
+    toggled: Boolean? = null,
+) {
+    val press = when {
+        onClick == null -> Modifier
+        toggled != null -> Modifier.toggleable(value = toggled, role = Role.Switch, onValueChange = { onClick() })
+        else -> Modifier.clickable(role = Role.Button, onClick = onClick)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(container)
+            .then(press)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 12.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(text = text, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
+    }
 }
 
 /** The bars of the output's sound, the playhead and the cuts between parts. */
@@ -435,10 +515,13 @@ data class AudioCard(
     val title: String,
     val subtitle: String,
     val formatLabel: String,
-    val activeEffects: List<String>,
+    val activeEffects: List<ActiveSoundEffect>,
     val split: Split,
     /** The file's cover picture, shown in the badge; null for none. */
     val cover: Uri? = null,
+    /** Opens the tool of an effect in use, and takes them all away; null while a command is typed. */
+    val onOpenEffect: ((ActiveSoundEffect) -> Unit)? = null,
+    val onClearEffects: (() -> Unit)? = null,
 )
 
 /** Where a file of [durationMs] is cut by [split]. */

@@ -1342,7 +1342,7 @@ the export lives in `:core`, package `preview`, and is unit tested:
 | still motion (Ken Burns)    | the still is scaled and shifted with the clip's progress, the same curve as `zoompan` |
 | subtitles                   | cues parsed by `SubtitleParser`, moved with their footage like the export; styled ones (spoken, or .srt) drawn as libass will (see "Smart subtitles") |
 | volume above 100 %          | `LoudnessEnhancer` on the player's audio session                       |
-| loudness normalisation      | source loudness is measured once (ebur128), then a gain to the loudnorm target |
+| loudness normalisation      | source loudness is measured once (ebur128), then a gain to the export's target (`LOUDNORM_TARGET_LUFS`, -16) |
 | placed sounds               | a player per sound, kept in sync with the output clock (place, trim, volume, fades, speed, pitch, repeats, equaliser, levelling) |
 | sound effects (final sound, each placed sound) | sample-exact ports of the FFmpeg filters in an `AudioProcessor` of every player; pitch as the players' pitch; the waveform view drawn from the output's outline |
 | stream copy, frame extraction | filters are ignored, exactly as the export ignores them              |
@@ -1577,7 +1577,20 @@ The final sound's effects run on each player apart, so where sounds overlap the
 gate, compressor, limiter and lo-fi (which are not linear) act on each sound
 rather than on their mix; with the speed changed, echoes and modulation run at
 the footage's own pace. The audio encoding (bitrate, bit depth, sample rate) is
-not heard, like the picture's encoder settings.
+not heard, like the picture's encoder settings. Neither is the sound's noise
+reduction (anlmdn), but in its own panel.
+
+**What is done to the sound is said** (issue #64: a "Warm" tone left on, taken
+for a bad export). `core/audio/SoundSteps.kt` lists it (`soundSteps`) and tells
+a tone that muffles voices (`muffles`: 2 to 8 kHz at least 3 dB under 250 Hz to
+1 kHz). The audio editor names each step under the waveform: a tap opens its
+tool, one the preview does not play says "export only", "Original" plays the
+sound without them (the gain and the effects; the players are sought in place,
+as two seconds of sound already wait for the speaker), "Remove all" takes them
+away in one undo step. The export sheet lists them too, for a video as well.
+Levelling aims at -16 LUFS with peaks under -1.5 dBTP; a levelled sound mixed
+with others or changed by effects gets a limiter at -1 dB in the export
+(`AudioFilters.guarded`), or the sum would clip.
 Resolution, frame rate and compression are encoder settings chosen in the
 export dialog; they do not change the picture shown in the editor.
 

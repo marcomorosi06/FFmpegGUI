@@ -1084,6 +1084,7 @@ class MainActivity : ComponentActivity() {
                                     normalizeAudio = s.normalizeAudio,
                                     audioEffects = s.audioEffects,
                                     onAudioEffects = vm::updateAudioEffects,
+                                    onClearSoundEffects = vm::clearSoundEffects,
                                     gif = s.gif,
                                     onGif = vm::updateGif,
                                     audioEncoding = s.audioEncoding,

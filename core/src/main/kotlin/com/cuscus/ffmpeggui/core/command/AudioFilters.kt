@@ -9,6 +9,7 @@ import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Keyframes
+import com.cuscus.ffmpeggui.core.model.Limiter
 import com.cuscus.ffmpeggui.core.model.PlacedSound
 import com.cuscus.ffmpeggui.core.model.SpeedCurve
 import com.cuscus.ffmpeggui.core.preview.fadeLength
@@ -57,7 +58,7 @@ internal class AudioFilters {
         if (request.normalizeAudio) {
             // Single-pass loudnorm upsamples to 192 kHz internally; bring it back to a
             // rate every player and encoder accepts.
-            filters += "loudnorm"
+            filters += LEVELLING
             filters += "aresample=$NORMALIZED_SAMPLE_RATE"
         }
         filters += fades(request.effects, outputDurationSeconds)
@@ -132,7 +133,7 @@ internal class AudioFilters {
             if (length != null && ownStages.any { it.ringsOn }) filters += fmt("atrim=end=%.3f", length / 1000.0)
         }
         if (sound.normalize) {
-            filters += "loudnorm"
+            filters += LEVELLING
             filters += "aresample=$NORMALIZED_SAMPLE_RATE"
         }
         // Its volume, on its own clock (from its start on the video).
@@ -164,6 +165,13 @@ internal class AudioFilters {
         }
         return filters
     }
+
+    /**
+     * [effects], with a limiter when a levelled sound is changed further ([mixed] with others,
+     * or by the effects): levelled, it leaves little room above it, and the sum would clip.
+     */
+    fun guarded(effects: AudioEffects, levelled: Boolean, mixed: Boolean): AudioEffects =
+        if (levelled && effects.limiter == null && (mixed || !effects.isNeutral)) effects.copy(limiter = Limiter(MIX_CEILING_DB)) else effects
 
     /**
      * What is done to the final sound ([AudioEffects]), after everything is mixed:
@@ -341,6 +349,16 @@ internal class AudioFilters {
 
         /** Most steps a speed curve with the pitch following it is cut into. */
         private const val MAX_TAPE_STEPS = 120
+
+        /**
+         * Levelling. Left to itself loudnorm aims at a broadcaster's -24 LUFS, which sounds
+         * faint beside anything else on a phone; this is about where spoken word is published.
+         * Its peaks stay under -1.5 dBTP.
+         */
+        val LEVELLING = fmt("loudnorm=I=%.0f:TP=-1.5:LRA=11", com.cuscus.ffmpeggui.core.preview.LOUDNORM_TARGET_LUFS)
+
+        /** Where the peaks of a mix with a levelled sound in it are held (see [guarded]). */
+        private const val MIX_CEILING_DB = -1f
 
         /** anlmdn strength reached when the request asks for full denoising. */
         const val ANLMDN_MAX_STRENGTH = 10f

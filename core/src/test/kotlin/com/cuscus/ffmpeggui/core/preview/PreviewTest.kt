@@ -128,8 +128,8 @@ class PreviewTest {
 
     @Test
     fun `normalisation gain targets the loudnorm level and is bounded`() {
-        assertEquals(-2.2f, normalizationGainDb(-21.8), 0.001f)
-        assertEquals(6f, normalizationGainDb(-30.0), 0.001f)
+        assertEquals(5.8f, normalizationGainDb(-21.8), 0.001f)
+        assertEquals(-6f, normalizationGainDb(-10.0), 0.001f)
         assertEquals(30f, normalizationGainDb(-70.0), 0.001f)
     }
 

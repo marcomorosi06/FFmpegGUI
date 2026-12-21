@@ -4,6 +4,7 @@ package com.cuscus.ffmpeggui
 
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
+import com.cuscus.ffmpeggui.core.audio.muffles
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -257,6 +258,8 @@ fun ConfigScreen(
     audioEffects: AudioEffects = AudioEffects.NONE,
     /** Changes it; the key groups quick changes into one undo step. */
     onAudioEffects: (String?, (AudioEffects) -> AudioEffects) -> Unit = { _, _ -> },
+    /** Takes away everything done to the final sound (levelling and noise reduction too), in one undo step. */
+    onClearSoundEffects: () -> Unit = {},
     /** How a GIF is made (only for a GIF). */
     gif: GifSettings = GifSettings(),
     onGif: (String?, (GifSettings) -> GifSettings) -> Unit = { _, _ -> },
@@ -1469,7 +1472,13 @@ fun ConfigScreen(
         )
     }
     // What the sound view of an audio file shows around its waveform.
-    val effectNames = if (audioMode) audioEffectNames(audioEffects, normalizeAudio) else emptyList()
+    // (and, before exporting, what the export sheet says is done to the sound).
+    val soundEffects = activeSoundEffects(
+        effects = audioEffects,
+        normalize = normalizeAudio,
+        denoised = wholeEffects.audioDenoise > 0f,
+        denoisedClip = playingClips.firstOrNull { it.effects.audioDenoise > 0f }?.id,
+    )
     // The card shows what the top bar does not: the tags and how the sound is encoded.
     val formatLabel = when {
         format.isLossyAudio -> stringResource(R.string.audio_quality_lossy, audioEncoding.bitrateKbps)
@@ -1493,7 +1502,9 @@ fun ConfigScreen(
         title = tags.title,
         subtitle = listOf(tags.artist, tags.album, tags.year).filter { it.isNotBlank() }.joinToString(" \u00B7 "),
         formatLabel = formatLabel,
-        activeEffects = effectNames,
+        activeEffects = if (useStreamCopy) emptyList() else soundEffects,
+        onOpenEffect = if (isManualMode) null else { effect -> openTool(effect.tool, effect.clipId) },
+        onClearEffects = if (isManualMode) null else onClearSoundEffects,
         cover = coverUri,
         split = when (splitMode) {
             SplitMode.DISABLED -> Split.Disabled
@@ -2900,6 +2911,8 @@ fun ConfigScreen(
                 videoEncoding = videoEncoding,
                 onVideoEncoding = onVideoEncoding,
                 subtitleSidecar = subtitles.sidecar.takeIf { subtitles.canWriteFile },
+                soundEffects = if (gifMode || isManualMode || useStreamCopy || !format.hasAudio) emptyList() else soundEffects,
+                soundMuffled = remember(audioEffects) { audioEffects.muffles },
                 unappliedEditors = stack?.takeIf { !it.nested }?.pendingDrafts ?: 0,
                 onSubtitleSidecar = subtitles.onSidecar,
                 onManualCommandChange = onManualCommandChange,

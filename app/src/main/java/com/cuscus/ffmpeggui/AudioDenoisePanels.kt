@@ -179,6 +179,7 @@ internal fun AudioDenoisePanel(
             }
         }
         ListenCard(spotNow = spotNow, strengthsAt = strengthsAt, onPausePreview = onPausePreview)
+        PanelHint(stringResource(R.string.audio_denoise_not_live))
         PanelHint(stringResource(if (clipScope) R.string.audio_denoise_hint_clip else R.string.audio_denoise_hint_whole))
         if (other > 0f) {
             PanelHint(

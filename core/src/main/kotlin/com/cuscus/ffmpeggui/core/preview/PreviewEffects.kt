@@ -153,8 +153,8 @@ fun decibelsToVolume(decibels: Float): Float =
 fun normalizationGainDb(integratedLufs: Double): Float =
     (LOUDNORM_TARGET_LUFS - integratedLufs).toFloat().coerceIn(-MAX_NORMALIZATION_GAIN_DB, MAX_NORMALIZATION_GAIN_DB)
 
-/** Default integrated loudness target of FFmpeg's loudnorm filter. */
-const val LOUDNORM_TARGET_LUFS = -24.0
+/** The loudness levelled sounds are brought to, in the export (loudnorm) and in the preview. */
+const val LOUDNORM_TARGET_LUFS = -16.0
 
 private const val MAX_NORMALIZATION_GAIN_DB = 30f
 private const val SILENCE_DB = -120f

@@ -81,7 +81,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.audio.AudioStage
+import com.cuscus.ffmpeggui.core.audio.SoundStep
 import com.cuscus.ffmpeggui.core.audio.biquadResponseDb
+import com.cuscus.ffmpeggui.core.audio.muffles
+import com.cuscus.ffmpeggui.core.audio.soundSteps
 import com.cuscus.ffmpeggui.core.audio.stages
 import com.cuscus.ffmpeggui.core.model.AudioEffects
 import com.cuscus.ffmpeggui.core.model.Compressor
@@ -259,7 +262,7 @@ internal fun AudioEqualizerContent(effects: AudioEffects, onChange: AudioChange)
                 defaultValue = 0f,
             )
         }
-        PanelHint(stringResource(R.string.audio_eq_hint))
+        PanelHint(stringResource(if (remember(effects) { effects.muffles }) R.string.audio_muffled_hint else R.string.audio_eq_hint))
     }
 }
 
@@ -1582,27 +1585,55 @@ const val DEFAULT_SILENCE_DB = -50f
 
 // -- What is in use ------------------------------------------------------------------------
 
-/** Short names of the effects in use on the final sound, for the audio preview. */
+/**
+ * Something done to the final sound, as the audio preview and the export sheet
+ * show it: its [label], the [tool] that changes it and, when it belongs to one
+ * clip, its [clipId]. [live]: the preview plays it.
+ */
+data class ActiveSoundEffect(val label: String, val tool: EditorTool, val live: Boolean, val clipId: String? = null)
+
+/** What is done to the final sound; [denoisedClip]: the clip whose own noise reduction is on, when the whole has none. */
 @Composable
-internal fun audioEffectNames(effects: AudioEffects, normalize: Boolean): List<String> = buildList {
-    if (normalize) add(stringResource(R.string.audio_name_levelled))
-    if (effects.equalizerGains.any { it != 0f }) add(stringResource(R.string.tool_equalizer))
-    if (effects.lowCutHz > 0) add(stringResource(R.string.audio_low_cut))
-    if (effects.highCutHz > 0) add(stringResource(R.string.audio_high_cut))
-    if (effects.gate != null) add(stringResource(R.string.audio_gate))
-    if (effects.compressor != null) add(stringResource(R.string.audio_name_compressor))
-    if (effects.lofiBits > 0) add(stringResource(R.string.audio_lofi))
-    effects.modulation?.let { add(stringResource(modulationLabel(it.kind))) }
-    if (effects.echo != null) add(stringResource(R.string.audio_echo))
-    effects.reverb?.let {
-        add(stringResource(when (it.size) {
-            RoomSize.ROOM -> R.string.reverb_room
-            RoomSize.HALL -> R.string.reverb_hall
-            RoomSize.CATHEDRAL -> R.string.reverb_cathedral
-        }))
+internal fun activeSoundEffects(effects: AudioEffects, normalize: Boolean, denoised: Boolean, denoisedClip: String?): List<ActiveSoundEffect> =
+    soundSteps(effects, normalize, denoised || denoisedClip != null).map { step ->
+        val label = when (step) {
+            SoundStep.DENOISE -> stringResource(R.string.audio_denoise_strength)
+            SoundStep.LEVELLED -> stringResource(R.string.audio_name_levelled)
+            SoundStep.EQUALIZER -> {
+                // A ready-made curve goes by its own name: it says at once why the sound is as it is.
+                val preset = GraphicPreset.entries.firstOrNull { it.gains == effects.equalizerGains }
+                val name = stringResource(R.string.tool_equalizer)
+                if (preset == null) name else stringResource(R.string.audio_effect_named, name, stringResource(preset.labelRes))
+            }
+            SoundStep.LOW_CUT -> stringResource(R.string.audio_low_cut)
+            SoundStep.HIGH_CUT -> stringResource(R.string.audio_high_cut)
+            SoundStep.GATE -> stringResource(R.string.audio_gate)
+            SoundStep.COMPRESSOR -> stringResource(R.string.audio_name_compressor)
+            SoundStep.LOFI -> stringResource(R.string.audio_lofi)
+            SoundStep.MODULATION -> effects.modulation?.let { stringResource(modulationLabel(it.kind)) }.orEmpty()
+            SoundStep.ECHO -> stringResource(R.string.audio_echo)
+            SoundStep.REVERB -> stringResource(
+                when (effects.reverb?.size) {
+                    RoomSize.HALL -> R.string.reverb_hall
+                    RoomSize.CATHEDRAL -> R.string.reverb_cathedral
+                    else -> R.string.reverb_room
+                },
+            )
+            SoundStep.MONO -> stringResource(R.string.audio_mono)
+            SoundStep.STEREO -> stringResource(R.string.tool_stereo)
+            SoundStep.LIMITER -> stringResource(R.string.audio_limiter)
+            SoundStep.PITCH -> stringResource(R.string.value_semitones, halfSteps(effects.pitchSemitones))
+        }
+        val tool = when (step) {
+            SoundStep.DENOISE -> EditorTool.AUDIO_DENOISE
+            SoundStep.LEVELLED -> EditorTool.AUDIO
+            SoundStep.EQUALIZER -> EditorTool.AUDIO_EQ
+            SoundStep.LOW_CUT, SoundStep.HIGH_CUT, SoundStep.GATE -> EditorTool.AUDIO_CLEAN
+            SoundStep.COMPRESSOR, SoundStep.LIMITER -> EditorTool.AUDIO_DYNAMICS
+            SoundStep.LOFI, SoundStep.MODULATION -> EditorTool.AUDIO_FX
+            SoundStep.ECHO, SoundStep.REVERB -> EditorTool.AUDIO_SPACE
+            SoundStep.MONO, SoundStep.STEREO -> EditorTool.AUDIO_STEREO
+            SoundStep.PITCH -> EditorTool.AUDIO_PITCH
+        }
+        ActiveSoundEffect(label, tool, live = step.heardLive, clipId = if (step == SoundStep.DENOISE && !denoised) denoisedClip else null)
     }
-    if (effects.stereo.mono) add(stringResource(R.string.audio_mono))
-    else if (!effects.stereo.isNeutral) add(stringResource(R.string.tool_stereo))
-    if (effects.limiter != null) add(stringResource(R.string.audio_limiter))
-    if (effects.pitchSemitones != 0f) add(stringResource(R.string.value_semitones, halfSteps(effects.pitchSemitones)))
-}

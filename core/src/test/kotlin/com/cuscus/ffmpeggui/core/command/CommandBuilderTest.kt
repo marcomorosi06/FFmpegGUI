@@ -289,7 +289,7 @@ class CommandBuilderTest {
         )
         assertEquals(
             listOf(
-                "-y", "-i", "input.mov", "-af", "volume=1.50,loudnorm,aresample=48000",
+                "-y", "-i", "input.mov", "-af", "volume=1.50,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
                 "-vn", "-acodec", "libmp3lame", "-b:a", "192k", "-f", "mp3", "output.mp3",
             ),
             result,
@@ -694,7 +694,7 @@ class CommandBuilderTest {
         val chain = soundGraph(PlacedSound(trimEndMs = 2_000, bassDb = 6f, midDb = -3f, trebleDb = 2.5f, normalize = true, volume = 0.8f))
         assertTrue(
             chain,
-            chain.contains("bass=f=100:t=q:w=0.5:g=6,equalizer=f=1000:t=o:w=1.5:g=-3,treble=f=4000:t=q:w=0.5:g=2.5,loudnorm,aresample=48000,volume=0.80"),
+            chain.contains("bass=f=100:t=q:w=0.5:g=6,equalizer=f=1000:t=o:w=1.5:g=-3,treble=f=4000:t=q:w=0.5:g=2.5,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,volume=0.80"),
         )
     }
 

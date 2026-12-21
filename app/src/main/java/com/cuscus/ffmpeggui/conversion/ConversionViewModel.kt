@@ -966,6 +966,23 @@ class ConversionViewModel(
     fun updateAudioEffects(stepKey: String?, change: (AudioEffects) -> AudioEffects) =
         mutate(stepKey = stepKey?.let { "audioFx:$it" }) { it.copy(audioEffects = change(it.audioEffects)) }
 
+    /**
+     * Takes away everything done to the final sound: its effects, the levelling and the noise
+     * reduction, of the whole and of each clip. One undo step.
+     */
+    fun clearSoundEffects() = mutate { settings ->
+        settings.copy(
+            audioEffects = AudioEffects.NONE,
+            normalizeAudio = false,
+            wholeEffects = settings.wholeEffects.copy(audioDenoise = 0f),
+            timeline = settings.timeline.copy(
+                clips = settings.timeline.clips.map { clip ->
+                    if (clip.effects.audioDenoise > 0f) clip.copy(effects = clip.effects.copy(audioDenoise = 0f)) else clip
+                },
+            ),
+        )
+    }
+
     /** Changes how an audio file is encoded (always its own step). */
     fun updateAudioEncoding(change: (AudioEncoding) -> AudioEncoding) =
         mutate { it.copy(audioEncoding = change(it.audioEncoding)) }

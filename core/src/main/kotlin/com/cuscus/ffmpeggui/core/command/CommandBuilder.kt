@@ -434,7 +434,12 @@ class CommandBuilder(fonts: FontProvider) {
             else -> null
         }
         // The final sound's own effects run on the mix, or on the footage's sound alone.
-        val master = if (format.hasAudio) audioFilters.masterChain(request.audioEffects, outputSeconds) else emptyList()
+        val masterEffects = audioFilters.guarded(
+            request.audioEffects,
+            levelled = (keepSourceAudio && request.normalizeAudio) || sounds.any { it.normalize },
+            mixed = sounds.size + (if (keepSourceAudio) 1 else 0) > 1,
+        )
+        val master = if (format.hasAudio) audioFilters.masterChain(masterEffects, outputSeconds) else emptyList()
         val sourceAudioChain = if (keepSourceAudio) {
             audioFilters.wholeChain(request, outputSeconds) + (if (sounds.isEmpty()) master else emptyList())
         } else {

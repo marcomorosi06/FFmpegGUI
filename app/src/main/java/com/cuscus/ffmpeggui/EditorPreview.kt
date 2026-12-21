@@ -205,6 +205,9 @@ import kotlinx.coroutines.withContext
 /** How often the player is polled and the fades / subtitles are refreshed. */
 private const val TICK_MS = 33L
 
+/** How far aside the preview goes to make its sound again (see the comparison with the original). */
+private const val COMPARE_STEP_MS = 30L
+
 /** Time between two looks at a preview that neither plays nor is dragged. */
 private const val IDLE_TICK_MS = 33L
 
@@ -364,13 +367,18 @@ fun PreviewContainer(
     // The export mixes placed sounds in only where it applies filters and keeps sound.
     val soundsHeard = filtersApply && outputHasAudio
 
+    // An audio file heard without what is done to its sound, to compare (AudioPreview's "Original").
+    var original by remember { mutableStateOf(false) }
+    val bypassed = original && format.isAudioOnly && audioCard?.activeEffects?.any { it.live } == true
+    // An effect changed is meant to be heard.
+    LaunchedEffect(audioEffects, normalizeAudio) { original = false }
     val sourceGain = when {
         !outputHasAudio -> 0f
         useStreamCopy -> 1f
         // Audio-only formats always keep the sound, as the export does.
         whole.muted && format.category != FormatCategory.AUDIO -> 0f
         // loudnorm sets the final level by itself, whatever the volume before it.
-        normalizeAudio -> decibelsToVolume(normalizationGainDb)
+        normalizeAudio && !bypassed -> decibelsToVolume(normalizationGainDb)
         else -> whole.volume
     }
     val soundGain = if (soundsHeard) 1f else 0f
@@ -479,9 +487,19 @@ fun PreviewContainer(
     }
     LaunchedEffect(isPlaying) { if (isPlaying) player.play() else player.pause() }
     // The final sound's effects, heard on every player; none where the export applies no filter.
-    val finalSound = if (filtersApply && outputHasAudio) audioEffects else AudioEffects.NONE
+    val finalSound = if (filtersApply && outputHasAudio && !bypassed) audioEffects else AudioEffects.NONE
     LaunchedEffect(finalSound) {
         player.setAudioEffects(finalSound.stages(), pitchFactor(finalSound.pitchSemitones.coerceIn(-12f, 12f)).toFloat())
+    }
+    // Up to two seconds already wait for the speaker with the effects in them: switched to the
+    // original or back, they are made again from here, or the change would be heard that late.
+    // (A seek to the very same place would be ignored, so it goes a hair aside.)
+    var heardBypassed by remember { mutableStateOf(false) }
+    LaunchedEffect(bypassed) {
+        if (heardBypassed == bypassed) return@LaunchedEffect
+        heardBypassed = bypassed
+        val at = snapshot.value.outputMs
+        player.seekToOutput(if (at >= COMPARE_STEP_MS) at - COMPARE_STEP_MS else at + COMPARE_STEP_MS)
     }
     LaunchedEffect(format.isAudioOnly) { player.setPictureEnabled(!format.isAudioOnly) }
     // Only a preview that can be heard takes the audio focus from other apps.
@@ -524,14 +542,18 @@ fun PreviewContainer(
             val origin: (Uri) -> Uri? = { sound -> com.cuscus.ffmpeggui.voice.VoiceSeparator.stemOriginOf(sound)?.let(byName::get) }
             origin
         }
-        val envelope by remember(shownClips, sources, clock, whole, sourceGain, sounds, soundGain, stemClips, stemOrigin) {
+        val levelled = normalizeAudio && !bypassed
+        val envelope by remember(shownClips, sources, clock, whole, sourceGain, sounds, soundGain, stemClips, stemOrigin, levelled) {
             derivedStateOf {
                 // The clips heard from their stems count once, as the preview plays them.
                 outputEnvelope(
                     shownClips, sources, clock, trimStartMs, whole, sourceGain, sounds, soundGain, currentWaveformOf,
                     silenced = stemClips,
                     stemOrigin = stemOrigin,
-                )
+                ).let { outline ->
+                    // Levelled, the export holds the peaks under full scale: none is shown as clipping.
+                    if (levelled) FloatArray(outline.size) { outline[it].coerceAtMost(1f) } else outline
+                }
             }
         }
         AudioPreview(
@@ -550,6 +572,10 @@ fun PreviewContainer(
             cover = rememberCoverPicture(audioCard.cover, AUDIO_BADGE_PX),
             spectrum = player.liveAudio.spectrum,
             showSpectrum = com.cuscus.ffmpeggui.ui.theme.LocalAppSettings.current.audioSpectrum,
+            original = bypassed,
+            onOriginal = { original = it },
+            onOpenEffect = audioCard.onOpenEffect,
+            onClearEffects = audioCard.onClearEffects,
         )
         return
     }

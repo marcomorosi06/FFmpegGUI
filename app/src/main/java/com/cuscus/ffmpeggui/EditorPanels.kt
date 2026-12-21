@@ -2424,6 +2424,38 @@ private fun OpenStudioButton(onClick: () -> Unit) {
 }
 
 /**
+ * In the export sheet: what is done to the sound, by name, so that one left on
+ * is noticed before the file is made (issue #64); what the preview did not play
+ * and a tone that muffles voices are said too. Shown only when there is some.
+ */
+@Composable
+private fun SoundEffectsCard(effects: List<ActiveSoundEffect>, muffled: Boolean) {
+    if (effects.isEmpty()) return
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(scheme.surfaceContainerHighest)
+            .padding(16.dp),
+    ) {
+        Text(stringResource(R.string.export_sound_title), style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+        Text(
+            effects.joinToString(" \u00B7 ") { it.label },
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurface,
+        )
+        if (muffled) {
+            Text(stringResource(R.string.audio_muffled_hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        if (effects.any { !it.live }) {
+            Text(stringResource(R.string.export_sound_denoise), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
  * The export settings, in the export sheet: the picture (output size, frame
  * rate, quality), the sound or the GIF's own settings, the file (HDR, the
  * subtitles' .srt), the command, and the big Convert button.
@@ -2464,6 +2496,10 @@ internal fun ExportDialog(
     /** Whether a video's subtitles are also written as a .srt file beside it; null when it has none to write. */
     subtitleSidecar: Boolean? = null,
     onSubtitleSidecar: (Boolean) -> Unit = {},
+    /** What is done to the sound, said before it is exported (see SoundEffectsCard). */
+    soundEffects: List<ActiveSoundEffect> = emptyList(),
+    /** Its tone is dark enough for a voice to sound muffled. */
+    soundMuffled: Boolean = false,
     /** Editors of the map holding changes not applied: this export leaves them out (see UnappliedEditorsCard). */
     unappliedEditors: Int = 0,
 ) {
@@ -2513,6 +2549,7 @@ internal fun ExportDialog(
         },
     ) {
         UnappliedEditorsCard(unappliedEditors)
+        SoundEffectsCard(soundEffects, soundMuffled)
         if (gifMode) {
             GifSettingsContent(gif = gif, videoWidth = gifVideoWidth, onGif = onGif, enabled = !isManualMode)
         } else if (audioOnly) {
