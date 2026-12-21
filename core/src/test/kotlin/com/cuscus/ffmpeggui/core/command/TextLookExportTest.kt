@@ -3,6 +3,7 @@ package com.cuscus.ffmpeggui.core.command
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.SourceInfo
+import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.project.ModelJson
@@ -26,6 +27,37 @@ class TextLookExportTest {
     }
 
     private val caption = TextOverlay(id = "t", text = "Hi", size = 0.05f)
+
+    @Test
+    fun `the lines of a caption are lined up as asked`() {
+        val lines = caption.copy(text = "One\nand two")
+        assertTrue(graph(lines), graph(lines).contains(":text='One\nand two':text_align=C:"))
+        assertTrue(graph(lines.copy(align = TextLineAlign.LEFT)).contains(":text_align=L:"))
+        assertTrue(graph(lines.copy(align = TextLineAlign.RIGHT)).contains(":text_align=R:"))
+        // Its place on the frame is its own, whatever its lines do.
+        assertTrue(graph(lines.copy(align = TextLineAlign.RIGHT)).contains(":x=(w-tw)*0.5000:y=(h-th)*0.5000"))
+        // The soft shadow and the canvas of a turned one draw the same lines.
+        val both = graph(lines.copy(align = TextLineAlign.RIGHT, rotationDegrees = 10f, look = TextLook(shadow = 0.1f, shadowBlur = 0.1f)))
+        assertEquals(both, 2, both.split(":text_align=R:").size - 1)
+        // One line: nothing to line up.
+        assertFalse(graph(caption.copy(align = TextLineAlign.RIGHT)).contains("text_align"))
+    }
+
+    @Test
+    fun `empty lines around a caption are left out`() {
+        assertEquals("One\n\ntwo", caption.copy(text = "\n \r\nOne\r\n\r\ntwo\n\n").laidText)
+        assertEquals("One  two", caption.copy(text = "One\n\ntwo\n").oneLine)
+        assertEquals(" Hi ", caption.copy(text = " Hi ").laidText)
+        assertFalse(graph(caption.copy(text = "Hi\n")).contains("text_align"))
+    }
+
+    @Test
+    fun `the lines and how they are lined up are kept with the project`() {
+        for (align in TextLineAlign.entries) {
+            val lines = caption.copy(text = "One\ntwo", align = align)
+            assertEquals(lines, ModelJson.textOverlay(ModelJson.write(lines)))
+        }
+    }
 
     @Test
     fun `a turned caption is drawn on a canvas about its anchor and laid back there`() {

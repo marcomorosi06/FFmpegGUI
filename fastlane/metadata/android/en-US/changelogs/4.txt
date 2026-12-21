@@ -5,5 +5,5 @@
 * Waveforms of long recordings whole
 * Export redrawn: up to 8K, any frame rate, more bitrates
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
-* Smooth seeking: a key frame every two seconds
+* Lighter timeline; texts on several lines, aligned
 * Cover parts of photos, faces in videos

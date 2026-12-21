@@ -14,9 +14,13 @@ import androidx.compose.ui.semantics.Role
 import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Process
 import android.util.Log
+import java.util.concurrent.Executors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,6 +125,7 @@ import com.cuscus.ffmpeggui.preview.smallPicture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -816,8 +821,10 @@ fun EditorTimeline(
     val bars = remember { BarBatch() }
     val bandShade = remember { BandShade() }
 
-    // Read in composition, so that the timeline is drawn again when a waveform arrives.
-    val waveforms = sounds.associate { it.uri to viewState.waveform(it.uri) }
+    // While the preview plays, the frames and outlines still to be read give way to it.
+    LaunchedEffect(playback, viewState) {
+        snapshotFlow { playback.isPlaying.value }.collect { playing -> viewState.filmstrip.playing = playing }
+    }
     val soundsById = remember(sounds) { sounds.associateBy { it.id } }
 
     Box(
@@ -1562,7 +1569,8 @@ fun EditorTimeline(
                             sound = sound,
                             span = span,
                             clock = currentClock,
-                            waveform = waveforms[sound.uri],
+                            // Read while drawing: its parts arriving redraw the timeline, not recompose it.
+                            waveform = viewState.waveform(sound.uri),
                             left = left,
                             right = right,
                             top = top,
@@ -1734,7 +1742,7 @@ private fun laneItems(
         // An effect is marked with a sparkle.
         LaneEntry(LaneKind.EFFECT, e.id, e.laneSpan, effectRows[i], "\u2726 " + effectName(e.effect.orEmpty()), e.fadeInSeconds, e.fadeOutSeconds, e.keyframes, e.hidden)
     } + freeTexts.mapIndexed { i, t ->
-        LaneEntry(LaneKind.TEXT, t.id, t.span, textRows[i], t.text.ifBlank { untitledText }, t.fadeInSeconds, t.fadeOutSeconds, t.keyframes, t.hidden)
+        LaneEntry(LaneKind.TEXT, t.id, t.span, textRows[i], t.oneLine.ifBlank { untitledText }, t.fadeInSeconds, t.fadeOutSeconds, t.keyframes, t.hidden)
     } + freePictures.mapIndexed { i, p ->
         // A video is marked with a play sign; trimming it trims the part of its file it plays.
         val name = p.shape?.let { shapeNames[it.kind] } ?: p.fileName.ifBlank { untitledImage }
@@ -2705,6 +2713,12 @@ private fun formatRulerTime(ms: Long, withTenths: Boolean): String {
  * on screen do not wait behind the ones flown past; old requests are dropped.
  * The decoded frames are kept up to a memory budget, least recently drawn first
  * out.
+ *
+ * A tile shows the key frame nearest its time, and in a file with few of them (one
+ * every eight seconds, as many phones and apps write) dozens of tiles show the same
+ * one: which key frame a time falls on is asked of the file's index first, and each
+ * is decoded once. Every decoding opens a video decoder, which the preview's own
+ * player then competes with.
  */
 internal class FilmstripCache(private val context: Context) {
 
@@ -2728,8 +2742,16 @@ internal class FilmstripCache(private val context: Context) {
     private val arrivals = mutableIntStateOf(0)
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** The key frame each time asked for falls on, once known: its frame is kept under that. */
+    private val keyFrames = HashMap<FrameKey, FrameKey>()
     /** Touched on the worker only. */
     private val retrievers = HashMap<Uri, MediaMetadataRetriever?>()
+    /** The files' indexes, to find their key frames; null for one that cannot be read so. Worker only. */
+    private val indexes = HashMap<Uri, MediaExtractor?>()
+
+    /** The preview plays: between two decodings the decoder is left to it for as long as one takes. */
+    @Volatile
+    var playing = false
 
     init {
         scope.launch {
@@ -2737,12 +2759,23 @@ internal class FilmstripCache(private val context: Context) {
                 for (signal in wake) {
                     while (true) {
                         val key = synchronized(lock) { pending.removeLastOrNull() } ?: break
-                        val frame = decode(key)
+                        val started = System.nanoTime()
+                        val shown = keyFrameOf(key)
+                        // Another tile's key frame, decoded for it already.
+                        val known = synchronized(lock) { frames[shown] }
+                        val frame = known ?: decode(shown)
                         synchronized(lock) {
                             queued.remove(key)
-                            if (frame != null) store(key, frame) else markFailed(key)
+                            if (frame != null) {
+                                if (keyFrames.size >= MAX_KEY_FRAMES) keyFrames.clear()
+                                keyFrames[key] = shown
+                                if (known == null) store(shown, frame)
+                            } else {
+                                markFailed(key)
+                            }
                         }
                         if (frame != null) withContext(Dispatchers.Main) { arrivals.intValue++ }
+                        if (playing && known == null) delay(((System.nanoTime() - started) / 1_000_000L).coerceIn(0L, MAX_PAUSE_MS))
                     }
                 }
             } finally {
@@ -2753,6 +2786,7 @@ internal class FilmstripCache(private val context: Context) {
                         // Already released: nothing to do.
                     }
                 }
+                indexes.values.forEach { it?.release() }
             }
         }
     }
@@ -2761,7 +2795,7 @@ internal class FilmstripCache(private val context: Context) {
         arrivals.intValue
         val key = FrameKey(uri, ms)
         synchronized(lock) {
-            frames[key]?.let { return it }
+            frames[keyFrames[key] ?: key]?.let { return it }
             if (key in failed || !queued.add(key)) return null
             pending.addLast(key)
             while (pending.size > MAX_PENDING) queued.remove(pending.removeFirst())
@@ -2794,6 +2828,40 @@ internal class FilmstripCache(private val context: Context) {
 
     private fun ImageBitmap.byteCount(): Long = width.toLong() * height * 4
 
+    /** The key frame [key]'s time falls on, by the file's index; [key] itself when it cannot be told. */
+    private fun keyFrameOf(key: FrameKey): FrameKey {
+        if (key.ms == PICTURE) return key
+        synchronized(lock) { keyFrames[key] }?.let { return it }
+        // One that could not be read is not opened again for every tile.
+        if (key.uri !in indexes) indexes[key.uri] = openIndex(key.uri)
+        val index = indexes[key.uri] ?: return key
+        return try {
+            index.seekTo(key.ms * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            val atUs = index.sampleTime
+            // Rounded to the millisecond, still far nearer this key frame than any other.
+            if (atUs >= 0L) FrameKey(key.uri, (atUs + 500L) / 1000L) else key
+        } catch (e: Exception) {
+            key
+        }
+    }
+
+    /** The video track of [uri], ready to be sought; null when there is none or it cannot be read. */
+    private fun openIndex(uri: Uri): MediaExtractor? {
+        val extractor = MediaExtractor()
+        val opened = try {
+            extractor.setDataSource(context, uri, null)
+            val track = (0 until extractor.trackCount).firstOrNull { index ->
+                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+            }
+            if (track != null) extractor.selectTrack(track)
+            track != null
+        } catch (e: Exception) {
+            false
+        }
+        if (!opened) extractor.release()
+        return extractor.takeIf { opened }
+    }
+
     private fun decode(key: FrameKey): ImageBitmap? {
         if (key.ms == PICTURE) return smallPicture(context, key.uri, FRAME_BOX_PX)?.asImageBitmap()
         val retriever = retrievers.getOrPut(key.uri) {
@@ -2820,6 +2888,10 @@ internal class FilmstripCache(private val context: Context) {
         private const val MAX_BYTES = 24L * 1024 * 1024
         private const val MAX_PENDING = 48
         private const val MAX_FAILED = 2048
+        /** Times whose key frame is remembered. */
+        private const val MAX_KEY_FRAMES = 4096
+        /** The longest pause between two decodings while the preview plays. */
+        private const val MAX_PAUSE_MS = 400L
     }
 }
 
@@ -2846,7 +2918,14 @@ internal class WaveformCache(private val context: Context) {
     private val arrivals = mutableIntStateOf(0)
     private val arrived = Channel<Unit>(Channel.CONFLATED)
     private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Threads of their own, that give way to the interface and to the preview's players. */
+    private val readers = Executors.newFixedThreadPool(WAVEFORM_WORKERS) { work ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            work.run()
+        }, "waveform-reader")
+    }.asCoroutineDispatcher()
+    private val scope = CoroutineScope(SupervisorJob() + readers)
 
     init {
         // A few files at once, so that a long one does not hold back the others.
@@ -2987,6 +3066,7 @@ internal class WaveformCache(private val context: Context) {
     fun release() {
         wake.close()
         scope.cancel()
+        readers.close()
     }
 }
 

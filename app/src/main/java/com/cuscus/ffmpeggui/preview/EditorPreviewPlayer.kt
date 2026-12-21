@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
@@ -341,6 +342,8 @@ class EditorPreviewPlayer(context: Context) {
     private var scrubbing = false
     private var lastScrubNanos = 0L
     private var scrubTargetMs = 0L
+    /** How far from the frame asked for the scrub may show a key frame instead (see [scrubTolerance]), ms. */
+    private var scrubToleranceMs = 0L
     private var lastStepNanos = 0L
     private var lastSeekNanos = 0L
     /** True while the clip on screen is being stepped frame by frame rather than played. */
@@ -498,7 +501,11 @@ class EditorPreviewPlayer(context: Context) {
     // ---------------------------------------------------------------------
 
     fun play() {
-        endScrub()
+        if (scrubbing) {
+            // A fast drag may have shown a key frame nearby: play from where the finger was.
+            endScrub()
+            seekToMedia(scrubTargetMs)
+        }
         outputClockMs = currentOutputMs().toDouble()
         playing = true
         lastTickNanos = 0L
@@ -516,6 +523,7 @@ class EditorPreviewPlayer(context: Context) {
 
     /** Jumps to a position of the exported file. */
     fun seekToOutput(outputMs: Long) {
+        endScrub()
         seekToMedia(timeline.mediaMsForOutput(outputMs))
     }
 
@@ -539,9 +547,33 @@ class EditorPreviewPlayer(context: Context) {
             scrubbing = true
             videoPlayer.setScrubbingModeEnabled(true)
         }
-        lastScrubNanos = System.nanoTime()
+        val now = System.nanoTime()
+        val toleranceMs = scrubTolerance(mediaMs, now)
+        if (toleranceMs != scrubToleranceMs) {
+            scrubToleranceMs = toleranceMs
+            videoPlayer.setSeekParameters(SeekParameters(toleranceMs * 1000L, toleranceMs * 1000L))
+        }
+        lastScrubNanos = now
         scrubTargetMs = mediaMs
         seekToMedia(mediaMs)
+    }
+
+    /**
+     * How far from [mediaMs] a key frame may stand in for the exact frame. An exact one is
+     * decoded from the key frame before it: in a file with one every eight seconds that is
+     * up to 250 frames for each one shown, and a fast drag shows next to nothing. So a
+     * finger that goes fast gets a key frame within the footage it crosses in
+     * [SCRUB_LOOKAHEAD_S]; a slow one (and a held frame step) gets exact frames, and so
+     * does the last frame, whatever the speed ([settleScrub]).
+     */
+    private fun scrubTolerance(mediaMs: Long, now: Long): Long {
+        val elapsedS = (now - lastScrubNanos) / 1_000_000_000.0
+        if (elapsedS <= 0.0 || elapsedS > SCRUB_LOOKAHEAD_S) return 0L
+        val speed = abs(mediaMs - scrubTargetMs) / 1000.0 / elapsedS
+        if (speed < FAST_SCRUB_SPEED) return 0L
+        // In whole steps, so that it does not change at every move.
+        val tolerance = (speed * SCRUB_LOOKAHEAD_S * 1000.0).toLong().coerceAtMost(MAX_SCRUB_TOLERANCE_MS)
+        return tolerance / SCRUB_TOLERANCE_STEP_MS * SCRUB_TOLERANCE_STEP_MS
     }
 
     /** Leaves scrubbing once no frame has been asked for a moment: the last one exactly. */
@@ -556,6 +588,9 @@ class EditorPreviewPlayer(context: Context) {
     private fun endScrub() {
         if (!scrubbing) return
         scrubbing = false
+        // Exact again, before the mode is left: a seek still waiting in it goes through then.
+        scrubToleranceMs = 0L
+        videoPlayer.setSeekParameters(SeekParameters.EXACT)
         videoPlayer.setScrubbingModeEnabled(false)
     }
 
@@ -616,7 +651,11 @@ class EditorPreviewPlayer(context: Context) {
                 sourceGain * (levels.getOrNull(transition.incoming) ?: ClipLevels()).gainAt(incoming.fileMs) * fade * incoming.fadeLevel * transition.incomingShare
             },
         )
-        voices.sync(outputMs, playing, soundGain, fade)
+        // While the footage loads the clock stands still: the placed sounds wait with it, rather
+        // than play on and be sought back again and again. A dragged timeline does not move them
+        // either: they go to their place once, when it stops.
+        val held = playing && !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
+        voices.sync(outputMs, playing && !held, soundGain, fade, mayPark = !held && !scrubbing)
 
         return PreviewSnapshot(
             outputMs = outputMs,
@@ -999,6 +1038,8 @@ class EditorPreviewPlayer(context: Context) {
     private fun currentMediaMs(): Long {
         if (clips.isEmpty()) return 0L
         if (playing) return timeline.mediaMsForOutput(outputClockMs.toLong())
+        // The playhead stays under the finger, also when the picture shows a key frame nearby.
+        if (scrubbing) return scrubTargetMs.coerceIn(0L, timeline.mediaDurationMs)
         return playerMediaMs()
     }
 
@@ -1072,6 +1113,18 @@ class EditorPreviewPlayer(context: Context) {
 
         /** How long the timeline must rest before scrubbing ends and its frame is shown exactly. */
         const val SCRUB_SETTLE_NANOS = 180_000_000L
+
+        /** A scrub faster than this (seconds of footage a second) may show key frames only. */
+        const val FAST_SCRUB_SPEED = 4.0
+
+        /** The time a fast scrub looks around itself for a key frame, in seconds of the finger's travel. */
+        const val SCRUB_LOOKAHEAD_S = 0.25
+
+        /** The furthest a key frame may stand in for the frame asked for. */
+        const val MAX_SCRUB_TOLERANCE_MS = 5_000L
+
+        /** The tolerance changes in steps of this. */
+        const val SCRUB_TOLERANCE_STEP_MS = 250L
 
         /** Minimum time between backward steps; each one is an exact seek. */
         const val REVERSE_STEP_NANOS = 80_000_000L

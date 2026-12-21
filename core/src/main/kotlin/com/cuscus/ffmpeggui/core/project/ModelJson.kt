@@ -59,6 +59,7 @@ import com.cuscus.ffmpeggui.core.model.SpeedPoint
 import com.cuscus.ffmpeggui.core.model.StereoImage
 import com.cuscus.ffmpeggui.core.model.StillMotion
 import com.cuscus.ffmpeggui.core.model.Stroke
+import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.Transition
@@ -488,6 +489,7 @@ object ModelJson {
         if (t.blend != LayerBlend.NORMAL) put("blend", t.blend.name)
         if (t.stretch != 1f) put("stretch", t.stretch)
         if (t.fromSpeech) put("fromSpeech", true)
+        if (t.align != TextLineAlign.CENTER) put("align", t.align)
         putKeyframes(t.keyframes)
     }
 
@@ -544,6 +546,7 @@ object ModelJson {
             blend = LayerBlend.named(o.stringOrNull("blend")),
             stretch = o.float("stretch", d.stretch),
             fromSpeech = o.bool("fromSpeech", d.fromSpeech),
+            align = o.enum("align", d.align),
         )
     }
 

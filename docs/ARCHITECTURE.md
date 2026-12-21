@@ -1458,6 +1458,26 @@ which shows each frame as soon as it can, and leaves it once no frame has been
 asked for 180 ms, showing the last one exactly. A tap, a frame step or a seek
 from the media notification stays a plain exact seek.
 
+An exact frame is decoded from the key frame before it, and many files have one
+only every several seconds (eight, in a phone clip: up to 250 frames decoded for
+each one shown). So a fast drag (over `FAST_SCRUB_SPEED` seconds of footage a
+second) may show a key frame within the footage crossed in a quarter of a second
+instead (`scrubTolerance`, the player's `SeekParameters`); a slow drag, a held
+frame step and the frame it all stops on stay exact. The playhead stays under
+the finger meanwhile. These positions never pass through the composition: they go
+in `scrubSeek`, which only `PreviewContainer`'s effect reads (as a state read
+by `ConfigScreen` they recomposed the whole editor at every step), while the
+rare exact ones stay in `previewSeek`; a shared token tells which came last.
+For the same reason `ConfigScreen` reads the clock only for a selected thing
+that has keyframes.
+
+A placed sound out of its place while playing is sought at most twice a second,
+and to where the clock will be when the seek lands, by how long the last one
+took (`SoundVoices.drive`): sought to where the clock was, a slow decoder landed
+late each time, was sought again, and was not heard. While the footage loads,
+the sounds wait with the clock; while the timeline is dragged they are left where
+they are, and go to their place once when it stops.
+
 From one clip to the next the main player goes on along its playlist without
 a seek. A clip rarely starts on a key frame, so its first frames have to be
 decoded from the key frame before it; on one decoder that held the picture for
@@ -1493,7 +1513,14 @@ pixels from the clip's left end, not from the screen's edge, so they no longer
 shimmer); the dark band under a clip's sound reuses one gradient
 (`BandShade`); the ruler writes its times without `String.format`.
 
-The waveforms (`WaveformCache` in `EditorTimeline.kt`) are read whole, however
+The frames along the clips (`FilmstripCache`) are the key frames nearest each
+tile's time. The file's index says which one that is (`MediaExtractor`), and
+each is decoded once however many tiles show it: every decoding opens a video
+decoder, which the preview's player competes with. While the preview plays, the
+strip leaves the decoder alone for as long as each decoding took.
+
+The waveforms (`WaveformCache` in `EditorTimeline.kt`, on two background-priority
+threads of their own) are read whole, however
 long the file, half a minute at a time (`WaveformReader` in
 `preview/Waveforms.kt`). The parts the timeline shows go first, so a moment
 hours into a recording can be seen and trimmed without waiting for the rest; the
@@ -1667,6 +1694,19 @@ taller at its width (`textUpDown`: the size grows, the stretch shrinks as
 much), snapping to its own shape within 4%; its Layout panel offers "Own
 shape" while it is stretched. Kept in the project only when not 1
 (`ModelJson`, "stretch").
+
+**Lines.** A caption may have several lines, lined up left, centre or right
+(`TextOverlay.align`, drawtext's `text_align`, given only when there is more
+than one; kept in the project only when not the centre). That is within its own
+box: where the box lies is still (x, y). Both sides draw `laidText`: line breaks
+made plain, without the empty lines around the words, since drawtext measures a
+text from the letters of its first line to those of its last. The preview lays
+it the same way (`CaptionLayout.kt`): never broken by itself, as drawtext never
+does, its lines the font's line height apart, its box cut to its letters
+(`trimmedToInk`). The Edit panel has the words, how the lines are lined up and the
+size together; tapping a selected caption opens it. The grips lie on a frame
+round the letters that keeps them apart on a small text (`selectionFrame`), and
+the nine places of the Position panel are laid as they lie on the frame.
 
 **Panel.** `ImageBlendPanel`: the chosen mode large, in a badge that morphs into
 the mode's own shape, and every mode on a tile that shows itself (a warm-to-cold

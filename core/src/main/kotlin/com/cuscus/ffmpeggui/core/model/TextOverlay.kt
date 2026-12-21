@@ -33,6 +33,9 @@ import kotlin.math.roundToInt
  * that many times as wide at the same height (its look, outline, shadow and
  * box, with it), about its anchor, before it is turned.
  *
+ * It may have several lines; [align] lines them up with each other inside the
+ * text's own box, whose place on the frame stays [x] and [y].
+ *
  * A [hidden] caption is kept in the project but neither shown nor exported; a
  * [locked] one cannot be picked or moved on the picture (it is chosen from the
  * layers list, and its panels still change it), as in the SVG editor.
@@ -90,13 +93,32 @@ data class TextOverlay(
      * core.subtitles.SubtitleTexts), corrected or moved as it may be since.
      */
     val fromSpeech: Boolean = false,
+    /** How its lines are lined up with each other; one line alone looks the same whichever it is. */
+    val align: TextLineAlign = TextLineAlign.CENTER,
 ) {
+    /**
+     * [text] as it is drawn, by the export and the preview alike: every line break a
+     * plain one, without the empty lines before and after the words (drawtext measures
+     * a text by the letters of its first and last lines, and needs some there).
+     */
+    val laidText: String
+        get() = if (text.none { it == '\n' || it == '\r' }) text else {
+            text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+                .dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }.joinToString("\n")
+        }
+
+    /** Its words on one line, for a label. */
+    val oneLine: String get() = laidText.replace('\n', ' ')
+
     /** [stretch] as it is drawn: within ImagePlacement.MIN_STRETCH..MAX_STRETCH, 1 when it hardly changes it. */
     val laidStretch: Float get() = ImagePlacement.saneStretch(stretch)
 
     /** Drawn as a layer of its own (turned, blended or stretched), rather than straight on the frame. */
     val layered: Boolean get() = blend != LayerBlend.NORMAL || abs(rotationDegrees % 360f) > 0.01f || laidStretch != 1f
 }
+
+/** How the lines of a caption are lined up with each other (drawtext's text_align). */
+enum class TextLineAlign { LEFT, CENTER, RIGHT }
 
 /**
  * A caption's outline, shadow and background box, as FFmpeg's drawtext draws

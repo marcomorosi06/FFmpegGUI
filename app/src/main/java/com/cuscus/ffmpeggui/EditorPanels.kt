@@ -68,6 +68,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import com.cuscus.ffmpeggui.core.model.AudioEncoding
 import com.cuscus.ffmpeggui.core.model.StillMotion
@@ -178,8 +179,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.CanvasFit
@@ -192,6 +195,7 @@ import androidx.compose.material.icons.rounded.HdrOn
 import com.cuscus.ffmpeggui.core.model.VideoHdr
 import com.cuscus.ffmpeggui.core.model.Resolution
 import com.cuscus.ffmpeggui.core.model.Rotation
+import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.timeline.SoundSpan
 import com.cuscus.ffmpeggui.preview.Waveform
@@ -1485,9 +1489,14 @@ internal fun ColorSectionContent(
 
 // -- Texts and pictures ---------------------------------------------------------------
 
-/** What a selected caption says. */
+/** What a selected caption says, on as many lines as wanted, with what goes with typing: how its lines are lined up, and its size. */
 @Composable
-internal fun TextEditContent(text: TextOverlay, onText: (String) -> Unit) {
+internal fun TextEditContent(
+    text: TextOverlay,
+    onText: (String) -> Unit,
+    onAlign: (TextLineAlign) -> Unit,
+    onSize: (Float) -> Unit,
+) {
     val focus = remember { FocusRequester() }
     // The cursor starts at the end of the words, ready to go on typing.
     var field by remember(text.id) { mutableStateOf(TextFieldValue(text.text, TextRange(text.text.length))) }
@@ -1503,10 +1512,48 @@ internal fun TextEditContent(text: TextOverlay, onText: (String) -> Unit) {
                 if (next.text != text.text) onText(next.text)
             },
             label = { Text(stringResource(R.string.text_content)) },
-            singleLine = true,
+            // Shown as it will be: its lines lined up the same way.
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                textAlign = when (text.align) {
+                    TextLineAlign.LEFT -> TextAlign.Left
+                    TextLineAlign.CENTER -> TextAlign.Center
+                    TextLineAlign.RIGHT -> TextAlign.Right
+                },
+            ),
+            maxLines = 4,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
+        PanelCard {
+            Text(
+                stringResource(R.string.text_align_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            ConnectedChoiceGroup(
+                options = TextLineAlign.entries,
+                selected = text.align,
+                label = { align ->
+                    stringResource(
+                        when (align) {
+                            TextLineAlign.LEFT -> R.string.place_left
+                            TextLineAlign.CENTER -> R.string.place_center
+                            TextLineAlign.RIGHT -> R.string.place_right
+                        },
+                    )
+                },
+                onSelect = onAlign,
+            )
+            ValueSlider(
+                label = stringResource(R.string.image_size),
+                valueText = stringResource(R.string.value_percent, (text.size * 100).toInt()),
+                value = text.size.coerceIn(CAPTION_SIZES),
+                onValueChange = onSize,
+                valueRange = CAPTION_SIZES,
+                icon = Icons.Rounded.AspectRatio,
+                defaultValue = 0.05f,
+            )
+        }
         PanelHint(stringResource(R.string.text_edit_hint))
     }
     // A new caption is typed at once.
@@ -1581,6 +1628,9 @@ internal fun TextStyleContent(
     }
 }
 
+/** The font heights a caption's size slider offers, as fractions of the frame's height. */
+private val CAPTION_SIZES = 0.02f..0.3f
+
 /** Nine places on the frame, as the x / y fractions of [TextOverlay] and [ImageOverlay]. */
 private enum class PlacePreset(@StringRes val labelRes: Int, val icon: ImageVector, val x: Float, val y: Float) {
     TOP_LEFT(R.string.place_top_left, Icons.Rounded.NorthWest, 0.05f, 0.05f),
@@ -1592,6 +1642,33 @@ private enum class PlacePreset(@StringRes val labelRes: Int, val icon: ImageVect
     BOTTOM_LEFT(R.string.place_bottom_left, Icons.Rounded.SouthWest, 0.05f, 0.95f),
     BOTTOM(R.string.place_bottom, Icons.Rounded.South, 0.5f, 0.95f),
     BOTTOM_RIGHT(R.string.place_bottom_right, Icons.Rounded.SouthEast, 0.95f, 0.95f),
+}
+
+/** The nine places laid as they lie on the frame, all in sight: three rows of three. */
+@Composable
+private fun PlacePad(selected: PlacePreset?, onSelect: (PlacePreset) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    PanelCard {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
+            PlacePreset.entries.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { place ->
+                        ToggleButton(
+                            checked = place == selected,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(place)
+                            },
+                            // One choice among nine, for a screen reader too.
+                            modifier = Modifier.weight(1f).height(48.dp).semantics { role = Role.RadioButton },
+                        ) {
+                            Icon(place.icon, contentDescription = stringResource(place.labelRes), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -1615,8 +1692,7 @@ internal fun OverlayLayoutContent(
     positionRange: ClosedFloatingPointRange<Float> = 0f..1f,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        OptionTileRow(
-            options = PlacePreset.entries.map { TileOption(it, stringResource(it.labelRes), icon = it.icon) },
+        PlacePad(
             selected = PlacePreset.entries.firstOrNull { kotlin.math.abs(it.x - x) < 0.001f && kotlin.math.abs(it.y - y) < 0.001f },
             onSelect = { onPosition(it.x, it.y) },
         )

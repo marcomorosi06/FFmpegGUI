@@ -94,6 +94,13 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
         @Volatile
         var stemLevels: Pair<Float, Float> = sound.stemLevels ?: (1f to 1f)
 
+        /** When it was last sought while playing, and whether that seek has not landed yet. */
+        var soughtNanos = 0L
+        var landing = false
+
+        /** How long its last such seek took to land: the next one aims that much further on, ms. */
+        var landMs = 0L
+
         /** The speed is nudged while it is a little off its place (see [nudge]): 1 = not. */
         var nudge = 1f
         lateinit var player: ExoPlayer
@@ -126,9 +133,11 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
     /**
      * Brings every sound to [outputMs]. [playing] is whether the output clock
      * runs; [gain] is the level of all the sounds together (0 when the output has
-     * no sound) and [fade] the fade of the whole video at that instant.
+     * no sound) and [fade] the fade of the whole video at that instant. A sound that
+     * does not play is brought to its place only when it [mayPark]: not at every
+     * step of a dragged timeline, where each seek would decode for nothing.
      */
-    fun sync(outputMs: Long, playing: Boolean, gain: Float, fade: Float) {
+    fun sync(outputMs: Long, playing: Boolean, gain: Float, fade: Float, mayPark: Boolean = true) {
         for (sound in sounds) {
             val localMs = outputMs - sound.startMs
             val near = localMs >= -PRELOAD_MS && localMs < sound.lengthMs + LINGER_MS
@@ -141,6 +150,8 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
                 continue
             }
             if (voice == null) {
+                // Not made for a sound a dragged timeline only passes over.
+                if (!playing && !mayPark) continue
                 voice = Voice(sound).also { it.player = load(it) }
                 voices[sound.id] = voice
             }
@@ -163,7 +174,7 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
             }
             val wantedRepeat = if (sound.repeats > 1) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             if (voice.player.repeatMode != wantedRepeat) voice.player.repeatMode = wantedRepeat
-            drive(voice.player, filePosition(sound, localMs), sound.rangeMs, playing && inside)
+            drive(voice, filePosition(sound, localMs), playing && inside, mayPark)
         }
     }
 
@@ -241,23 +252,47 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
     }
 
     /**
-     * Keeps [player] at [positionMs] of its part (which lasts [rangeMs] and may
-     * wrap round), running while [run].
+     * Keeps [voice] at [positionMs] of its part (which may wrap round), running
+     * while [run]. Playing, it is sought at most every [RESEEK_NANOS], and to where
+     * the clock will be once the seek lands: sought to where the clock is, a slow
+     * decoder landed late every time, was sought again, and was never heard.
      */
-    private fun drive(player: ExoPlayer, positionMs: Long, rangeMs: Long, run: Boolean) {
+    private fun drive(voice: Voice, positionMs: Long, run: Boolean, mayPark: Boolean) {
+        val player = voice.player
+        val rangeMs = voice.sound.rangeMs
+        val now = System.nanoTime()
+        if (voice.landing && player.playbackState == Player.STATE_READY) {
+            voice.landing = false
+            voice.landMs = ((now - voice.soughtNanos) / 1_000_000L).coerceIn(0L, MAX_LAND_MS)
+        }
         // A player still loading after a seek is left alone, or every tick would seek again.
         val loading = player.playbackState == Player.STATE_BUFFERING
         // Distance round the loop: the end of one repetition is next to the start of the next.
         val straight = abs(player.currentPosition - positionMs)
         val drift = if (rangeMs > 0L) minOf(straight, (rangeMs - straight).coerceAtLeast(0L)) else straight
+        // The file ended before the length its container claims: there is nothing further on.
+        val exhausted = player.playbackState == Player.STATE_ENDED && positionMs >= player.currentPosition
         if (!run) {
-            if (player.isPlaying) player.pause()
+            // Also one still loading: it must not start by itself once it is ready.
+            if (player.playWhenReady) player.pause()
+            voice.landing = false
             // Waiting at the right place, so that it starts on time.
-            if (!loading && drift > PARKED_DRIFT_MS) player.seekTo(positionMs)
+            if (mayPark && !loading && !exhausted && drift > PARKED_DRIFT_MS) player.seekTo(positionMs)
             return
         }
-        if (!loading && drift > DRIFT_MS) player.seekTo(positionMs)
-        if (!player.isPlaying && player.playbackState == Player.STATE_READY) player.play()
+        if (!loading && !exhausted && drift > DRIFT_MS && now - voice.soughtNanos >= RESEEK_NANOS) {
+            voice.soughtNanos = now
+            voice.landing = true
+            val ahead = positionMs + (voice.landMs * voice.sound.speed).toLong()
+            player.seekTo(
+                when {
+                    rangeMs <= 0L -> ahead
+                    voice.sound.repeats > 1 -> ahead % rangeMs
+                    else -> ahead.coerceAtMost(rangeMs)
+                },
+            )
+        }
+        if (!player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.play()
     }
 
     private fun release(voice: Voice) {
@@ -275,6 +310,12 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
 
         /** How far a playing sound may drift before it is re-aligned. */
         const val DRIFT_MS = 400L
+
+        /** Minimum time between two such seeks of one sound. */
+        const val RESEEK_NANOS = 500_000_000L
+
+        /** The most a seek aims ahead of the clock for the time it takes to land. */
+        const val MAX_LAND_MS = 1_000L
 
         /** From this far off a playing sound is nudged back, until it is this close. */
         const val NUDGE_FROM_MS = 60L

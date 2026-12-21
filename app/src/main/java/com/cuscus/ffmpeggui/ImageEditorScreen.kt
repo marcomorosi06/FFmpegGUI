@@ -831,7 +831,7 @@ fun ImageEditorScreen(
     val untitledText = stringResource(R.string.tool_text)
     val layersScope = pluralStringResource(R.plurals.layers_count, texts.size + stickers.size, texts.size + stickers.size)
     val scopeLabel = when {
-        selectedText != null -> selectedText.text.ifBlank { untitledText }
+        selectedText != null -> selectedText.oneLine.ifBlank { untitledText }
         selectedSticker?.shape != null -> stringResource(selectedSticker.shape.kind.labelRes)
         selectedSticker?.isPhoto == true -> stringResource(R.string.canvas_picture)
         selectedSticker != null -> selectedSticker.fileName.ifBlank { stickerName }
@@ -1215,6 +1215,11 @@ fun ImageEditorScreen(
                 onUpdateText = onUpdateText,
                 onUpdateImage = onUpdateImage,
                 onSelect = select,
+                // A text tapped again, once selected: its words.
+                onEditText = if (isManualMode) null else { { id ->
+                    selectedOverlayId = id
+                    selectedTool = ImageTool.TEXT_EDIT
+                } },
                 strokes = imageEdit.strokes,
                 drawing = selectedTool == ImageTool.DRAW && !isManualMode,
                 brush = brush,
@@ -1474,7 +1479,12 @@ fun ImageEditorScreen(
                     onResetManualMode = onResetManualMode,
                 )
                 ImageTool.TEXT_EDIT -> selectedText?.let { text ->
-                    TextEditContent(text = text, onText = { value -> onUpdateText(text.id, "text") { it.copy(text = value) } })
+                    TextEditContent(
+                        text = text,
+                        onText = { value -> onUpdateText(text.id, "text") { it.copy(text = value) } },
+                        onAlign = { align -> onUpdateText(text.id, null) { it.copy(align = align) } },
+                        onSize = { size -> onUpdateText(text.id, "size") { it.copy(size = size) } },
+                    )
                 }
                 ImageTool.TEXT_STYLE -> selectedText?.let { text ->
                     TextStyleContent(
@@ -1847,6 +1857,8 @@ private fun PictureStage(
     onUpdateText: (String, String?, (TextOverlay) -> TextOverlay) -> Unit,
     onUpdateImage: (String, String?, (ImageOverlay) -> ImageOverlay) -> Unit,
     onSelect: (String?) -> Unit,
+    /** The selected text was tapped again: its words are edited; null when they cannot be. */
+    onEditText: ((String) -> Unit)?,
     strokes: List<Stroke>,
     drawing: Boolean,
     brush: BrushSettings,
@@ -2027,6 +2039,7 @@ private fun PictureStage(
                                 onUpdateText = onUpdateText,
                                 onUpdateImage = onUpdateImage,
                                 onSelectOverlay = onSelect,
+                                onEditText = onEditText,
                                 playing = { false },
                                 fadeLevel = { 1f },
                                 pictures = if (canvas != null) mapOf(PHOTO_LAYER_ID to picture) else emptyMap(),

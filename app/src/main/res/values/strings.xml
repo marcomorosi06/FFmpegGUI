@@ -486,7 +486,8 @@
     <string name="tool_opacity">Opacity</string>
     <string name="tool_timing">Timing</string>
     <string name="text_placeholder">Your text</string>
-    <string name="text_edit_hint">The caption shows from where it starts on the timeline for as long as its block lasts.</string>
+    <string name="text_align_title">Line up the lines</string>
+    <string name="text_edit_hint">Press Enter for another line. Left, centre and right line its lines up with each other; Position places the whole text on the picture. Tap a selected text on the preview to come back here.</string>
     <string name="place_top_left">Top left</string>
     <string name="place_top">Top</string>
     <string name="place_top_right">Top right</string>

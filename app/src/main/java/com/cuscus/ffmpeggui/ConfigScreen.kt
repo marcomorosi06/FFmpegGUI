@@ -385,9 +385,14 @@ fun ConfigScreen(
     }
     val playback = remember { PreviewPlayback() }
     var previewSeek by remember { mutableStateOf<PreviewSeek?>(null) }
+    // Written many times a second while the timeline is dragged: read only in callbacks and by the
+    // preview's own effect, never while composing, or every step would recompose the whole editor.
+    val scrubSeek = remember { mutableStateOf<PreviewSeek?>(null) }
+    /** Later than every position asked for so far, of either kind: the last one asked for wins. */
+    fun nextSeekToken(): Int = maxOf(previewSeek?.token ?: 0, scrubSeek.value?.token ?: 0) + 1
     /** Shows a position of the playing sequence. */
     val seekPreview: (Long) -> Unit = { positionMs ->
-        previewSeek = PreviewSeek(positionMs, (previewSeek?.token ?: 0) + 1)
+        previewSeek = PreviewSeek(positionMs, nextSeekToken())
     }
     /** Shows a position of the editor's timeline (the clips end to end, before the trim). */
     val seekTimeline: (Long) -> Unit = { timelineMs -> seekPreview((timelineMs - trimStartMs).coerceAtLeast(0L)) }
@@ -396,7 +401,7 @@ fun ConfigScreen(
      * the finger frame by frame, then shows the last one exactly (see PreviewSeek.scrubbing).
      */
     val scrubTimeline: (Long) -> Unit = { timelineMs ->
-        previewSeek = PreviewSeek((timelineMs - trimStartMs).coerceAtLeast(0L), (previewSeek?.token ?: 0) + 1, scrubbing = true)
+        scrubSeek.value = PreviewSeek((timelineMs - trimStartMs).coerceAtLeast(0L), nextSeekToken(), scrubbing = true)
     }
 
     /**
@@ -415,7 +420,8 @@ fun ConfigScreen(
         playback.playheadMs.longValue = target
         // Held, the steps come many a second: the preview follows them as it does a dragged
         // timeline (scrubbing), and shows the frame it stops on exactly; one tap, exactly at once.
-        previewSeek = PreviewSeek(target, (previewSeek?.token ?: 0) + 1, scrubbing = held)
+        val seek = PreviewSeek(target, nextSeekToken(), scrubbing = held)
+        if (held) scrubSeek.value = seek else previewSeek = seek
         return true
     }
 
@@ -444,11 +450,13 @@ fun ConfigScreen(
     var selectedClipId by rememberSaveable(inputUri) { mutableStateOf<String?>(null) }
     // A sound on the timeline has the focus instead of a clip: the tools are then its own.
     var selectedSoundId by rememberSaveable(inputUri) { mutableStateOf<String?>(null) }
-    val selectedSound = audioClips.firstOrNull { it.id == selectedSoundId }?.let { it.at(keyMsOf(it)) }
+    // The clock is read only for what has keyframes: read for anything selected, a dragged
+    // timeline would recompose the whole editor at every frame.
+    val selectedSound = audioClips.firstOrNull { it.id == selectedSoundId }?.let { if (it.keyframes.isEmpty) it else it.at(keyMsOf(it)) }
     // Or a text or picture.
     var selectedOverlayId by rememberSaveable(inputUri) { mutableStateOf<String?>(null) }
-    val selectedText = textOverlays.firstOrNull { it.id == selectedOverlayId }?.let { it.at(keyMsOf(it)) }
-    val selectedImage = imageOverlays.firstOrNull { it.id == selectedOverlayId }?.let { it.at(keyMsOf(it)) }
+    val selectedText = textOverlays.firstOrNull { it.id == selectedOverlayId }?.let { if (it.keyframes.isEmpty) it else it.at(keyMsOf(it)) }
+    val selectedImage = imageOverlays.firstOrNull { it.id == selectedOverlayId }?.let { if (it.keyframes.isEmpty) it else it.at(keyMsOf(it)) }
     val selectedIndex = selectedClipId?.let { id -> timeline.indexOf(id) } ?: -1
     val selectedClip = timeline.clips.getOrNull(selectedIndex)
     // The clips that play and have sound of their own, for the audio mixer.
@@ -504,7 +512,7 @@ fun ConfigScreen(
         }
     }
     val scopeClipId = selectedClip?.id
-    val scopeEffects = selectedClip?.let { it.effects.at(keyMsOf(it)) } ?: wholeEffects
+    val scopeEffects = selectedClip?.let { if (it.effects.keyframes.isEmpty) it.effects else it.effects.at(keyMsOf(it)) } ?: wholeEffects
     // Changes go through the keyframes: what something with keyframes animates is put in the
     // keyframe at the playhead (see Keyframing.kt).
     val updateScope: ((Effects) -> Effects) -> Unit = { update ->
@@ -594,7 +602,7 @@ fun ConfigScreen(
     val layersScope = pluralStringResource(R.plurals.layers_count, wholeLayers, wholeLayers)
     val scopeLabel = when {
         selectedSound != null -> selectedSound.name
-        selectedText != null -> selectedText.text.ifBlank { untitledText }
+        selectedText != null -> selectedText.oneLine.ifBlank { untitledText }
         selectedImage?.shape != null -> stringResource(selectedImage.shape.kind.labelRes)
         selectedImage != null -> selectedImage.fileName
         selectedClip != null -> stringResource(R.string.scope_clip, selectedIndex + 1)
@@ -1533,6 +1541,7 @@ fun ConfigScreen(
                 cropAspect = cropAspect,
                 onCropChange = { crop -> updateScope { it.copy(crop = crop) } },
                 previewSeek = previewSeek,
+                scrubSeek = { scrubSeek.value },
                 normalizeAudio = normalizeAudio,
                 normalizationGainDb = normalizationGainDb,
                 audioClips = audioClips,
@@ -1557,6 +1566,11 @@ fun ConfigScreen(
                 onUpdateText = updateText,
                 onUpdateImage = updateImage,
                 onSelectOverlay = selectFromPreview,
+                // A caption tapped again, once selected: its words.
+                onEditText = if (isManualMode || previewFullscreen) null else { { id ->
+                    selectOverlay(id)
+                    selectedTool = EditorTool.TEXT_EDIT
+                } },
                 trimStartMs = trimStartMs,
                 audioEffects = audioEffects,
                 waveformOf = { timelineState.waveform(it) },
@@ -2380,6 +2394,8 @@ fun ConfigScreen(
                     TextEditContent(
                         text = text,
                         onText = { value -> updateText(text.id, "text") { it.copy(text = value) } },
+                        onAlign = { align -> updateText(text.id, null) { it.copy(align = align) } },
+                        onSize = { size -> updateText(text.id, "size") { it.copy(size = size) } },
                     )
                 }
                 EditorTool.TEXT_STYLE -> selectedText?.let { text ->

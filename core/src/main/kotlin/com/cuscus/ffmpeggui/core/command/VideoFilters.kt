@@ -13,6 +13,7 @@ import com.cuscus.ffmpeggui.core.model.GifSettings
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.Rotation
 import com.cuscus.ffmpeggui.core.model.TextLook
+import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.preview.eqContrast
 import com.cuscus.ffmpeggui.core.preview.eqSaturation
@@ -432,7 +433,8 @@ internal class VideoFilters(private val fonts: FontProvider) {
         // A font the user added, while it can be read; else the family's file.
         val font = overlay.fontFile?.let(fonts::customFontPath) ?: fonts.fontPath(overlay.font, overlay.isBold)
         var filter = "drawtext=fontfile=${filterOptionValue(font)}" +
-            ":text=${drawtextValue(overlay.text)}" +
+            ":text=${drawtextValue(overlay.laidText)}" +
+            alignOption(overlay) +
             ":fontcolor=$color" +
             extra
         val move = if (shift > 0) "+$shift" else ""
@@ -470,6 +472,13 @@ internal class VideoFilters(private val fonts: FontProvider) {
             ?.let { filter += ":alpha='$it'" }
         if (timed) enableExpression(overlay.startMs, overlay.endMs)?.let { filter += ":enable='$it'" }
         return filter
+    }
+
+    /** How the lines of [overlay] are lined up; nothing for a single line, where it changes nothing. */
+    private fun alignOption(overlay: TextOverlay): String = if ('\n' !in overlay.laidText) "" else when (overlay.align) {
+        TextLineAlign.LEFT -> ":text_align=L"
+        TextLineAlign.CENTER -> ":text_align=C"
+        TextLineAlign.RIGHT -> ":text_align=R"
     }
 
     /**
