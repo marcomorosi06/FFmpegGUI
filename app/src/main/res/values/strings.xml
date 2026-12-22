@@ -2653,6 +2653,9 @@
     <string name="transition_none_to_all">Remove from all clips</string>
     <string name="preview_fullscreen">Full screen</string>
     <string name="preview_fullscreen_exit">Leave full screen</string>
+    <string name="preview_turn_screen">Turn the screen</string>
+    <!-- Read out for the bar that moves through the video -->
+    <string name="preview_position">Position</string>
 
     <!-- The SVG editor -->
     <string name="svg_editor_title">SVG editor</string>

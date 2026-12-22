@@ -1323,6 +1323,26 @@ with its arrows stays in the middle while it fits and moves left when it does
 not, and the clock takes what is left: on one line, on two (the time above the
 length) or the time alone (`AdaptiveClock`).
 
+## The preview in full screen
+
+The round button on the picture shows it over the whole screen
+(`FullscreenPreview.kt`): the picture alone (`PreviewContainer(bare = true)`: no
+padding, rounded corners, badges or selection handles), the same player moved there
+rather than built again. Its controls are one bar floating at the bottom, never
+over the middle of the picture, since a frame is what one stops to look at: one row from
+600 dp of width, two below. They go away while the video plays untouched, after as long
+as the system's accessibility settings ask for (never, for a screen reader). A tap
+shows or hides them; a double tap on a side jumps five seconds that way, and each tap
+right after it five more; one in the middle plays or pauses.
+
+The bar scrubs the preview as the timeline does (`scrubSeek`), then puts it exactly
+where it was let go; a video that was playing plays on from there
+(`PreviewSeek.playing`, `EditorPreviewPlayer.playFrom`), as after a jump. The screen
+stays on while it plays. On a phone a button turns the screen even with rotation
+locked (`requestedOrientation`, put back on leaving); the activity handles the change
+itself, so the video goes on. Android ignores such a request from 600 dp of smallest
+width, so a tablet does not show it.
+
 ## Live preview
 
 The editor shows every setting before anything is rendered. No FFmpeg run is
@@ -2393,6 +2413,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | sound placement, trim, cut, rows            | `core/timeline/SoundSpan.kt`, `core/preview/OutputClock.kt` |
 | simple shapes (round badges, system font titles, plain export) | `LocalSimpleShapes`, `badgeShape`, `MorphingContainer`, `BusyIndicator` in `app/.../ui/expressive/Expressive.kt`, `DisplayFamily` in `app/.../ui/theme/Type.kt` |
 | grouped lists, compact layout (home, settings, formats) | `app/.../ui/expressive/ListRows.kt` (`ListMetrics`, `ListGroup`, `ListRow`, `compactLayout`) |
+| the preview in full screen                 | `app/.../FullscreenPreview.kt`                       |
 | the editor layout and tool row              | `app/.../ConfigScreen.kt` (`steadyPreviewHeight`, the upright layout), `app/.../EditorToolbar.kt` (`PreviewGrip`, `PanelHandle`), `app/.../ToolShelf.kt` (All tools, pins), `app/.../AddBar.kt` (the "add" buttons), `core/tools/ToolPins.kt`, `core/tools/AddButtons.kt`, `core/tools/PreviewSize.kt` |
 | a tool panel or the export sheet            | `app/.../EditorPanels.kt`, `app/.../ExportSheet.kt`, `app/.../ui/expressive/Panels.kt` |
 | how formats look (shape, colours, badge)    | `app/.../FormatVisuals.kt`                           |

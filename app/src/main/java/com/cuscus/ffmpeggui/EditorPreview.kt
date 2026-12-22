@@ -234,6 +234,8 @@ data class PreviewSeek(
     val token: Int,
     /** One of many asked for in a row while the timeline is dragged (see EditorPreviewPlayer.scrubMediaFrame). */
     val scrubbing: Boolean = false,
+    /** The video plays on from there; otherwise it pauses there. */
+    val playing: Boolean = false,
 )
 
 /**
@@ -248,6 +250,8 @@ class PreviewPlayback {
     val snapshot = mutableStateOf(PreviewSnapshot())
     /** Position inside the playing clips (see [PreviewSnapshot.mediaMs]). */
     val playheadMs = mutableLongStateOf(0L)
+    /** The last position played on from (its token), so that a preview made again does not start by itself. */
+    internal var playedToken = 0
 }
 
 @Composable
@@ -324,6 +328,8 @@ fun PreviewContainer(
     frameExtractionTimecode: String,
     /** The text or picture selected on the timeline: it can be dragged and resized on the picture. */
     selectedOverlayId: String?,
+    /** The picture alone, edge to edge: no badges over it, its corners square (full screen). */
+    bare: Boolean = false,
     /** Changes a caption; the key groups a drag into one undo step. */
     onUpdateText: (String, String?, (TextOverlay) -> TextOverlay) -> Unit,
     onUpdateImage: (String, String?, (ImageOverlay) -> ImageOverlay) -> Unit,
@@ -464,8 +470,14 @@ fun PreviewContainer(
     // Scrubbing the timeline or dragging a trim handle shows the frame under it.
     LaunchedEffect(previewSeek) {
         previewSeek?.let {
-            isPlaying = false
-            player.showMediaFrame(it.positionMs)
+            if (!it.playing) {
+                isPlaying = false
+                player.showMediaFrame(it.positionMs)
+            } else if (it.token != playback.playedToken) {
+                playback.playedToken = it.token
+                player.playFrom(it.positionMs)
+                isPlaying = true
+            }
         }
     }
     val currentSeek by rememberUpdatedState(previewSeek)
@@ -692,7 +704,7 @@ fun PreviewContainer(
         // Large rounded corners (Material 3 Expressive); square while cropping, so
         // that the crop handles reach the true corners. The change springs.
         val cornerRadius by animateDpAsState(
-            targetValue = if (cropOverlayShown) 0.dp else 20.dp,
+            targetValue = if (cropOverlayShown || bare) 0.dp else 20.dp,
             animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
             label = "previewCorner",
         )
@@ -1035,7 +1047,7 @@ fun PreviewContainer(
                     denoiseShownAt(clips, snapshot.value.segment, whole.color.denoise, filtersApply)
                 }
             }
-            StatusBadges(
+            if (!bare) StatusBadges(
                 clipCount = if (clips.size > 1) clips.size else 0,
                 useStreamCopy = useStreamCopy,
                 extractingFrames = extractingFrames,

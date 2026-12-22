@@ -128,10 +128,7 @@ import com.cuscus.ffmpeggui.core.timeline.Timeline
 import com.cuscus.ffmpeggui.preview.outputClock
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
-import com.cuscus.ffmpeggui.ui.expressive.MorphingPlayButton
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.Diamond
@@ -399,6 +396,10 @@ fun ConfigScreen(
     }
     /** Shows a position of the editor's timeline (the clips end to end, before the trim). */
     val seekTimeline: (Long) -> Unit = { timelineMs -> seekPreview((timelineMs - trimStartMs).coerceAtLeast(0L)) }
+    /** The same as [seekTimeline], playing on from there with [play]. */
+    fun seekAndPlay(timelineMs: Long, play: Boolean) {
+        previewSeek = PreviewSeek((timelineMs - trimStartMs).coerceAtLeast(0L), nextSeekToken(), playing = play)
+    }
     /**
      * Shows a position of the timeline while it is dragged: the preview follows
      * the finger frame by frame, then shows the last one exactly (see PreviewSeek.scrubbing).
@@ -1568,12 +1569,14 @@ fun ConfigScreen(
                 subtitleStyle = subtitles.style,
                 subtitleFileStyled = subtitles.fileStyled,
                 subtitleFonts = subtitles.fonts,
-                subtitlesEditable = selectedTool == EditorTool.SUBTITLE,
+                subtitlesEditable = selectedTool == EditorTool.SUBTITLE && !previewFullscreen,
                 onSubtitleStyle = subtitles.onStyle,
                 useStreamCopy = useStreamCopy,
                 frameExtractionMode = frameExtractionMode,
                 frameExtractionTimecode = frameExtractionTimecode,
-                selectedOverlayId = selectedOverlayId,
+                // In full screen the picture alone: no handles on it, no badges, no rounded corners.
+                selectedOverlayId = selectedOverlayId.takeUnless { previewFullscreen },
+                bare = previewFullscreen,
                 onUpdateText = updateText,
                 onUpdateImage = updateImage,
                 onSelectOverlay = selectFromPreview,
@@ -1594,7 +1597,7 @@ fun ConfigScreen(
                 onOpenStabilize = if (isManualMode || previewFullscreen) null else { { openTool(EditorTool.STABILIZE, null) } },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .then(if (previewFullscreen) Modifier else Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                     .graphicsLayer(alpha = contentAlpha)
                     .pointerInput(isManualMode) {
                         if (isManualMode) {
@@ -2871,7 +2874,9 @@ fun ConfigScreen(
             if (full) {
                 FullscreenControls(
                     playback = playback,
-                    onSeek = { outputMs -> seekTimeline(Math.round(clock.timelineMs(outputMs))) },
+                    onScrub = { outputMs -> scrubTimeline(Math.round(clock.timelineMs(outputMs))) },
+                    onSeek = { outputMs, play -> seekAndPlay(Math.round(clock.timelineMs(outputMs)), play) },
+                    onStepFrame = { forward, held -> stepFrame(forward, held) },
                     onExit = { previewFullscreen = false },
                 )
             }
@@ -3479,127 +3484,8 @@ private fun KeyframeButton(playback: PreviewPlayback, keyframeAt: (PreviewSnapsh
     }
 }
 
-/**
- * What floats over the preview in full screen: play / pause, the clock, a bar to
- * move through the video and the way back. It fades away while the video plays
- * and comes back at a touch. The system bars are hidden meanwhile (a swipe from
- * an edge shows them for a moment).
- */
-@Composable
-private fun BoxScope.FullscreenControls(
-    playback: PreviewPlayback,
-    /** Goes to this instant of the exported video. */
-    onSeek: (Long) -> Unit,
-    onExit: () -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    val motion = MaterialTheme.motionScheme
-    val scheme = MaterialTheme.colorScheme
-    var isPlaying by playback.isPlaying
-    var shown by remember { mutableStateOf(true) }
-    // Black behind the bars, and the bars away, while the preview fills the screen.
-    com.cuscus.ffmpeggui.ui.theme.SystemBarsColor(Color.Black)
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = (view.context as? android.app.Activity)?.window
-        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
-        controller?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
-    }
-    // Out of the way after a moment while it plays.
-    LaunchedEffect(shown, isPlaying) {
-        if (shown && isPlaying) {
-            kotlinx.coroutines.delay(FULLSCREEN_CONTROLS_MS)
-            shown = false
-        }
-    }
-    // A touch anywhere on the picture shows or hides them.
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            .pointerInput(Unit) { detectTapGestures { shown = !shown } },
-    )
-    androidx.compose.animation.AnimatedVisibility(
-        visible = shown,
-        enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-        exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(16.dp)
-            .widthIn(max = PANEL_CONTENT_MAX_WIDTH),
-    ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = scheme.surfaceContainerHigh.copy(alpha = 0.92f),
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-            // Over the playing picture: its edge kept by a thin outline.
-            modifier = Modifier.mediaOutline(scheme.onSurface, RoundedCornerShape(32.dp)),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                // Where the video is, read here only: the bar follows the clock without the rest.
-                val position by remember(playback) {
-                    derivedStateOf {
-                        val now = playback.snapshot.value
-                        if (now.outputDurationMs > 0) (now.outputMs.toFloat() / now.outputDurationMs).coerceIn(0f, 1f) else 0f
-                    }
-                }
-                Slider(
-                    value = position,
-                    onValueChange = { fraction ->
-                        shown = true
-                        onSeek((fraction * playback.snapshot.value.outputDurationMs).toLong())
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    PlaybackClock(playback = playback, modifier = Modifier.weight(1f))
-                    MorphingPlayButton(
-                        isPlaying = isPlaying,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            isPlaying = !isPlaying
-                        },
-                        playDescription = stringResource(R.string.action_play),
-                        pauseDescription = stringResource(R.string.action_pause),
-                    )
-                    Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.weight(1f)) {
-                        FilledTonalIconButton(onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onExit()
-                        }) {
-                            Icon(Icons.Rounded.FullscreenExit, contentDescription = stringResource(R.string.preview_fullscreen_exit))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** How long the full screen controls stay while the video plays untouched. */
-private const val FULLSCREEN_CONTROLS_MS = 2_500L
-
-/** Position and length of the exported file, in tenths of a second. */
-@Composable
-private fun PlaybackClock(playback: PreviewPlayback, modifier: Modifier = Modifier) {
-    // Derived: the text changes ten times a second at most, not at every frame.
-    val times by remember(playback) {
-        derivedStateOf { playback.snapshot.value.let { formatClock(it.outputMs) to formatClock(it.outputDurationMs) } }
-    }
-    Text(
-        text = stringResource(R.string.value_time_of_total, times.first, times.second),
-        // Figures of equal width, so the clock does not jitter while it runs.
-        style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    )
-}
-
 /** "01:05.3": minutes, seconds and tenths, as editors show it. */
-private fun formatClock(ms: Long): String {
+internal fun formatClock(ms: Long): String {
     val tenths = ms.coerceAtLeast(0L) / 100
     return String.format(java.util.Locale.US, "%02d:%02d.%d", tenths / 600, (tenths / 10) % 60, tenths % 10)
 }

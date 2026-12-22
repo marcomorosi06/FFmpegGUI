@@ -553,6 +553,14 @@ class EditorPreviewPlayer(context: Context) {
         seekToMedia(timeline.mediaMsForOutput(outputMs))
     }
 
+    /** Goes to [mediaMs] of the footage (see [PreviewSnapshot.mediaMs]) and plays on from there, playing already or not. */
+    fun playFrom(mediaMs: Long) {
+        endScrub()
+        playing = true
+        lastTickNanos = 0L
+        seekToMedia(mediaMs)
+    }
+
     /** Pauses on the frame found at [mediaMs] of the footage (see [PreviewSnapshot.mediaMs]). */
     fun showMediaFrame(mediaMs: Long) {
         endScrub()
