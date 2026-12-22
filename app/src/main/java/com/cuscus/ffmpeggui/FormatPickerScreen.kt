@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,9 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,8 +86,8 @@ import com.cuscus.ffmpeggui.settings.SettingsGroupTitle
 
 /*
  * Where the output format is chosen. The file comes first (its name and what
- * is known of it), then the format that fits it best as a large card, then
- * every format by category: each category as a banner with its own film
+ * is known of it), then the formats chosen last (issue #52), then the format
+ * that fits it best as a large card, then every format by category: each category as a banner with its own film
  * (FormatShowcase), shape and colours (FormatVisuals), each format as its
  * extension in that shape with what it is good for. Every piece pops in once,
  * one after the other.
@@ -107,6 +111,9 @@ private const val BADGE_BREATH_MS = 2_600L
 private const val ENTER_STAGGER_MS = 60L
 private const val MAX_ENTER_STEPS = 10
 
+/** The recent formats shown in the plain look, one under the other. */
+private const val COMPACT_RECENT = 3
+
 @Composable
 fun FormatPickerScreen(
     fileName: String,
@@ -127,6 +134,11 @@ fun FormatPickerScreen(
      * the formats (see IntakeProjectsSection); null for none.
      */
     addToProject: (@Composable (Modifier) -> Unit)? = null,
+    /** The formats chosen last, the last one first: those this file can become come above the others (issue #52). */
+    recentFormats: List<OutputFormat> = emptyList(),
+    /** The bitrate each sound format was last given, shown with the recent ones. */
+    soundBitrates: Map<OutputFormat, Int> = emptyMap(),
+    onClearRecent: () -> Unit = {},
 ) {
     val groupedFormats = OutputFormat.entries.groupBy { shownCategory(it) }
     val suggestion = suggestedFormat(mediaInfo)
@@ -139,6 +151,16 @@ fun FormatPickerScreen(
     val columns = if (compact) 1 else ((window.width - side * 2 + 12.dp) / (TILE_WIDTH + 12.dp)).toInt().coerceIn(MIN_COLUMNS, MAX_COLUMNS)
     // What has already popped in: scrolled back into view, it is simply there.
     val entrance = remember { Entrance(android.os.SystemClock.uptimeMillis()) }
+    // As they were when a format is chosen: it does not jump to the front as the screen leaves.
+    var held by remember { mutableStateOf<List<OutputFormat>?>(null) }
+    val choose: (OutputFormat) -> Unit = { format ->
+        held = recentFormats
+        onFormatSelected(format)
+    }
+    // One row of them; not the one suggested just below.
+    val recent = (held ?: recentFormats)
+        .filter { it != suggestion && offeredFor(it, mediaInfo, audible) && (!it.isTranscript || transcriptReady) }
+        .take(if (compact) COMPACT_RECENT else columns)
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -172,6 +194,37 @@ fun FormatPickerScreen(
                 )
             }
         }
+        if (recent.isNotEmpty()) {
+            val headAt = order++
+            item(span = { GridItemSpan(columns) }, key = "recent") {
+                RecentHeader(onClear = onClearRecent, modifier = Modifier.enterOnce("recent", headAt, entrance))
+            }
+            val at = order++
+            if (compact) {
+                item(key = "recent_rows") {
+                    FormatGroup(
+                        title = null,
+                        formats = recent,
+                        modifier = Modifier.enterOnce("recent_rows", at, entrance),
+                        note = { format -> soundBitrates[format]?.let { stringResource(R.string.value_kbps, it) } },
+                    ) { format -> choose(format) }
+                }
+            } else {
+                recent.forEachIndexed { index, format ->
+                    // The last of a short row ends it: the suggestion under it starts its own.
+                    val span = if (index == recent.lastIndex) columns - index else 1
+                    item(span = { GridItemSpan(span) }, key = "recent_" + format.name) {
+                        RecentTile(
+                            format = format,
+                            bitrateKbps = soundBitrates[format],
+                            cells = span,
+                            onClick = { choose(format) },
+                            modifier = Modifier.enterOnce("recent_" + format.name, at + index, entrance),
+                        )
+                    }
+                }
+            }
+        }
         if (suggestion != null) {
             val at = order++
             item(span = { GridItemSpan(columns) }, key = "suggested") {
@@ -180,11 +233,11 @@ fun FormatPickerScreen(
                         title = stringResource(R.string.format_picker_suggested),
                         formats = listOf(suggestion),
                         modifier = Modifier.enterOnce("suggested", at, entrance),
-                    ) { onFormatSelected(suggestion) }
+                    ) { choose(suggestion) }
                 } else {
                     SuggestedCard(
                         format = suggestion,
-                        onClick = { onFormatSelected(suggestion) },
+                        onClick = { choose(suggestion) },
                         modifier = Modifier.enterOnce("suggested", at, entrance),
                     )
                 }
@@ -199,15 +252,7 @@ fun FormatPickerScreen(
             // subtitles); without, a picture or a silent video (no track, or a track
             // of silence: a recording made muted), it is the picture written in
             // characters (ASCII and ANSI art).
-            val formats = (groupedFormats[category] ?: return@forEach).filter { format ->
-                mediaInfo == null || when {
-                    format.isTranscript -> mediaInfo.hasAudio && audible != false
-                    format.isTextArt -> mediaInfo.isVideo && (!mediaInfo.hasAudio || audible == false)
-                    // A GIF is only a picture (it holds no sound): nothing of a file with only sound.
-                    format == OutputFormat.GIF -> mediaInfo.isVideo
-                    else -> true
-                }
-            }
+            val formats = (groupedFormats[category] ?: return@forEach).filter { offeredFor(it, mediaInfo, audible) }
             if (formats.isEmpty()) return@forEach
             if (compact) {
                 // The plain look: the category's name over its formats, as one group of rows.
@@ -220,7 +265,7 @@ fun FormatPickerScreen(
                         enabled = { format -> !format.isTranscript || transcriptReady },
                         note = { format -> if (format.isTranscript && !transcriptReady) stringResource(R.string.format_txt_needs_model) else null },
                     ) { format ->
-                        if (format.isTranscript && !transcriptReady) onOpenSmartFeatures() else onFormatSelected(format)
+                        if (format.isTranscript && !transcriptReady) onOpenSmartFeatures() else choose(format)
                     }
                 }
                 return@forEach
@@ -246,11 +291,11 @@ fun FormatPickerScreen(
                             format = format,
                             enabled = transcriptReady,
                             note = if (transcriptReady) null else stringResource(R.string.format_txt_needs_model),
-                            onClick = { if (transcriptReady) onFormatSelected(format) else onOpenSmartFeatures() },
+                            onClick = { if (transcriptReady) choose(format) else onOpenSmartFeatures() },
                             modifier = enter,
                         )
                     } else {
-                        FormatTile(format = format, onClick = { onFormatSelected(format) }, modifier = enter)
+                        FormatTile(format = format, onClick = { choose(format) }, modifier = enter)
                     }
                 }
             }
@@ -266,7 +311,7 @@ fun FormatPickerScreen(
  */
 @Composable
 private fun FormatGroup(
-    title: String,
+    title: String?,
     formats: List<OutputFormat>,
     modifier: Modifier = Modifier,
     enabled: (OutputFormat) -> Boolean = { true },
@@ -296,6 +341,62 @@ private fun FormatGroup(
             row
         },
     )
+}
+
+/** Whether a file like [info] can become a [format]; [audible]: whether its sound can be heard (null: not known). */
+private fun offeredFor(format: OutputFormat, info: MediaInfo?, audible: Boolean?): Boolean = info == null || when {
+    format.isTranscript -> info.hasAudio && audible != false
+    format.isTextArt -> info.isVideo && (!info.hasAudio || audible == false)
+    format.isImage -> info.isVideo
+    format.isAudioOnly -> info.hasAudio
+    // A GIF is only a picture (it holds no sound): nothing of a file with only sound.
+    format == OutputFormat.GIF -> info.isVideo
+    else -> true
+}
+
+/** Over the formats chosen last: what they are, and a button that forgets them. */
+@Composable
+private fun RecentHeader(onClear: () -> Unit, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxWidth().padding(start = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.format_picker_recent),
+            style = SettingsGroupTitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        TextButton(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onClear()
+            },
+        ) {
+            Text(stringResource(R.string.format_picker_recent_clear))
+        }
+    }
+}
+
+/**
+ * A format chosen before, on a tile like the others' but coloured, with the bitrate it was
+ * last given in place of what it is good for. It keeps to one of its [cells], however many
+ * the grid gives it to end the row.
+ */
+@Composable
+private fun RecentTile(format: OutputFormat, bitrateKbps: Int?, cells: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        FormatTile(
+            format = format,
+            note = bitrateKbps?.let { stringResource(R.string.value_kbps, it) },
+            onClick = onClick,
+            container = MaterialTheme.colorScheme.secondaryContainer,
+            content = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = modifier.weight(1f),
+        )
+        repeat(cells - 1) { Spacer(modifier = Modifier.weight(1f)) }
+    }
 }
 
 /** The format most files of this kind want: MP4 for a video, MP3 for sound alone. */
@@ -532,6 +633,8 @@ private fun FormatTile(
     enabled: Boolean = true,
     note: String? = null,
     modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceContainer,
+    content: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -544,7 +647,7 @@ private fun FormatTile(
             // One height for every tile, so that a row of them lines up.
             .height(148.dp)
             .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(container)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 14.dp)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
@@ -554,7 +657,7 @@ private fun FormatTile(
         Text(
             text = note ?: stringResource(formatDescriptionRes(format)),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = content,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

@@ -18,6 +18,16 @@ object EncodingChoices {
         else -> emptyList()
     }
 
+    /**
+     * The bitrate a new file of [format] starts at, in kbit/s (null for a format with no
+     * bitrate): good sound without waste. Opus needs about two thirds of what the others do.
+     */
+    fun defaultBitrate(format: OutputFormat): Int? = when (format) {
+        OutputFormat.MP3, OutputFormat.M4A, OutputFormat.OGG -> 192
+        OutputFormat.OPUS -> 128
+        else -> null
+    }
+
     /** The bitrates the encoder of [format] takes, in kbit/s (null for a format with no bitrate). */
     fun bitrateRange(format: OutputFormat): IntRange? = bitrates(format).takeIf { it.isNotEmpty() }?.let { it.first()..it.last() }
 

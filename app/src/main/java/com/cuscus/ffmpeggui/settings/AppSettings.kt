@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui.settings
 
 import com.cuscus.ffmpeggui.core.model.CpuEncoderSpeed
+import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.tools.AddButtons
 import com.cuscus.ffmpeggui.core.tools.PreviewSize
 
@@ -104,6 +105,10 @@ data class AppSettings(
      * upright (see core.tools.PreviewSize): set with the grip under it.
      */
     val previewShare: Float = PreviewSize.DEFAULT,
+    /** The formats chosen last, the last one first (issue #52): offered above the others. */
+    val recentFormats: List<OutputFormat> = emptyList(),
+    /** The bitrate each sound format was last given, in kbit/s: a new file starts at it. */
+    val soundBitrates: Map<OutputFormat, Int> = emptyMap(),
     /** What a long press on a subject does in the photo editor. */
     val liftMode: LiftMode = LiftMode.COPY,
     /** With [LiftMode.CUT]: the hole is see-through; else it is [liftHoleColor]. */

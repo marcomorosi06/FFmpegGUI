@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui.settings
 
 import com.cuscus.ffmpeggui.core.tools.AddButtons
+import com.cuscus.ffmpeggui.core.tools.FormatMemory
 import com.cuscus.ffmpeggui.core.tools.PreviewSize
 import com.cuscus.ffmpeggui.core.tools.ToolPins
 import android.content.Context
@@ -92,6 +93,8 @@ class SettingsRepository(context: Context) {
             addButtons = this[ADD_BUTTONS]?.let(AddButtons::decode) ?: defaults.addButtons,
             addBar = this[ADD_BAR] ?: defaults.addBar,
             previewShare = this[PREVIEW_SHARE]?.let(PreviewSize::clamp) ?: defaults.previewShare,
+            recentFormats = FormatMemory.decodeRecent(this[RECENT_FORMATS]),
+            soundBitrates = FormatMemory.decodeBitrates(this[SOUND_BITRATES]),
             liftMode = this[LIFT_MODE]?.let { name -> LiftMode.entries.firstOrNull { it.name == name } } ?: defaults.liftMode,
             liftHoleTransparent = this[LIFT_HOLE_TRANSPARENT] ?: defaults.liftHoleTransparent,
             liftHoleColor = this[LIFT_HOLE_COLOR] ?: defaults.liftHoleColor,
@@ -122,6 +125,8 @@ class SettingsRepository(context: Context) {
         this[ADD_BUTTONS] = AddButtons.encode(settings.addButtons)
         this[ADD_BAR] = settings.addBar
         this[PREVIEW_SHARE] = PreviewSize.clamp(settings.previewShare)
+        this[RECENT_FORMATS] = FormatMemory.encodeRecent(settings.recentFormats)
+        this[SOUND_BITRATES] = FormatMemory.encodeBitrates(settings.soundBitrates)
         // The first default (0.45) was written for everyone, set or not: dropped.
         remove(OLD_PREVIEW_SHARE)
         this[LIFT_MODE] = settings.liftMode.name
@@ -153,6 +158,8 @@ class SettingsRepository(context: Context) {
         val ADD_BUTTONS = stringPreferencesKey("add_buttons")
         val ADD_BAR = booleanPreferencesKey("add_bar")
         val PREVIEW_SHARE = floatPreferencesKey("preview_size")
+        val RECENT_FORMATS = stringPreferencesKey("recent_formats")
+        val SOUND_BITRATES = stringPreferencesKey("sound_bitrates")
         val OLD_PREVIEW_SHARE = floatPreferencesKey("preview_share")
         val LIFT_MODE = stringPreferencesKey("lift_mode")
         val LIFT_HOLE_TRANSPARENT = booleanPreferencesKey("lift_hole_transparent")

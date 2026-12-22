@@ -849,7 +849,18 @@ class ConversionViewModel(
     /** A recording that was cancelled or failed: nothing will use it. */
     fun discardRecording(uri: Uri) = scratch.discard(uri.toString())
 
-    fun selectFormat(format: OutputFormat) {
+    /**
+     * Makes the output a [format]. Not the one it already was, a sound file starts at
+     * [bitrateKbps] (null: at the one the project has); that is no step to undo.
+     */
+    fun selectFormat(format: OutputFormat, bitrateKbps: Int? = null) {
+        if (bitrateKbps != null && format != _selectedFormat.value) {
+            val started: (ConversionSettings) -> ConversionSettings = { it.copy(audioEncoding = it.audioEncoding.copy(bitrateKbps = bitrateKbps)) }
+            mutate(record = false, block = started)
+            // The steps taken as another format too: undoing one does not bring back its bitrate.
+            for (i in undoStack.indices) undoStack[i] = started(undoStack[i])
+            for (i in redoStack.indices) redoStack[i] = started(redoStack[i])
+        }
         _selectedFormat.value = format
         updateCommandPreview()
         scheduleSave()

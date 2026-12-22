@@ -280,7 +280,12 @@ How an audio file is encoded is `AudioEncoding` (bitrate of the lossy
 formats, bit depth of WAV and FLAC, sample rate; Opus always runs at 48 kHz),
 set in the export sheet: each choice says what it is good for, a five-bar meter shows where
 the bitrate sits, and the file's size is estimated (lossy formats, and WAV at
-a chosen sample rate) among the facts of the sheet's header.
+a chosen sample rate) among the facts of the sheet's header. A file starts at
+its format's own bitrate (`EncodingChoices.defaultBitrate`: 192 kbit/s, 128 for
+Opus, which needs less) or at the one that format was last given
+(`AppSettings.soundBitrates`, `core/tools/FormatMemory`, tested; issue #52):
+picking a format in the picker sets it (`ConversionViewModel.selectFormat`),
+while a project opened again keeps the bitrate it was saved with.
 
 The export sheet (`ExportSheet.kt`) is the same for every editor and is drawn
 like the app's lists: a header on a card washed with the colour of the
@@ -801,6 +806,13 @@ with sound gets the transcripts in Text instead. Then its banner plays the lands
 image film written in characters behind a scan line, coloured as ANSI art
 (`TextArtShowcase` in `FormatShowcase.kt`), and says so; with sound it keeps
 the transcript's film.
+
+Above all of them come the formats chosen last (issue #52): one row of tiles
+(three rows of the list in the compact look), only those this file can become
+(`offeredFor`) and without the suggested one, a sound format with the bitrate
+it was last given. They are kept in the settings, on the phone only
+(`AppSettings.recentFormats`, at most `FormatMemory.MAX`), and Clear forgets
+them.
 
 **The text-art editor** (`app/.../textart/`) opens instead of the photo editor
 when ASCII or ANSI is picked. Its picture is the photo editor's

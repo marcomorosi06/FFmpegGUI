@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.cuscus.ffmpeggui.core.tools.FormatMemory
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleTexts
 import com.cuscus.ffmpeggui.core.model.FrameExtractionMode
 import com.cuscus.ffmpeggui.conversion.ConversionViewModel
@@ -703,8 +704,13 @@ class MainActivity : ComponentActivity() {
                                 FormatPickerScreen(
                                     fileName = inputFileName,
                                     mediaInfo = mediaInfo,
+                                    recentFormats = appSettings.recentFormats,
+                                    soundBitrates = appSettings.soundBitrates,
+                                    onClearRecent = { settingsRepository.update { it.copy(recentFormats = emptyList()) } },
                                     onFormatSelected = { format ->
-                                        vm.selectFormat(format)
+                                        // At the bitrate it was last given, and first in the list next time (issue #52).
+                                        vm.selectFormat(format, FormatMemory.bitrateFor(format, appSettings.soundBitrates))
+                                        settingsRepository.update { it.copy(recentFormats = FormatMemory.used(it.recentFormats, format)) }
                                         val picture = s.source(EditorSource.MAIN_ID)?.takeIf { it.isStill }
                                         when {
                                             // An SVG made of a picture is made in the SVG editor: an SVG opens as it is,
@@ -1088,7 +1094,13 @@ class MainActivity : ComponentActivity() {
                                     gif = s.gif,
                                     onGif = vm::updateGif,
                                     audioEncoding = s.audioEncoding,
-                                    onAudioEncoding = vm::updateAudioEncoding,
+                                    onAudioEncoding = { change ->
+                                        val before = vm.settings.value.audioEncoding.bitrateKbps
+                                        vm.updateAudioEncoding(change)
+                                        val kbps = vm.settings.value.audioEncoding.bitrateKbps
+                                        // A new bitrate is the format's own from now on.
+                                        if (kbps != before) settingsRepository.update { it.copy(soundBitrates = FormatMemory.withBitrate(it.soundBitrates, format, kbps)) }
+                                    },
                                     tags = s.tags,
                                     onTags = vm::updateTags,
                                     coverUri = s.coverUri,

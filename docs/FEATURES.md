@@ -67,7 +67,7 @@ Only one model is ever in memory, and only one works at a time: each is loaded f
 - Ten-band equaliser with a draggable curve and presets; low and high cut, noise gate, compressor, limiter; echo and reverb; chorus, flanger, phaser, tremolo, vibrato; bit crushing; stereo width, balance, mono
 - Loudness levelling (`loudnorm`), silence trimming, splitting into parts
 - Tags and cover art, written into MP3, M4A, FLAC, OGG and OPUS; lyrics typed, written from what is sung (the singing set apart from the music first if you wish: slower, but the words come through a loud chorus), or timed by hand line by line while the song plays (a stopwatch per line, plain or synced)
-- Bitrate, bit depth and sample rate per format
+- Bitrate, bit depth and sample rate per format; each format starts at its own bitrate and remembers the last one it was given
 
 ## Pictures
 - A photo editor for any picture or any frame of a video. The exact frame is chosen first on a screen of its own: a strip of the video's frames, a wheel that ticks at every frame and spins on when thrown, one or ten frames at a time, two fingers to look closely

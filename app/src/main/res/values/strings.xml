@@ -43,6 +43,9 @@
     <!-- Format picker -->
     <string name="format_picker_title">Choose a format</string>
     <string name="format_picker_suggested">Best fit for this file</string>
+    <!-- Over the formats chosen last; the button forgets them -->
+    <string name="format_picker_recent">Recently used</string>
+    <string name="format_picker_recent_clear">Clear</string>
     <string name="format_category_video_hint">Picture and sound</string>
     <string name="format_category_animation_hint">Loops, without sound</string>
     <string name="format_category_audio_hint">Sound only</string>
