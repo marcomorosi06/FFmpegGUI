@@ -1081,7 +1081,7 @@ class ConversionViewModel(
      */
     fun addText(text: String, atOutputMs: Long): String {
         val span = TimeSpan(0L, TimeSpan.DEFAULT_LENGTH_MS).movedTo(atOutputMs)
-        val overlay = TextOverlay(text = text, layer = _settings.value.topLayer(null)).withSpan(span)
+        val overlay = TextOverlay(text = text, layer = _settings.value.topLayer(null), wrap = true).withSpan(span)
         mutate { it.copy(textOverlays = it.textOverlays + overlay) }
         return overlay.id
     }

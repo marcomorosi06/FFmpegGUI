@@ -1482,8 +1482,6 @@ fun ImageEditorScreen(
                     TextEditContent(
                         text = text,
                         onText = { value -> onUpdateText(text.id, "text") { it.copy(text = value) } },
-                        onAlign = { align -> onUpdateText(text.id, null) { it.copy(align = align) } },
-                        onSize = { size -> onUpdateText(text.id, "size") { it.copy(size = size) } },
                     )
                 }
                 ImageTool.TEXT_STYLE -> selectedText?.let { text ->
@@ -1494,6 +1492,9 @@ fun ImageEditorScreen(
                         onOpacity = { opacity -> onUpdateText(text.id, "opacity") { it.copy(opacity = opacity) } },
                         onFont = { font -> onUpdateText(text.id, null) { it.copy(font = font) } },
                         onFontFile = { file -> onUpdateText(text.id, null) { it.copy(fontFile = file) } },
+                        onAlign = { align -> onUpdateText(text.id, null) { it.copy(align = align) } },
+                        onSize = { size -> onUpdateText(text.id, "size") { it.copy(size = size) } },
+                        onWrap = { wrap -> onUpdateText(text.id, null) { it.copy(wrap = wrap) } },
                     )
                 }
                 ImageTool.TEXT_OUTLINE -> selectedText?.let { text -> TextOutlineContent(text.look, textLookChange(text.id)) }

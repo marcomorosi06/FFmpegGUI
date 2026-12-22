@@ -489,8 +489,13 @@
     <string name="tool_opacity">Opacity</string>
     <string name="tool_timing">Timing</string>
     <string name="text_placeholder">Your text</string>
-    <string name="text_align_title">Line up the lines</string>
-    <string name="text_edit_hint">Press Enter for another line. Left, centre and right line its lines up with each other; Position places the whole text on the picture. Tap a selected text on the preview to come back here.</string>
+    <!-- How the lines of a text are lined up (read out for the three buttons) -->
+    <string name="text_align_left">Align left</string>
+    <string name="text_align_center">Align centre</string>
+    <string name="text_align_right">Align right</string>
+    <string name="text_wrap">Wrap long lines</string>
+    <string name="text_wrap_hint">They go on below instead of leaving the picture</string>
+    <string name="text_edit_hint">Press Enter for another line. Its size and alignment are in Style. Tap a selected text on the preview to come back here.</string>
     <string name="place_top_left">Top left</string>
     <string name="place_top">Top</string>
     <string name="place_top_right">Top right</string>
@@ -600,7 +605,6 @@
 
     <!-- Export dialog -->
     <string name="export_title">Export</string>
-    <string name="export_subtitle">Your edit as a %1$s file</string>
     <string name="export_convert_to">Convert to %1$s</string>
     <string name="export_manual_banner">Your command decides how the file comes out: these settings wait until you go back to them.</string>
     <string name="export_quality">Quality</string>

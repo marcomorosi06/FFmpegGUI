@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,10 +49,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.graphics.shapes.RoundedPolygon
@@ -55,17 +64,18 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.OutputFormat
+import com.cuscus.ffmpeggui.ui.adaptive.LocalWindowLayout
 import com.cuscus.ffmpeggui.ui.expressive.ListBadge
 import com.cuscus.ffmpeggui.ui.expressive.ListGroup
 import com.cuscus.ffmpeggui.ui.expressive.listMetrics
 import com.cuscus.ffmpeggui.ui.expressive.compactLayout
-import androidx.compose.ui.graphics.SolidColor
 import com.cuscus.ffmpeggui.ui.theme.DisplayFamily
 import com.cuscus.ffmpeggui.ui.theme.SheetItemStyle
 import com.cuscus.ffmpeggui.ui.theme.SheetSectionStyle
@@ -79,6 +89,9 @@ import java.util.Locale
  * the choices under them), the command, and the Convert button, always in reach.
  * With the plain look (Settings > Appearance, "Simple shapes") it is denser: a
  * smaller header and badge, tighter rows and gaps, a lower button (listMetrics).
+ *
+ * Where two panes fit (a phone on its side, a tablet, a monitor) the header and
+ * the button stand on one side and the settings scroll on the other.
  */
 
 /** Something the file will be, shown under the sheet's title: an [icon] and a few words. */
@@ -88,7 +101,8 @@ internal class ExportFact(val icon: ImageVector, val text: String)
 /**
  * The export sheet: the header (with [facts]), the [settings] (dimmed and
  * frozen while a hand-written command decides, with a line saying so; built of
- * [ExportGroup]s), the [command], and the Convert button pinned under them.
+ * [ExportGroup]s), the [command], and the Convert button pinned under them, or
+ * beside them with the header where two panes fit (see WindowLayout).
  */
 @Composable
 internal fun ExportSheet(
@@ -100,132 +114,174 @@ internal fun ExportSheet(
     facts: List<ExportFact> = emptyList(),
     settings: @Composable ColumnScope.() -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val motion = MaterialTheme.motionScheme
-    val metrics = listMetrics
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val name = formatShortName(format)
+    val window = LocalWindowLayout.current
+    val twoPanes = window.twoPanes
+    // A phone on its side: every line of height counts.
+    val short = window.isShortLandscape
+    val scroll = rememberScrollState()
+    // Moved, not built again, when the phone is turned with the sheet open: what is open in it stays open.
+    val currentManual by rememberUpdatedState(isManualMode)
+    val currentSettings by rememberUpdatedState(settings)
+    val currentCommand by rememberUpdatedState(command)
+    val body = remember {
+        movableContentOf { ExportBody(isManualMode = currentManual, settings = currentSettings, command = currentCommand) }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = if (twoPanes) WIDE_SHEET else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { if (short) LowDragHandle() else BottomSheetDefaults.DragHandle() },
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(metrics.groupGap),
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 12.dp),
+        // As wide as a phone on its side, the sheet reaches under its camera hole.
+        val sides = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+        if (twoPanes) {
+            // What comes out and the button on one side, always in sight; the settings scroll on the other.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = sides.padding(horizontal = if (short) 16.dp else 24.dp),
             ) {
-                ExportHeader(format = format, name = name, facts = facts)
-                AnimatedVisibility(
-                    visible = isManualMode,
-                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(),
-                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(if (compactLayout) metrics.outerRadius else 24.dp))
-                            .background(MaterialTheme.colorScheme.tertiaryContainer)
-                            .padding(horizontal = metrics.paddingHorizontal, vertical = if (compactLayout) 12.dp else 16.dp),
-                    ) {
-                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.export_manual_banner),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
+                Column(modifier = Modifier.width(if (window.isExpanded) SIDE_PANE else NARROW_SIDE_PANE)) {
+                    Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        ExportHeader(format = format, facts = facts, small = short)
                     }
+                    ExportButton(name = name, onConfirm = onConfirm, modifier = Modifier.padding(top = 16.dp, bottom = 20.dp))
                 }
-                // A hand-written command freezes the settings: it decides.
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(metrics.groupGap),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = if (isManualMode) 0.38f else 1f },
-                    content = settings,
-                )
-                command()
+                Column(modifier = Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 20.dp)) { body() }
             }
-            Button(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onConfirm()
-                },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 20.dp)
-                    .height(metrics.actionHeight),
-            ) {
-                Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = stringResource(R.string.export_convert_to, name),
-                    style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(640)),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        } else {
+            Column(modifier = sides.padding(horizontal = 16.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(listMetrics.groupGap),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(scroll)
+                        .padding(bottom = 12.dp),
+                ) {
+                    ExportHeader(format = format, facts = facts, small = false)
+                    body()
+                }
+                ExportButton(name = name, onConfirm = onConfirm, modifier = Modifier.padding(top = 4.dp, bottom = 20.dp))
             }
         }
     }
 }
 
-/**
- * What comes out: the format's badge and the title on a card washed with the
- * colour of the format's kind, and the [facts] of the file in pills under them.
- * With the plain look a smaller badge and title, on a flat card.
- */
+/** What scrolls in the sheet: the line about a hand-written command, the settings and the command. */
 @Composable
-private fun ExportHeader(format: OutputFormat, name: String, facts: List<ExportFact>) {
-    val scheme = MaterialTheme.colorScheme
-    val tone = categoryColors(shownCategory(format))
-    val compact = compactLayout
+private fun ExportBody(isManualMode: Boolean, settings: @Composable ColumnScope.() -> Unit, command: @Composable () -> Unit) {
+    val motion = MaterialTheme.motionScheme
     val metrics = listMetrics
-    val title = if (compact) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(metrics.cardRadius))
-            .background(
-                if (compact) {
-                    SolidColor(scheme.surfaceContainerHigh)
-                } else {
-                    Brush.verticalGradient(listOf(tone.container.copy(alpha = HEADER_WASH), scheme.surfaceContainerHigh))
-                },
-            )
-            .padding(if (compact) 16.dp else 20.dp)
-            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FormatBadge(format = format, size = if (compact) COMPACT_BADGE else HEADER_BADGE)
-            Spacer(modifier = Modifier.width(if (compact) 14.dp else 18.dp))
-            Column(modifier = Modifier.weight(1f)) {
+    Column(verticalArrangement = Arrangement.spacedBy(metrics.groupGap), modifier = Modifier.fillMaxWidth()) {
+        AnimatedVisibility(
+            visible = isManualMode,
+            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(),
+            exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(if (compactLayout) metrics.outerRadius else 24.dp))
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(horizontal = metrics.paddingHorizontal, vertical = if (compactLayout) 12.dp else 16.dp),
+            ) {
+                Icon(Icons.Rounded.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(22.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = stringResource(R.string.export_title),
-                    style = title.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760)),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stringResource(R.string.export_subtitle, name),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurfaceVariant,
+                    text = stringResource(R.string.export_manual_banner),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
         }
-        if (facts.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(if (compact) 12.dp else 16.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            ) {
-                facts.forEach { fact -> FactPill(fact) }
+        // A hand-written command freezes the settings: it decides.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(metrics.groupGap),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (isManualMode) 0.38f else 1f },
+            content = settings,
+        )
+        command()
+    }
+}
+
+/** Makes the file, in the format called [name]. */
+@Composable
+private fun ExportButton(name: String, onConfirm: () -> Unit, modifier: Modifier = Modifier) {
+    val haptic = LocalHapticFeedback.current
+    Button(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onConfirm()
+        },
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(listMetrics.actionHeight),
+    ) {
+        Icon(Icons.Rounded.IosShare, contentDescription = null, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = stringResource(R.string.export_convert_to, name),
+            style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(640)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The sheet's grip with less room round it, for a window that is not high. */
+@Composable
+private fun LowDragHandle() {
+    Box(
+        modifier = Modifier
+            .padding(vertical = 10.dp)
+            .size(width = 32.dp, height = 4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant),
+    )
+}
+
+/**
+ * What comes out: the format's badge, the title, and the [facts] of the file in
+ * pills under it, plainly on the sheet. [small] (and with the plain look) with
+ * a smaller badge and title.
+ */
+@Composable
+private fun ExportHeader(format: OutputFormat, facts: List<ExportFact>, small: Boolean) {
+    val low = small || compactLayout
+    val title = if (low) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.headlineLargeEmphasized
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = if (low) 0.dp else 4.dp)
+            .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+    ) {
+        FormatBadge(format = format, size = if (low) COMPACT_BADGE else HEADER_BADGE)
+        Spacer(modifier = Modifier.width(if (low) 14.dp else 18.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.export_title),
+                style = title.copy(fontFamily = DisplayFamily, fontWeight = FontWeight(760)),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (facts.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    facts.forEach { fact -> FactPill(fact) }
+                }
             }
         }
     }
@@ -397,5 +453,9 @@ internal fun exportLength(ms: Long): String {
 private val HEADER_BADGE = 76.dp
 private val COMPACT_BADGE = 56.dp
 
-/** How much of the format's colour washes the top of the header. */
-private const val HEADER_WASH = 0.45f
+/** The widest the sheet gets with its two sides. */
+private val WIDE_SHEET = 1040.dp
+
+/** How wide the side with the header and the button is, and on a phone on its side. */
+private val SIDE_PANE = 320.dp
+private val NARROW_SIDE_PANE = 248.dp

@@ -490,6 +490,7 @@ object ModelJson {
         if (t.stretch != 1f) put("stretch", t.stretch)
         if (t.fromSpeech) put("fromSpeech", true)
         if (t.align != TextLineAlign.CENTER) put("align", t.align)
+        if (t.wrap) put("wrap", true)
         putKeyframes(t.keyframes)
     }
 
@@ -547,6 +548,7 @@ object ModelJson {
             stretch = o.float("stretch", d.stretch),
             fromSpeech = o.bool("fromSpeech", d.fromSpeech),
             align = o.enum("align", d.align),
+            wrap = o.bool("wrap", d.wrap),
         )
     }
 

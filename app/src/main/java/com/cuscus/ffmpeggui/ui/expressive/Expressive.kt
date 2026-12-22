@@ -345,7 +345,7 @@ fun <T> ConnectedChoiceGroup(
 
 /** Shapes of the button at [index] of [count] in a connected group: round outer ends. */
 @Composable
-private fun connectedShapes(index: Int, count: Int): ToggleButtonShapes = when (index) {
+internal fun connectedShapes(index: Int, count: Int): ToggleButtonShapes = when (index) {
     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
     count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()

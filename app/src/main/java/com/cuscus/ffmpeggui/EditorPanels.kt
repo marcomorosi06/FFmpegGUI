@@ -115,7 +115,12 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.rounded.FormatAlignRight
+import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.FormatAlignCenter
 import androidx.compose.material.icons.rounded.FormatBold
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -148,6 +153,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -202,6 +208,7 @@ import com.cuscus.ffmpeggui.preview.Waveform
 import com.cuscus.ffmpeggui.ui.expressive.AspectPreview
 import com.cuscus.ffmpeggui.ui.expressive.ColorSwatchRow
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
+import com.cuscus.ffmpeggui.ui.expressive.connectedShapes
 import com.cuscus.ffmpeggui.ui.expressive.FilePickCard
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.OptionTile
@@ -1491,13 +1498,11 @@ internal fun ColorSectionContent(
 
 // -- Texts and pictures ---------------------------------------------------------------
 
-/** What a selected caption says, on as many lines as wanted, with what goes with typing: how its lines are lined up, and its size. */
+/** What a selected caption says, on as many lines as wanted. How it looks is the Style tool's (TextStyleContent). */
 @Composable
 internal fun TextEditContent(
     text: TextOverlay,
     onText: (String) -> Unit,
-    onAlign: (TextLineAlign) -> Unit,
-    onSize: (Float) -> Unit,
 ) {
     val focus = remember { FocusRequester() }
     // The cursor starts at the end of the words, ready to go on typing.
@@ -1526,43 +1531,13 @@ internal fun TextEditContent(
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
-        PanelCard {
-            Text(
-                stringResource(R.string.text_align_title),
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            ConnectedChoiceGroup(
-                options = TextLineAlign.entries,
-                selected = text.align,
-                label = { align ->
-                    stringResource(
-                        when (align) {
-                            TextLineAlign.LEFT -> R.string.place_left
-                            TextLineAlign.CENTER -> R.string.place_center
-                            TextLineAlign.RIGHT -> R.string.place_right
-                        },
-                    )
-                },
-                onSelect = onAlign,
-            )
-            ValueSlider(
-                label = stringResource(R.string.image_size),
-                valueText = stringResource(R.string.value_percent, (text.size * 100).toInt()),
-                value = text.size.coerceIn(CAPTION_SIZES),
-                onValueChange = onSize,
-                valueRange = CAPTION_SIZES,
-                icon = Icons.Rounded.AspectRatio,
-                defaultValue = 0.05f,
-            )
-        }
         PanelHint(stringResource(R.string.text_edit_hint))
     }
     // A new caption is typed at once.
     LaunchedEffect(text.id) { runCatching { focus.requestFocus() } }
 }
 
-/** Colour, weight and opacity of a selected caption. */
+/** The typeface of a selected caption, its size and how its lines are laid, then its colour, weight and opacity. */
 @Composable
 internal fun TextStyleContent(
     text: TextOverlay,
@@ -1572,11 +1547,34 @@ internal fun TextStyleContent(
     onFont: (com.cuscus.ffmpeggui.core.model.TextFont) -> Unit = {},
     /** A font file the user added (its path in the app), or null for the family again. */
     onFontFile: (String?) -> Unit = {},
+    onSize: (Float) -> Unit,
+    onAlign: (TextLineAlign) -> Unit,
+    /** Long lines go on below rather than out of the picture, or are left as typed. */
+    onWrap: (Boolean) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         // The typeface, each shown in itself; the user's own fonts after the phone's.
         CaptionFontPicker(text = text, onFont = onFont, onFontFile = onFontFile)
+        PanelCard {
+            ValueSlider(
+                label = stringResource(R.string.image_size),
+                valueText = stringResource(R.string.value_percent, (text.size * 100).toInt()),
+                value = text.size.coerceIn(CAPTION_SIZES),
+                onValueChange = onSize,
+                valueRange = CAPTION_SIZES,
+                icon = Icons.Rounded.FormatSize,
+                defaultValue = 0.05f,
+            )
+            LineAlignRow(selected = text.align, onSelect = onAlign)
+        }
+        SwitchCard(
+            icon = Icons.AutoMirrored.Rounded.WrapText,
+            title = stringResource(R.string.text_wrap),
+            subtitle = stringResource(R.string.text_wrap_hint),
+            checked = text.wrap,
+            onCheckedChange = onWrap,
+        )
         PanelCard {
             ColorSwatchRow(colors = CAPTION_COLORS, selected = text.color, onSelect = onColor)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1627,6 +1625,36 @@ internal fun TextStyleContent(
             )
         }
         if (text.fontFile != null) PanelHint(stringResource(R.string.text_font_own_bold))
+    }
+}
+
+/** How the lines of a caption are lined up with each other: three connected buttons, as in any text editor. */
+@Composable
+private fun LineAlignRow(selected: TextLineAlign, onSelect: (TextLineAlign) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+    ) {
+        TextLineAlign.entries.forEachIndexed { index, align ->
+            val (icon, label) = when (align) {
+                TextLineAlign.LEFT -> Icons.AutoMirrored.Rounded.FormatAlignLeft to R.string.text_align_left
+                TextLineAlign.CENTER -> Icons.Rounded.FormatAlignCenter to R.string.text_align_center
+                TextLineAlign.RIGHT -> Icons.AutoMirrored.Rounded.FormatAlignRight to R.string.text_align_right
+            }
+            ToggleButton(
+                checked = align == selected,
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onSelect(align)
+                },
+                shapes = connectedShapes(index, TextLineAlign.entries.size),
+                // One choice among three, for a screen reader too.
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            ) {
+                Icon(icon, contentDescription = stringResource(label), modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 

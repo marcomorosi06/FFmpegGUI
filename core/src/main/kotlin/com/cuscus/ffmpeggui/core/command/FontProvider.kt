@@ -10,4 +10,10 @@ fun interface FontProvider {
 
     /** The font file [file] the user added, when it can still be read; null: the caption's family is used instead. */
     fun customFontPath(file: String): String? = file
+
+    /**
+     * How wide [text], on one line, is in the font of [fontFile], as many times the font's
+     * height (its em); null when that cannot be told: no line is then broken (see `core.text.CaptionWrap`).
+     */
+    fun textWidth(fontFile: String, text: String): Float? = null
 }

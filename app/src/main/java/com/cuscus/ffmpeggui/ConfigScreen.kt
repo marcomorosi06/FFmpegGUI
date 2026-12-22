@@ -2408,8 +2408,6 @@ fun ConfigScreen(
                     TextEditContent(
                         text = text,
                         onText = { value -> updateText(text.id, "text") { it.copy(text = value) } },
-                        onAlign = { align -> updateText(text.id, null) { it.copy(align = align) } },
-                        onSize = { size -> updateText(text.id, "size") { it.copy(size = size) } },
                     )
                 }
                 EditorTool.TEXT_STYLE -> selectedText?.let { text ->
@@ -2420,6 +2418,9 @@ fun ConfigScreen(
                         onOpacity = { opacity -> updateText(text.id, "opacity") { it.copy(opacity = opacity) } },
                         onFont = { font -> updateText(text.id, null) { it.copy(font = font) } },
                         onFontFile = { file -> updateText(text.id, null) { it.copy(fontFile = file) } },
+                        onAlign = { align -> updateText(text.id, null) { it.copy(align = align) } },
+                        onSize = { size -> updateText(text.id, "size") { it.copy(size = size) } },
+                        onWrap = { wrap -> updateText(text.id, null) { it.copy(wrap = wrap) } },
                     )
                 }
                 EditorTool.TEXT_OUTLINE -> selectedText?.let { text -> TextOutlineContent(text.look, textLookChange(text.id)) }

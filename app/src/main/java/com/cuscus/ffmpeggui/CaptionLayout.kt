@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.TextFont
+import com.cuscus.ffmpeggui.core.model.TextOverlay
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -20,7 +21,8 @@ import kotlin.math.roundToInt
  *
  * drawtext measures a text by its letters, not by the font's line: from the top
  * of the highest letter of the first line to the bottom of the lowest one of the
- * last, its lines a font's line height apart; it never breaks a line by itself.
+ * last, its lines a font's line height apart; it never breaks a line by itself: the
+ * breaks that keep a text inside the frame are in its words (rememberCaptionWords).
  * Compose measures whole lines, with the font's room above and below, so a text
  * near the top or the bottom of the frame would show lower or higher than it is
  * exported. The text is laid out unbroken at the font's line height, then its box
@@ -36,6 +38,19 @@ internal class CaptionInk(
     /** From the first line's highest letter to the last line's lowest. */
     val height: Int,
 )
+
+/** The words of [overlay] as the export draws them on this frame: broken into lines that stay inside it, when it wraps. */
+@Composable
+internal fun rememberCaptionWords(overlay: TextOverlay, frameWidth: Float, frameHeight: Float): String {
+    val fonts = LocalExportFonts.current
+    // Not its place nor its colours: moving it breaks nothing again.
+    return remember(
+        fonts, overlay.text, overlay.wrap, overlay.size, overlay.stretch, overlay.look, overlay.keyframes,
+        overlay.font, overlay.isBold, overlay.fontFile, frameWidth, frameHeight,
+    ) {
+        fonts?.captionText(overlay, frameWidth, frameHeight) ?: overlay.laidText
+    }
+}
 
 /** The [CaptionInk] of [words], drawn [sizePx] high with the very file the export draws with. */
 @Composable

@@ -15,6 +15,8 @@ import com.cuscus.ffmpeggui.core.model.Rotation
 import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextOverlay
+import com.cuscus.ffmpeggui.core.text.captionFontPath
+import com.cuscus.ffmpeggui.core.text.captionText
 import com.cuscus.ffmpeggui.core.preview.eqContrast
 import com.cuscus.ffmpeggui.core.preview.eqSaturation
 import com.cuscus.ffmpeggui.core.preview.fadeLength
@@ -90,8 +92,8 @@ internal class VideoFilters(private val fonts: FontProvider) {
      * A clip's captions (those with text), each with its layer: drawn after its
      * speed change, on the time it has played (what their keyframes follow).
      */
-    fun clipCaptions(texts: List<TextOverlay>, frameHeight: Int = 0): List<Pair<Int, String>> =
-        texts.filter { it.text.isNotBlank() }.map { it.layer to drawtext(it, timed = false, time = "t", frameHeight = frameHeight) }
+    fun clipCaptions(texts: List<TextOverlay>, frameWidth: Int = 0, frameHeight: Int = 0): List<Pair<Int, String>> =
+        texts.filter { it.text.isNotBlank() }.map { it.layer to drawtext(it, timed = false, time = "t", frameWidth = frameWidth, frameHeight = frameHeight) }
 
     /** The fades of a clip ([playedSeconds] long) or of the whole video, which cover what lies on it. */
     fun fadesOf(effects: Effects, playedSeconds: Double?): List<String> = fades(effects, playedSeconds)
@@ -124,15 +126,16 @@ internal class VideoFilters(private val fonts: FontProvider) {
         request: ConversionRequest,
         paths: MediaPaths,
         outputDurationSeconds: Double?,
-        /** The height of the frame the captions land on (0: not known), for their outline, shadow and box. */
+        /** The frame the captions land on (0: not known), for their line breaks, outline, shadow and box. */
+        frameWidth: Int = 0,
         frameHeight: Int = 0,
     ): List<String> =
-        wholeBefore(request, paths) + wholeCaptions(request, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
+        wholeBefore(request, paths) + wholeCaptions(request, frameWidth, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
 
     /** The captions of the whole video (with text), each with its layer, timed on the exported video. */
-    fun wholeCaptions(request: ConversionRequest, frameHeight: Int = 0): List<Pair<Int, String>> =
+    fun wholeCaptions(request: ConversionRequest, frameWidth: Int = 0, frameHeight: Int = 0): List<Pair<Int, String>> =
         request.wholeTextOverlays.filter { it.text.isNotBlank() }
-            .map { it.layer to drawtext(it, timed = true, time = fmt("(t-%.4f)", it.startMs.coerceAtLeast(0L) / 1000.0), frameHeight = frameHeight) }
+            .map { it.layer to drawtext(it, timed = true, time = fmt("(t-%.4f)", it.startMs.coerceAtLeast(0L) / 1000.0), frameWidth = frameWidth, frameHeight = frameHeight) }
 
     /** What comes after the captions and pictures of the whole video: its frame rate and its fades, which cover them. */
     fun wholeAfter(request: ConversionRequest, outputDurationSeconds: Double?): List<String> {
@@ -340,10 +343,13 @@ internal class VideoFilters(private val fonts: FontProvider) {
      * its place, size and opacity are expressions of [time] (seconds on the
      * keyframes' clock), worked out on every frame. Its outline, shadow and box
      * (see [TextLook]) are in whole pixels of a frame [frameHeight] high
-     * ([REFERENCE_FRAME_HEIGHT] when not known), at its starting size.
+     * ([REFERENCE_FRAME_HEIGHT] when not known), at its starting size. Its lines are
+     * broken to stay inside the frame when it wraps (see CaptionWrap).
      */
-    internal fun drawtext(overlay: TextOverlay, timed: Boolean, time: String = "t", frameHeight: Int = 0): String =
-        if (overlay.layered) layeredText(overlay, timed, time, frameHeight) else letters(overlay, timed, time, frameHeight, canvas = false)
+    internal fun drawtext(overlay: TextOverlay, timed: Boolean, time: String = "t", frameWidth: Int = 0, frameHeight: Int = 0): String {
+        val laid = overlay.copy(text = fonts.captionText(overlay, frameWidth.toFloat(), frameHeight.toFloat()), wrap = false)
+        return if (laid.layered) layeredText(laid, timed, time, frameHeight) else letters(laid, timed, time, frameHeight, canvas = false)
+    }
 
     /**
      * A caption turned, blended or stretched: drawn on a see-through canvas
@@ -432,8 +438,7 @@ internal class VideoFilters(private val fonts: FontProvider) {
      * frame's size) its anchor is in the middle and its size that of the frame.
      */
     private fun drawtextOf(overlay: TextOverlay, timed: Boolean, time: String, color: String, shift: Int, extra: String, canvas: Boolean = false): String {
-        // A font the user added, while it can be read; else the family's file.
-        val font = overlay.fontFile?.let(fonts::customFontPath) ?: fonts.fontPath(overlay.font, overlay.isBold)
+        val font = fonts.captionFontPath(overlay)
         var filter = "drawtext=fontfile=${filterOptionValue(font)}" +
             ":text=${drawtextValue(overlay.laidText)}" +
             alignOption(overlay) +

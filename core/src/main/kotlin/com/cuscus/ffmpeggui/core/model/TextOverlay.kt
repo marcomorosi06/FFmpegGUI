@@ -95,9 +95,15 @@ data class TextOverlay(
     val fromSpeech: Boolean = false,
     /** How its lines are lined up with each other; one line alone looks the same whichever it is. */
     val align: TextLineAlign = TextLineAlign.CENTER,
+    /**
+     * A line too long for the frame goes on below instead of leaving it (see
+     * `core.text.CaptionWrap`). Texts made before this stay as they were typed.
+     */
+    val wrap: Boolean = false,
 ) {
     /**
-     * [text] as it is drawn, by the export and the preview alike: every line break a
+     * [text] as it is drawn, by the export and the preview alike, but for the breaks
+     * [wrap] adds: every line break a
      * plain one, without the empty lines before and after the words (drawtext measures
      * a text by the letters of its first and last lines, and needs some there).
      */

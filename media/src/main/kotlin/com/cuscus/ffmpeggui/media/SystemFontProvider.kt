@@ -1,9 +1,12 @@
 package com.cuscus.ffmpeggui.media
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.util.Log
 import com.cuscus.ffmpeggui.core.command.FontProvider
 import com.cuscus.ffmpeggui.core.model.TextFont
 import java.io.File
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -39,6 +42,19 @@ class SystemFontProvider(
     override fun customFontPath(file: String): String? =
         File(file).takeIf { it.isFile && it.canRead() }?.absolutePath
 
+    /** The fonts read to measure texts with, by file; empty for one that cannot be read. */
+    private val typefaces = ConcurrentHashMap<String, Optional<Typeface>>()
+
+    override fun textWidth(fontFile: String, text: String): Float? {
+        val face = typefaces.getOrPut(fontFile) {
+            Optional.ofNullable(runCatching { Typeface.Builder(File(fontFile)).build() }.getOrNull())
+        }.orElse(null) ?: return null
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
+        paint.typeface = face
+        paint.textSize = MEASURE_SIZE
+        return paint.measureText(text) / MEASURE_SIZE
+    }
+
     private fun locate(bold: Boolean): String {
         val preferred = if (bold) BOLD_FONTS else REGULAR_FONTS
         val alternative = if (bold) REGULAR_FONTS else BOLD_FONTS
@@ -63,6 +79,9 @@ class SystemFontProvider(
 
     private companion object {
         const val TAG = "SystemFontProvider"
+
+        /** The font height texts are measured at, large enough for its roundings not to count. */
+        const val MEASURE_SIZE = 200f
 
         val BOLD_FONTS = listOf(
             "Roboto-Bold.ttf",        // AOSP

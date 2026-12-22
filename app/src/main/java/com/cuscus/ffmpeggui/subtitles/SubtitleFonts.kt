@@ -2,7 +2,9 @@ package com.cuscus.ffmpeggui.subtitles
 
 import com.cuscus.ffmpeggui.core.command.FontProvider
 import com.cuscus.ffmpeggui.core.model.TextFont
+import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.subtitles.FontFacts
+import com.cuscus.ffmpeggui.core.text.captionText
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -51,4 +53,8 @@ class SubtitleFonts(private val provider: FontProvider) {
 
     /** The file FFmpeg draws [font] with (captions use it as it is). */
     fun file(font: TextFont, bold: Boolean): File = File(provider.fontPath(font, bold))
+
+    /** The words of [overlay] with the line breaks the export gives them on a frame of this shape. */
+    fun captionText(overlay: TextOverlay, frameWidth: Float, frameHeight: Float): String =
+        provider.captionText(overlay, frameWidth, frameHeight)
 }

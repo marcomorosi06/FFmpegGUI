@@ -422,12 +422,12 @@ class CommandBuilder(fonts: FontProvider) {
         }
 
         val hdrLook = if (format.hasVideo) hdrLookFilters(request, paths) else emptyList()
-        // The height the captions are drawn at, for their outline, shadow and box in pixels.
-        val captionHeight = if (format.hasVideo) wholeFrameSize(request).second else 0
-        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionHeight) + hdrLook else emptyList()
+        // The frame the captions are drawn on, for their line breaks, and their outline, shadow and box in pixels.
+        val (captionWidth, captionHeight) = if (format.hasVideo) wholeFrameSize(request) else (0 to 0)
+        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionWidth, captionHeight) + hdrLook else emptyList()
         // With pictures the captions are stacked among them, between these two parts.
         val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths) else emptyList()
-        val videoCaptions = if (format.hasVideo) videoFilters.wholeCaptions(request, captionHeight) else emptyList()
+        val videoCaptions = if (format.hasVideo) videoFilters.wholeCaptions(request, captionWidth, captionHeight) else emptyList()
         val videoAfter = if (format.hasVideo) videoFilters.wholeAfter(request, outputSeconds) + hdrLook else emptyList()
         val videoTail = when {
             format == OutputFormat.GIF -> VideoFilters.gifPaletteTail(request.encoding.gif)
@@ -627,9 +627,10 @@ class CommandBuilder(fonts: FontProvider) {
 
         val (editedW, editedH) = editedSize(edit, request.effects, width, height)
         // Captions and pictures stacked in their order, as in a video; on the canvas when there is one.
+        val captionWidth = canvas?.width ?: editedW
         val captionHeight = canvas?.height ?: editedH
         val captions = request.wholeTextOverlays.filter { it.text.isNotBlank() }
-            .map { it.layer to videoFilters.drawtext(it, timed = false, frameHeight = captionHeight) }
+            .map { it.layer to videoFilters.drawtext(it, timed = false, frameWidth = captionWidth, frameHeight = captionHeight) }
         val tail = mutableListOf<String>()
         // The picture without what lies on it: the border black, the same size.
         val plainTail = mutableListOf<String>()
@@ -909,7 +910,8 @@ class CommandBuilder(fonts: FontProvider) {
                     emptyList()
                 }
                 // Its captions and pictures, stacked in their order, then its fades over them.
-                val captions = if (clipEffects) videoFilters.clipCaptions(request.textOverlaysOf(segment), clipFrame(request, segment)?.second ?: 0) else emptyList()
+                val (captionWidth, captionHeight) = clipFrame(request, segment) ?: (0 to 0)
+                val captions = if (clipEffects) videoFilters.clipCaptions(request.textOverlaysOf(segment), captionWidth, captionHeight) else emptyList()
                 val fades = if (clipEffects) videoFilters.fadesOf(segment.effects, playedSeconds) else emptyList()
                 val pictures = if (clipEffects && withOverlays && segment.clipId != null) {
                     overlayInputs(request, paths, firstOverlayInput).filter { it.placement.clipId == segment.clipId }

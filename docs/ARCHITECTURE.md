@@ -288,9 +288,8 @@ picking a format in the picker sets it (`ConversionViewModel.selectFormat`),
 while a project opened again keeps the bitrate it was saved with.
 
 The export sheet (`ExportSheet.kt`) is the same for every editor and is drawn
-like the app's lists: a header on a card washed with the colour of the
-format's kind (its badge, "Export" in the display face, and the facts of the
-file in pills: its length, its estimated size, HDR, a .srt beside it, the
+like the app's lists: a header plainly on the sheet (the format's badge,
+"Export" in the display face, and the facts of the file in pills: its length, its estimated size, HDR, a .srt beside it, the
 quality of a picture), then the settings in groups of rows that touch (Picture,
 Sound, File: `ExportGroup`, the rows of `ListRows.kt`), each row with a morphing
 badge, its title, the chosen value in a pill when the buttons do not already
@@ -299,6 +298,12 @@ say it, the choices under it and a note on what the choice is good for
 page's own rows. The buttons of a connected choice shrink a long label a little
 rather than cut it ("Original"), and the sample rates show numbers only, their
 unit in the pill.
+
+Where two panes fit (`WindowLayout.twoPanes`: a phone on its side, a tablet on
+its side, a monitor) the sheet is up to 1040 dp wide, the header and the Convert
+button on one side and the settings scrolling on the other; on a phone on its
+side the header and the grip are lower too. The settings are movable content, so
+that turning the phone with the sheet open keeps what is open in them.
 
 Sizes, frame rates, bitrates and sample rates are chosen among many values
 without filling the sheet (`ExportChoices.kt`, `SmartChoice`): the row shows a
@@ -1793,16 +1798,26 @@ much), snapping to its own shape within 4%; its Layout panel offers "Own
 shape" while it is stretched. Kept in the project only when not 1
 (`ModelJson`, "stretch").
 
+**Wrapping.** A line too long for the frame goes on below (`TextOverlay.wrap`, on for
+a text added now, off for those of older projects, a switch in Style). The breaks are
+put in the words, once for both sides: `FontProvider.captionText`
+(`core/text/CaptionWrap`, tested) measures them with the export's own font file
+(`SystemFontProvider.textWidth`), in ems, against 92 % of the frame's width at the
+caption's largest size, less its stretch, outline and box. Working in ems and with the
+frame's shape rounded to a hundredth, the preview and an export of any size break
+alike. A line breaks where `BreakIterator` allows (Chinese or Thai have no spaces); a
+word longer than a line breaks between two letters. The .srt keeps the words as typed.
+
 **Lines.** A caption may have several lines, lined up left, centre or right
 (`TextOverlay.align`, drawtext's `text_align`, given only when there is more
 than one; kept in the project only when not the centre). That is within its own
 box: where the box lies is still (x, y). Both sides draw `laidText`: line breaks
 made plain, without the empty lines around the words, since drawtext measures a
 text from the letters of its first line to those of its last. The preview lays
-it the same way (`CaptionLayout.kt`): never broken by itself, as drawtext never
-does, its lines the font's line height apart, its box cut to its letters
-(`trimmedToInk`). The Edit panel has the words, how the lines are lined up and the
-size together; tapping a selected caption opens it. The grips lie on a frame
+it the same way (`CaptionLayout.kt`): never broken by Compose, as drawtext never
+breaks one, its lines the font's line height apart, its box cut to its letters
+(`trimmedToInk`). The Edit panel has the words alone; the size, how the
+lines are lined up and whether they wrap are in Style, with the font; tapping a selected caption opens it. The grips lie on a frame
 round the letters that keeps them apart on a small text (`selectionFrame`), and
 the nine places of the Position panel are laid as they lie on the frame.
 

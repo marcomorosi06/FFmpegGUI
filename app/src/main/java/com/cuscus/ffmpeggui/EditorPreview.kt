@@ -1923,7 +1923,7 @@ internal fun BoxScope.TextOverlaysLayer(
                     // The very file drawtext draws with; a font the user added has no bold of its own,
                     // and drawtext makes none up: neither does the preview.
                     val custom = overlay.fontFile != null
-                    val words = overlay.laidText
+                    val words = rememberCaptionWords(overlay, canvasWidth, canvasHeight)
                     // Where the text laid out has its first baseline: its letters are found from there.
                     val baseline = remember { mutableFloatStateOf(Float.NaN) }
                     val ink = rememberCaptionInk(words, overlay.font, overlay.isBold, overlay.fontFile, canvasHeight * liveSize)
