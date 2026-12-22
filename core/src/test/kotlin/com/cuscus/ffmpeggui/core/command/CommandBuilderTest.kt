@@ -59,7 +59,7 @@ class CommandBuilderTest {
     ).configure()
 
     private fun args(request: ConversionRequest): List<String> =
-        builder.build(request, MediaPaths.aliasesFor(request)).arguments
+        builder.build(request, MediaPaths.aliasesFor(request)).arguments.withoutSteadyRate()
 
     private fun List<String>.valueOf(flag: String): String = this[indexOf(flag) + 1]
 
@@ -555,7 +555,7 @@ class CommandBuilderTest {
             ),
             builder.buildStabilizationAnalysis(request, paths).arguments,
         )
-        assertEquals("vidstabtransform=input='transforms.trf':smoothing=20", builder.build(request, paths).arguments.valueOf("-vf"))
+        assertEquals("vidstabtransform=input='transforms.trf':smoothing=20", builder.build(request, paths).arguments.withoutSteadyRate().valueOf("-vf"))
     }
 
     @Test
@@ -583,7 +583,7 @@ class CommandBuilderTest {
     @Test
     fun `subtitles are skipped when no line is left to show`() {
         val request = request { copy(subtitleSource = 0) }
-        val result = builder.build(request, MediaPaths.aliasesFor(request).copy(subtitles = null)).arguments
+        val result = builder.build(request, MediaPaths.aliasesFor(request).copy(subtitles = null)).arguments.withoutSteadyRate()
         assertFalse("-vf" in result)
     }
 
@@ -643,7 +643,7 @@ class CommandBuilderTest {
     fun `preview is a paste-able command line`() {
         val request = request { copy(encoding = EncodingSettings(resolution = Resolution.P480)) }
         assertEquals(
-            "ffmpeg -y -i input.mov -vf scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2 -vcodec libx264 -crf 18 -preset medium -acodec aac -b:a 128k output.mp4",
+            "ffmpeg -y -i input.mov -vf \"scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2,fps=fps='if(between(source_fps,1,61.800),source_fps,60)'\" -vcodec libx264 -crf 18 -preset medium -acodec aac -b:a 128k output.mp4",
             builder.build(request, MediaPaths.aliasesFor(request)).toDisplayString(),
         )
     }

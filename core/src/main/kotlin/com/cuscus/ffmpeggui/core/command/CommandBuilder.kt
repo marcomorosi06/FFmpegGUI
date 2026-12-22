@@ -1511,12 +1511,6 @@ class CommandBuilder(fonts: FontProvider) {
     /** The pictures transitions are drawn on: their size and frame rate. */
     private class TransitionFrame(val width: Int, val height: Int, val fps: Int)
 
-    /** Frame rate the clips are brought to when transitions join them: the output's, else a common one. */
-    private fun transitionFrameRate(request: ConversionRequest): Int =
-        request.encoding.framerate.value.takeIf { it > 0 }
-            ?: request.sources.maxOfOrNull { it.frameRate }?.takeIf { it > 0f }?.let { Math.round(it).coerceIn(10, 60) }
-            ?: STILL_FRAME_RATE
-
     /**
      * The clocks of a segment's keyframes, as FFmpeg expressions in seconds: the
      * position in its file for the picture (whose filters see the frames before
@@ -1808,9 +1802,6 @@ class CommandBuilder(fonts: FontProvider) {
         const val HDR_PLAIN = "hdrplain"
         const val HDR_FINAL = "hdrfinal"
         const val SEGMENT_TOLERANCE_SECONDS = "0.05"
-
-        /** Frame rate a still is looped at when the output keeps the source rate. */
-        const val STILL_FRAME_RATE = 30
 
         /** [ImagePlacement.POSITION_MIN] and [ImagePlacement.POSITION_MAX] as clip() bounds. */
         private const val POSITION_RANGE = "-1,2"

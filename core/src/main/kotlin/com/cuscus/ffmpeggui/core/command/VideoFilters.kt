@@ -141,6 +141,8 @@ internal class VideoFilters(private val fonts: FontProvider) {
             request.format == OutputFormat.GIF -> filters += "fps=${request.encoding.gif.fps.coerceIn(1, 50)}"
             !request.encoding.framerate.isOriginal ->
                 filters += "fps=${request.encoding.framerate.value}"
+            // None chosen: the footage's own, when it has one that makes sense (see FrameRates.kt).
+            else -> filters += steadyRateFilter(outputFrameRate(request))
         }
         filters += fades(request.effects, outputDurationSeconds)
         return filters

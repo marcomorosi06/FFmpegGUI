@@ -1569,6 +1569,15 @@ timeline measures a long file quickly on every frame. A file is measured as far 
 claims (a broken header can claim months): its outline stays small, and past
 its end it is silent rather than its last peak drawn on.
 
+**The frame rate of an export** (issue #45, `core/command/FrameRates.kt`). A screen
+recorder's frames fall at any instant, and FFmpeg then takes the clock's 90,000 a
+second for their rate; a speed change, or clips of different rates, leave none at
+all. An MP4 was filled with copies without end, and encoders mark such a file for a
+decoder no phone has. With no rate chosen, the picture therefore leaves the filters
+through `fps`, at FFmpeg's own rate when it makes sense (ordinary footage comes out
+frame for frame as before), else at one from the average the probe measured: the
+common rate near it, or 60, 120 or 240 for irregular footage.
+
 What a live preview cannot be: reversed *audio* is not audible (muted), loudness
 normalisation is a constant gain rather than loudnorm's dynamic processing, and
 the styling of .ass files is not reproduced (libass does that at export; the

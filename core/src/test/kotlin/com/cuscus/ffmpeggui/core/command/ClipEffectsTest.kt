@@ -35,7 +35,7 @@ class ClipEffectsTest {
     ).configure()
 
     private fun args(request: ConversionRequest): List<String> =
-        builder.build(request, MediaPaths.aliasesFor(request)).arguments
+        builder.build(request, MediaPaths.aliasesFor(request)).arguments.withoutSteadyRate()
 
     private fun List<String>.valueOf(flag: String): String = this[indexOf(flag) + 1]
 

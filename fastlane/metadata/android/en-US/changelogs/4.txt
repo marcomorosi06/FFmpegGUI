@@ -1,9 +1,10 @@
 * Subtitles to .srt after Make them texts, .srt beside the video
 * Simple shapes: round icons, compact lists, plain export
-* Editor: steady layout, All tools, pins, add buttons, preview size
-* Nested editors: move around the map, nothing is lost
+* Editor: steady layout, All tools, pins, add buttons
+* Nested editors with a map
 * Waveforms of long recordings whole
-* Export redrawn: up to 8K, any frame rate, more bitrates
+* Export redrawn: up to 8K, any frame rate
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
 * Lighter timeline; texts on several lines, aligned
 * Cover parts of photos, faces in videos
+* Fixes: screen recording exports, unreadable colours

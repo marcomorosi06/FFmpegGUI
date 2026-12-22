@@ -26,10 +26,10 @@ class StackingExportTest {
     private val builder = CommandBuilder { "/fonts/font.ttf" }
 
     private fun graph(request: ConversionRequest): String =
-        builder.build(request, MediaPaths.aliasesFor(request)).arguments.let { it[it.indexOf("-filter_complex") + 1] }
+        builder.build(request, MediaPaths.aliasesFor(request)).arguments.withoutSteadyRate().let { it[it.indexOf("-filter_complex") + 1] }
 
     private fun vf(request: ConversionRequest): String =
-        builder.build(request, MediaPaths.aliasesFor(request)).arguments.let { it[it.indexOf("-vf") + 1] }
+        builder.build(request, MediaPaths.aliasesFor(request)).arguments.withoutSteadyRate().let { it[it.indexOf("-vf") + 1] }
 
     private val video = ConversionRequest(
         format = OutputFormat.MP4,
