@@ -344,7 +344,11 @@ private fun LayerItem(
         motion.defaultEffectsSpec(),
         label = "row",
     )
-    val content = if (selected) scheme.onPrimaryContainer else scheme.onSurface
+    val content = when {
+        dragging -> scheme.onTertiaryContainer
+        selected -> scheme.onPrimaryContainer
+        else -> scheme.onSurface
+    }
     val chevron by animateFloatAsState(if (row.open) 0f else -90f, motion.fastSpatialSpec(), label = "chevron")
     Row(
         verticalAlignment = Alignment.CenterVertically,

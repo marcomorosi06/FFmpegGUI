@@ -212,6 +212,8 @@ private fun ChoiceRow(shape: Shape, values: ChoiceValues, value: Int, chosen: Bo
         summary = values.summary(value),
         titleStyle = SheetItemStyle,
         container = if (chosen) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+        titleColor = if (chosen) scheme.onSecondaryContainer else scheme.onSurface,
+        summaryColor = if (chosen) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
         leading = {
             Box(
                 contentAlignment = Alignment.Center,

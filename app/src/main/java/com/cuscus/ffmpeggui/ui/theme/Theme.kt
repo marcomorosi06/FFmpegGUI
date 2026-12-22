@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import com.cuscus.ffmpeggui.core.color.Contrast
 import com.cuscus.ffmpeggui.settings.AppSettings
 import com.cuscus.ffmpeggui.settings.ThemeMode
 import com.cuscus.ffmpeggui.ui.expressive.LocalSimpleShapes
@@ -31,14 +32,46 @@ val LocalAppSettings = staticCompositionLocalOf { AppSettings() }
 val dynamicColorAvailable: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
 /**
- * The light or dark scheme: greys only when [monochrome], else the wallpaper's
- * when [dynamic] (and available), else the icon's teal.
+ * Whether what is written in these colours can be read. Some phones hand out
+ * wallpaper colours that cannot (a dark "secondary container" in a light theme:
+ * issue #48). Each colour is held against what the app writes on it; on the
+ * containers of a chosen row, plain text too.
  */
-fun appColorScheme(context: Context, dark: Boolean, dynamic: Boolean, monochrome: Boolean = false): ColorScheme = when {
-    monochrome -> if (dark) MonochromeDarkColorScheme else MonochromeLightColorScheme
-    dynamic && dynamicColorAvailable -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    dark -> TealDarkColorScheme
-    else -> TealLightColorScheme
+internal fun ColorScheme.isReadable(): Boolean = Contrast.allReadable(
+    listOf(
+        onPrimary to primary,
+        onSecondary to secondary,
+        onTertiary to tertiary,
+        onError to error,
+        onPrimaryContainer to primaryContainer,
+        onSecondaryContainer to secondaryContainer,
+        onTertiaryContainer to tertiaryContainer,
+        onErrorContainer to errorContainer,
+        onBackground to background,
+        onSurface to surface,
+        onSurface to surfaceContainerLowest,
+        onSurface to surfaceContainerHighest,
+        onSurfaceVariant to surface,
+        onSurfaceVariant to surfaceContainerHighest,
+        onSurface to secondaryContainer,
+        onSurfaceVariant to secondaryContainer,
+        inverseOnSurface to inverseSurface,
+    ).map { (text, background) -> text.toArgb() to background.toArgb() },
+)
+
+/**
+ * The light or dark scheme: greys only when [monochrome], else the wallpaper's
+ * when [dynamic] (available, and readable: see [isReadable]), else the icon's teal.
+ */
+fun appColorScheme(context: Context, dark: Boolean, dynamic: Boolean, monochrome: Boolean = false): ColorScheme {
+    if (monochrome) return if (dark) MonochromeDarkColorScheme else MonochromeLightColorScheme
+    val teal = if (dark) TealDarkColorScheme else TealLightColorScheme
+    val wallpaper = if (dynamic && dynamicColorAvailable) {
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        null
+    }
+    return wallpaper?.takeIf { it.isReadable() } ?: teal
 }
 
 /**

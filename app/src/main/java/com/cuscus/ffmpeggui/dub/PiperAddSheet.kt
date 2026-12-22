@@ -220,6 +220,8 @@ private fun ListedRow(
     val motion = MaterialTheme.motionScheme
     val context = LocalContext.current
     val container by animateColorAsState(if (expanded) scheme.secondaryContainer else scheme.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "piperRow")
+    val content = if (expanded) scheme.onSecondaryContainer else scheme.onSurface
+    val quiet = if (expanded) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     val corner by animateDpAsState(if (expanded) 32.dp else 20.dp, motion.defaultSpatialSpec(), label = "piperCorner")
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) ui.onImport(uris)
@@ -243,6 +245,7 @@ private fun ListedRow(
                 Text(
                     if (withLanguage) "${listed.name}  -  ${languageLabel(listed.languageCode)}" else listed.name,
                     style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -254,7 +257,7 @@ private fun ListedRow(
                         listed.bytes?.let { Formatter.formatShortFileSize(context, it) },
                     ).joinToString("  -  "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    color = quiet,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -269,7 +272,7 @@ private fun ListedRow(
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                Text(stringResource(R.string.piper_step_download), style = MaterialTheme.typography.labelLargeEmphasized)
+                Text(stringResource(R.string.piper_step_download), style = MaterialTheme.typography.labelLargeEmphasized, color = content)
                 FilledTonalButton(onClick = { openLink(context, listed.archiveUrl) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -278,7 +281,7 @@ private fun ListedRow(
                 com.cuscus.ffmpeggui.ui.expressive.LinkDestination(listed.archiveUrl, modifier = Modifier.padding(start = 8.dp))
                 PanelHint(stringResource(R.string.piper_archive_hint))
                 if (listed.files.isNotEmpty() && ui.hasEspeak) {
-                    Text(stringResource(R.string.piper_or_files), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.piper_or_files), style = MaterialTheme.typography.labelMedium, color = quiet)
                     // One under the other, each with where it goes.
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listed.files.forEach { (name, url) ->
@@ -297,7 +300,7 @@ private fun ListedRow(
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 com.cuscus.ffmpeggui.ui.expressive.LinkDestination(listed.pageUrl, modifier = Modifier.padding(start = 12.dp))
-                Text(stringResource(R.string.piper_step_import), style = MaterialTheme.typography.labelLargeEmphasized)
+                Text(stringResource(R.string.piper_step_import), style = MaterialTheme.typography.labelLargeEmphasized, color = content)
                 Button(
                     onClick = { picker.launch(arrayOf("*/*")) },
                     enabled = ui.importing !is PiperVoiceStore.Importing.Working,

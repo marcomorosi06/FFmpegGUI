@@ -345,12 +345,12 @@ private fun IsolateSinging(checked: Boolean, ready: Boolean, onChange: (Boolean)
             Text(
                 stringResource(R.string.lyrics_isolate),
                 style = MaterialTheme.typography.titleSmallEmphasized,
-                color = if (ready) scheme.onSurface else scheme.onSurfaceVariant,
+                color = if (checked) scheme.onSecondaryContainer else if (ready) scheme.onSurface else scheme.onSurfaceVariant,
             )
             Text(
                 stringResource(if (ready) R.string.lyrics_isolate_text else R.string.lyrics_isolate_needs_model),
                 style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
+                color = if (checked) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
             )
         }
         Spacer(modifier = Modifier.width(8.dp))

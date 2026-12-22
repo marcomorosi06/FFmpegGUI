@@ -373,6 +373,8 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
     val context = LocalContext.current
     val (from, to) = Languages.pairOf(repo) ?: ("" to "")
     val container by animateColorAsState(if (expanded) scheme.secondaryContainer else scheme.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "pairRow")
+    val content = if (expanded) scheme.onSecondaryContainer else scheme.onSurface
+    val quiet = if (expanded) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     val corner by animateDpAsState(if (expanded) 32.dp else 20.dp, motion.defaultSpatialSpec(), label = "pairCorner")
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) ui.onImport(uris, repo)
@@ -387,10 +389,10 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Text(languageLabel(from), style = MaterialTheme.typography.titleSmallEmphasized)
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.padding(horizontal = 8.dp).size(16.dp))
-            Text(languageLabel(to), style = MaterialTheme.typography.titleSmallEmphasized, modifier = Modifier.weight(1f))
-            if (custom) Text(repo, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            Text(languageLabel(from), style = MaterialTheme.typography.titleSmallEmphasized, color = content)
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = content, modifier = Modifier.padding(horizontal = 8.dp).size(16.dp))
+            Text(languageLabel(to), style = MaterialTheme.typography.titleSmallEmphasized, color = content, modifier = Modifier.weight(1f))
+            if (custom) Text(repo, style = MaterialTheme.typography.labelSmall, color = quiet)
         }
         AnimatedVisibility(
             visible = expanded,
@@ -398,7 +400,7 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                Text(stringResource(R.string.translate_step_download), style = MaterialTheme.typography.labelLargeEmphasized)
+                Text(stringResource(R.string.translate_step_download), style = MaterialTheme.typography.labelLargeEmphasized, color = content)
                 // One under the other, each with where it goes.
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OpusMt.downloads(repo).forEach { d ->
@@ -417,7 +419,7 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 com.cuscus.ffmpeggui.ui.expressive.LinkDestination(OpusMt.page(repo), modifier = Modifier.padding(start = 12.dp))
-                Text(stringResource(R.string.translate_step_import), style = MaterialTheme.typography.labelLargeEmphasized)
+                Text(stringResource(R.string.translate_step_import), style = MaterialTheme.typography.labelLargeEmphasized, color = content)
                 Button(
                     onClick = { picker.launch(arrayOf("*/*")) },
                     enabled = ui.importing !is TranslationModelStore.Importing.Working,

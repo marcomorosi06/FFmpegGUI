@@ -900,7 +900,8 @@ Where each one acts:
 - theme, wallpaper colours, monochrome, pure black: `FFmpegGUITheme` and the
   editors' `EditorTheme` (`ui/theme/Theme.kt`: `appColorScheme`, `onBlack`).
   The Appearance page picks the palette on three tiles, each drawn with its own
-  accents: the wallpaper's (Android 12+), the icon's teal, or monochrome
+  accents: the wallpaper's (Android 12+; the teal when they
+  cannot be read, `isReadable`, issue #48), the icon's teal, or monochrome
   (`MonochromeLightColorScheme` / `MonochromeDarkColorScheme` in
   `ui/theme/Color.kt`: greys only, built like Material's monochrome scheme, the
   tool families apart by tone, errors still red). Monochrome changes the app's

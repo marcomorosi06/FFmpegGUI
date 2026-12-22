@@ -616,6 +616,8 @@ private fun ClipSoundRow(
         animationSpec = motion.defaultEffectsSpec(),
         label = "clipSoundBackground",
     )
+    val content = if (atPlayhead) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+    val quiet = if (atPlayhead) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     val textAlpha by animateFloatAsState(
         targetValue = if (heard) 1f else 0.7f,
         animationSpec = motion.defaultEffectsSpec(),
@@ -653,7 +655,7 @@ private fun ClipSoundRow(
                     Text(
                         text = stringResource(R.string.scope_clip, clip.number),
                         style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = content,
                         maxLines = 1,
                     )
                     AnimatedVisibility(
@@ -676,14 +678,14 @@ private fun ClipSoundRow(
                 Text(
                     text = clip.fileName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = quiet,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
