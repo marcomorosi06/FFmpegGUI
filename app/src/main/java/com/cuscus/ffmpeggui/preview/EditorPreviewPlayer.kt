@@ -527,9 +527,22 @@ class EditorPreviewPlayer(context: Context) {
 
     fun pause() {
         if (playing) {
-            // Leave the player on the frame the clock had reached.
             playing = false
-            seekToMedia(timeline.mediaMsForOutput(outputClockMs.toLong()))
+            videoPlayer.playWhenReady = false
+            // The player played up to here: it stays on the frame it shows, and the clock takes
+            // its place. They are a few milliseconds apart at every pause, and a seek for those
+            // decodes again from the key frame before: up to seconds in a screen recording.
+            val playerOutputMs = timeline.outputMs(playerMediaMs()).toDouble()
+            val state = videoPlayer.playbackState
+            val inPlace = clips.isNotEmpty() && !stepping && abs(playerOutputMs - outputClockMs) <= DRIFT_MS &&
+                (state == Player.STATE_READY || state == Player.STATE_BUFFERING)
+            if (inPlace) {
+                outputClockMs = playerOutputMs
+            } else {
+                // Stepped backwards, or left behind: put on the frame the clock had reached.
+                if (diagnosing) Log.d(TAG, "seek at the pause: drift=${(playerOutputMs - outputClockMs).toLong()} ms, stepping=$stepping, state=$state")
+                seekToMedia(timeline.mediaMsForOutput(outputClockMs.toLong()))
+            }
         }
         applyPlayState()
     }

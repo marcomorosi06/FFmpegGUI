@@ -1528,6 +1528,12 @@ the sounds due there are heard (`EditorPreviewPlayer.waitsForSounds`), 1.5 s at 
 sound that starts further on is told to play, silent, as long before its start as
 starting was measured to take (`SoundPilot.StartLag`), to be heard right on it.
 
+A pause does not seek: the player stays on the frame it shows and the output clock takes
+its place (`EditorPreviewPlayer.pause`). The two are a few milliseconds apart at every
+pause, and bringing the player to the clock with an exact seek decoded again from the key
+frame before: over 1.5 s in a tablet's screen recording. Only a clip stepped backwards,
+or a player further off than the clock follows it from, is still sought.
+
 From one clip to the next the main player goes on along its playlist without
 a seek. A clip rarely starts on a key frame, so its first frames have to be
 decoded from the key frame before it; on one decoder that held the picture for
