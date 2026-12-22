@@ -11,13 +11,17 @@ import kotlin.math.pow
  * vignette and grain; see ColorSettings) as the preview draws them, from the
  * very numbers the export's filters are written with (VideoFilters):
  *
- *  - sharpness: unsharp's 5x5 luma kernel, amount sharpness x 1.5 (below 0 it
- *    softens), the kernel as wide on screen as five pixels of the footage;
- *  - blur: gblur's sigma, in pixels of the footage, scaled to the screen;
+ *  - sharpness: unsharp's 5x5 luma kernel (1 4 6 4 1 each way, not a flat one), amount
+ *    sharpness x 1.5 (below 0 it softens), as wide on screen as five pixels of the footage;
+ *  - blur: gblur's sigma, in pixels of the footage, scaled to the screen, and told to
+ *    Android as the radius that gives it ([blurRadius]);
  *  - vignette: vignette's own falloff, cos(angle x d / dmax)^4, d the distance
- *    from the middle and dmax half the diagonal;
- *  - grain: noise's uniform strength, as much either way on the 0..255 scale,
- *    a new draw every frame.
+ *    from the middle and dmax half the diagonal, of the stored brightness, whose black
+ *    is 16: what it darkens goes a little under black ([VIGNETTE_CRUSH]);
+ *  - grain: noise's draw, half its strength either way, one for the brightness of
+ *    each pixel and two for the colour of each two by two, a new one every frame.
+ *
+ * Measured against FFmpeg's own output.
  *
  * In the export's order: sharpness, blur, vignette, grain.
  */
@@ -44,8 +48,17 @@ object FinishingTouches {
         return cos(angle * d).pow(4).toFloat()
     }
 
-    /** How far noise moves a value either way, as a share of full scale (0..1), for [color]. */
-    fun grainAmplitude(color: ColorSettings): Float = color.filmGrain.coerceIn(0f, ColorSettings.GRAIN_MAX).toInt().coerceIn(0, 100) / 255f
+    /** How far noise moves a stored value either way (half its strength), as a share of 0..255, for [color]. */
+    fun grainAmplitude(color: ColorSettings): Float = color.filmGrain.coerceIn(0f, ColorSettings.GRAIN_MAX).toInt().coerceIn(0, 100) / 2f / 255f
+
+    /**
+     * The blur radius Android is told for a gaussian of [sigma] pixels (it takes 0.57735 times
+     * the radius, plus a half); 0 below the least it can draw.
+     */
+    fun blurRadius(sigma: Float): Float = if (sigma < 0.25f) 0f else ((sigma - 0.5f) / 0.57735f).coerceAtLeast(0.01f)
+
+    /** How far under black the vignette takes what it darkens wholly, as a share of the 0..1 scale: 16 / 219. */
+    const val VIGNETTE_CRUSH = 16f / 219f
 
     /**
      * The vignette as a radial gradient for a preview without shaders: the

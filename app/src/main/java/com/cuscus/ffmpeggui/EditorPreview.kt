@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.cuscus.ffmpeggui.core.model.KeyProperty
+import com.cuscus.ffmpeggui.core.command.assumedMatrix
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -156,6 +157,7 @@ import com.cuscus.ffmpeggui.preview.LayerPilot
 import com.cuscus.ffmpeggui.preview.PictureCache
 import com.cuscus.ffmpeggui.preview.PreviewSnapshot
 import com.cuscus.ffmpeggui.preview.followingClips
+import com.cuscus.ffmpeggui.preview.scriptFollowingClips
 import com.cuscus.ffmpeggui.preview.previewClipLevels
 import com.cuscus.ffmpeggui.preview.previewClips
 import com.cuscus.ffmpeggui.preview.reversedSoundRequests
@@ -312,6 +314,8 @@ fun PreviewContainer(
     subtitleStyle: SubtitleStyle = SubtitleStyle(),
     /** False for a SubStation Alpha file: it keeps its own look, drawn plainly here. */
     subtitleFileStyled: Boolean = true,
+    /** The subtitle file's text when it is a SubStation Alpha script: FFmpeg draws it, as in the export. */
+    subtitleScript: String? = null,
     /** The fonts the export burns subtitles with. */
     subtitleFonts: SubtitleFonts? = null,
     /** The subtitles can be dragged on the picture (their panel is open). */
@@ -397,6 +401,9 @@ fun PreviewContainer(
     val clipLevels = remember(shownClips, sources, stemClips) { previewClipLevels(shownClips, sources, stemClips) }
     // The subtitle lines follow their footage through every cut, as in the export.
     val timelineCues = remember(shownCues, shownClips, whole.reversed) { shownCues.followingClips(shownClips, whole.reversed) }
+    val timelineScript = remember(subtitleScript, shownClips, whole.reversed, filtersApply) {
+        subtitleScript?.takeIf { filtersApply }?.let { scriptFollowingClips(it, shownClips, whole.reversed) }
+    }
     // So do the words heard, each one with its own clip.
     val spoken = filtersApply && subtitleCues.isEmpty() && spokenWords.values.any { it.isNotEmpty() }
     // And those of the sounds placed on the video, where each one plays.
@@ -617,8 +624,6 @@ fun PreviewContainer(
     // A still on screen is drawn here, over the video surface (see StillPicture).
     val onScreenSource = onScreen?.let { clip -> sources.firstOrNull { it.id == clip.sourceId } }
     val stillOnScreen = onScreenSource?.takeIf { it.isStill }
-    // The whole video's touches are sized by the pixels of the footage on screen, as joined.
-    val wholePixelsAcross = pixelsAcross(onScreenSource, onScreen?.effects ?: Effects.NONE, onScreen?.effects?.effectiveCrop)
     // The decoder knows the clip on screen best; the probe is used for the others, and
     // while cropping (the crop tool computes its shapes from the probe too). A still is
     // not decoded by the player, which keeps the size of the last video it showed.
@@ -631,6 +636,9 @@ fun PreviewContainer(
     val joinedRatio = if (croppingClip) turnedRatio(clipRatio, clipEffects.rotation) else projectRatio
     val wholeGeometry = if (croppingClip) Effects.NONE else whole
     val wholeCrop = if (croppingWhole) null else wholeGeometry.effectiveCrop
+    // The whole video's touches are sized by the pixels of the joined video: the frame of the first
+    // clip's file, turned and cropped as the whole is.
+    val wholePixelsAcross = pixelsAcross(sources.firstOrNull { it.id == shownClips.firstOrNull()?.sourceId }, wholeGeometry, wholeCrop)
     val clipCrop = if (croppingClip) null else clipEffects.effectiveCrop
     val wholeTurned = turnedRatio(joinedRatio, wholeGeometry.rotation)
     val wholeRatio = croppedRatio(wholeTurned, wholeCrop)
@@ -654,8 +662,12 @@ fun PreviewContainer(
     val currentMovedPlacement by rememberUpdatedState(whole.placement ?: VideoPlacement())
 
     val shownHeight = stillOnScreen?.info?.height ?: videoHeight
-    val highDefinition = shownHeight == 0 || shownHeight >= 720
+    // As Android reads its colours (see core.command.assumedMatrix): SD ones up to PAL's size.
+    val highDefinition = shownHeight == 0 || clipRatio <= 0f || assumedMatrix((shownHeight * clipRatio).roundToInt(), shownHeight) == "bt709"
     val wholeColor = remember(whole.color, highDefinition) { whole.eqMatrix(highDefinition) }
+    // The black around clips of another shape, and that a clip fades to, is part of the joined
+    // video: the whole video's colours change it too.
+    val joinedBlack = remember(wholeColor) { Color(applyColorMatrix(0xFF000000L, wholeColor)) }
     // Colour keys of the clip and of the whole video, over their backgrounds (black when
     // they have none). On the GPU they key the layers below; before Android 13, and under
     // a GIF's frames, the picture's pixels are keyed on the CPU instead.
@@ -873,13 +885,15 @@ fun PreviewContainer(
                         modifier = Modifier
                             .fillMaxSize()
                             .pulledToBox(wholeRatio, shownFit == CanvasFit.STRETCH)
+                            // Its key comes after its colours and touches, as in the export.
+                            .colorKey(if (keysOnGpu) wholeKey else null)
                             // The whole video's sharpness, blur, vignette and grain (the Details tool),
                             // over its clips with what lies on them, as the export runs them.
                             .then(
                                 if (whole.color.hasFinishingTouches) {
                                     Modifier.finishingTouches(
                                         color = { whole.color },
-                                        screenPerPixel = { wholePixelsAcross.takeIf { it > 0f }?.let { frameWidth / it } ?: 1f },
+                                        screenPerPixel = { width -> if (wholePixelsAcross > 0f) width / wholePixelsAcross else 1f },
                                         frame = { snapshot.value.outputMs / GRAIN_FRAME_MS },
                                     )
                                 } else {
@@ -892,8 +906,7 @@ fun PreviewContainer(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .colorKey(if (keysOnGpu) wholeKey else null)
-                                    .background(Color.Black),
+                                    .background(joinedBlack),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 // The clip on screen; during a transition, with the clip coming in.
@@ -987,12 +1000,51 @@ fun PreviewContainer(
                 // Not while cropping: the crop's handles are then on top.
                 if (!cropOverlayShown) {
                     Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                        // A SubStation Alpha file keeps its own look: shown plainly here.
-                        SubtitleLayer(
-                            cues = if (styledSubtitles) emptyList() else timelineCues,
-                            snapshot = snapshot,
-                            canvasHeight = frameHeight,
-                        )
+                        // A SubStation Alpha file keeps its own look: drawn by FFmpeg, as in the export.
+                        val plainly: @Composable () -> Unit = {
+                            SubtitleLayer(
+                                cues = if (styledSubtitles) emptyList() else timelineCues,
+                                snapshot = snapshot,
+                                canvasHeight = frameHeight,
+                            )
+                        }
+                        if (timelineScript != null && !styledSubtitles && exportHeight > 0) {
+                            AssSubtitleLayer(
+                                script = timelineScript,
+                                frameWidth = (exportHeight * canvasRatio / 2f).roundToInt().coerceAtLeast(1) * 2,
+                                frameHeight = exportHeight,
+                                matrix = if (highDefinition) "bt709" else "smpte170m",
+                                snapshot = snapshot,
+                                playing = { playback.isPlaying.value },
+                                fallback = plainly,
+                            )
+                        } else {
+                            plainly()
+                        }
+                        // Styled ones: on the whole output frame (the canvas included), as libass draws them,
+                        // under the captions and pictures, which the export lays afterwards.
+                        if (styledSubtitles) {
+                            val subtitleBlocks = remember(timelineWords, timelineCues, spoken, subtitleStyle, canvasRatio, subtitleFont) {
+                                if (spoken) {
+                                    SubtitleLayout.ofWords(timelineWords, subtitleStyle, canvasRatio, subtitleFont?.facts)
+                                } else {
+                                    SubtitleLayout.ofCues(timelineCues, subtitleStyle, canvasRatio, subtitleFont?.facts)
+                                }
+                            }
+                            StyledSubtitleLayer(
+                                blocks = subtitleBlocks,
+                                style = subtitleStyle,
+                                font = subtitleFont,
+                                timeMs = { snapshot.value.timelineMs },
+                                // The fade over all of it covers them too.
+                                fadeLevel = { 1f },
+                                editable = subtitlesEditable,
+                                sampleText = stringResource(R.string.subtitle_sample),
+                                onStyle = onSubtitleStyle,
+                                // They line up with the captions, the pictures and the video, and those with them.
+                                scene = wholeScene,
+                            )
+                        }
                         StackedOverlays(
                             texts = wholeTexts,
                             images = wholeImages,
@@ -1013,29 +1065,6 @@ fun PreviewContainer(
                         )
                     }
                 }
-                }
-
-                // Styled subtitles: on the whole output frame (the canvas included), as libass draws them.
-                if (styledSubtitles && !cropOverlayShown) {
-                    val subtitleBlocks = remember(timelineWords, timelineCues, spoken, subtitleStyle, canvasRatio, subtitleFont) {
-                        if (spoken) {
-                            SubtitleLayout.ofWords(timelineWords, subtitleStyle, canvasRatio, subtitleFont?.facts)
-                        } else {
-                            SubtitleLayout.ofCues(timelineCues, subtitleStyle, canvasRatio, subtitleFont?.facts)
-                        }
-                    }
-                    StyledSubtitleLayer(
-                        blocks = subtitleBlocks,
-                        style = subtitleStyle,
-                        font = subtitleFont,
-                        timeMs = { snapshot.value.timelineMs },
-                        fadeLevel = { snapshot.value.fadeLevel },
-                        editable = subtitlesEditable,
-                        sampleText = stringResource(R.string.subtitle_sample),
-                        onStyle = onSubtitleStyle,
-                        // They line up with the captions, the pictures and the video, and those with them.
-                        scene = wholeScene,
-                    )
                 }
             }
 
@@ -1156,6 +1185,20 @@ private fun ClipPicture(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .colorKey(if (keysOnGpu) shown.key else null)
+                // The clip's sharpness, blur, vignette and grain (the Details tool), as the export
+                // runs them: on the frame as turned, cropped and enlarged, before its key.
+                .then(
+                    if (effects.color.hasFinishingTouches) {
+                        Modifier.finishingTouches(
+                            color = { effects.color },
+                            screenPerPixel = { width -> if (shown.pixelsAcross > 0f) width / shown.pixelsAcross else 1f },
+                            frame = { currentFileMs() / GRAIN_FRAME_MS },
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .clipToBounds()
                 .graphicsLayer {
                     val now = framing.let { if (it.keyframes.isEmpty) it else it.at(currentFileMs()) }
@@ -1169,24 +1212,7 @@ private fun ClipPicture(
         ) {
             Cropped(crop = shown.crop, modifier = Modifier.fillMaxSize()) {
                 Turned(effects = effects, modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .colorKey(if (keysOnGpu) shown.key else null)
-                            // The clip's sharpness, blur, vignette and grain (the Details tool), as the
-                            // export runs them with its colours: before its key.
-                            .then(
-                                if (effects.color.hasFinishingTouches) {
-                                    Modifier.finishingTouches(
-                                        color = { effects.color },
-                                        screenPerPixel = { if (shown.pixelsAcross > 0f) clipWidth / shown.pixelsAcross else 1f },
-                                        frame = { currentFileMs() / GRAIN_FRAME_MS },
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                         MediaPreview(
                             exoPlayer = player,
                             colorMatrix = pictureColor,
@@ -1243,6 +1269,7 @@ private fun ClipPicture(
                     onEditText = onEditText,
                     playing = playing,
                     fadeLevel = fadeLevel,
+                    fadeColor = remember(wholeColor) { Color(applyColorMatrix(0xFF000000L, wholeColor)) },
                     // The clip's own frame: its footage, turned and cropped.
                     exportHeight = if (shown.ratio > 0f) (shown.pixelsAcross / shown.ratio).roundToInt() else 0,
                 )
@@ -1280,6 +1307,8 @@ internal fun BoxScope.StackedOverlays(
     onEditText: ((String) -> Unit)? = null,
     /** How many pixels high this frame is in the export (0: not known), for its captions. */
     exportHeight: Int = 0,
+    /** What it fades to: black, as the colours that come after change it. */
+    fadeColor: Color = Color.Black,
 ) {
     // What the layers list hides (its eye) is not drawn, in either editor.
     val shownTexts = remember(texts) { texts.filterNot { it.hidden } }
@@ -1344,7 +1373,7 @@ internal fun BoxScope.StackedOverlays(
             }
         }
     }
-    FadeLayer(level = fadeLevel)
+    FadeLayer(level = fadeLevel, color = fadeColor)
     // The lines what is being moved sticks to, over everything.
     SnapGuidesLayer(scene)
 }
@@ -1718,12 +1747,12 @@ private fun StillPicture(
 
 /** Black over everything below it; [level] is read while drawing, so a fade does not recompose. */
 @Composable
-private fun FadeLayer(level: () -> Float) {
+private fun FadeLayer(level: () -> Float, color: Color) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = 1f - level() }
-            .background(Color.Black),
+            .background(color),
     )
 }
 
@@ -1820,8 +1849,15 @@ internal fun BoxScope.TextOverlaysLayer(
                     onDispose { scene?.unregister(overlay.id) }
                 }
 
-                // A blended caption is drawn apart, and so cut at its layer's edges: room for its look and grips.
-                val room = if (overlay.blend == LayerBlend.NORMAL) 0 else {
+                // One drawtext cannot draw is exported as a picture (CaptionPictures): its opacity is that of
+                // the whole of it, and the colours after it change every one of its own (an emoji's too).
+                val exportFonts = LocalExportFonts.current
+                val asPicture = remember(exportFonts, overlay.text, overlay.font, overlay.isBold, overlay.fontFile) {
+                    exportFonts?.drawtextDraws(overlay) == false
+                }
+                val currentAsPicture by rememberUpdatedState(asPicture)
+                // A caption that is blended or a picture is drawn apart, and so cut at its layer's edges: room for its look and grips.
+                val room = if (overlay.blend == LayerBlend.NORMAL && !asPicture) 0 else {
                     val look = overlay.look.sane()
                     val reach = maxOf(look.outline, if (look.box) look.boxPadding else 0f, look.shadow + look.shadowBlur * 2f)
                     maxOf(with(density) { GRIP_ROOM.toPx() }, reach * canvasHeight * liveSize).roundToInt()
@@ -1835,7 +1871,7 @@ internal fun BoxScope.TextOverlaysLayer(
                             // Each part drawn with the opacity, as drawtext blends them, and nothing cut
                             // at the text's bounds (a box, a shadow reach past them). A blended one is
                             // drawn apart first and mixed whole, as the export mixes its layer.
-                            compositingStrategy = if (current.blend == LayerBlend.NORMAL) CompositingStrategy.ModulateAlpha else CompositingStrategy.Offscreen
+                            compositingStrategy = if (current.blend == LayerBlend.NORMAL && !currentAsPicture) CompositingStrategy.ModulateAlpha else CompositingStrategy.Offscreen
                             blendMode = current.blend.composeMode()
                             alpha = current.opacity.coerceIn(0f, 1f) *
                                 (if (outputMs != null) overlayFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, outputMs()) else 1f)
@@ -1931,8 +1967,11 @@ internal fun BoxScope.TextOverlaysLayer(
                     val lines = rememberCaptionLines(words, overlay, liveSize, outHeight)
                     val scale = canvasHeight / outHeight
                     val startPixels = outHeight * overlay.keyframes.valueAt(KeyProperty.SIZE, 0L, overlay.size).toDouble()
-                    val look = remember(overlay.look, overlay.color, startPixels, colorMatrix) {
-                        CaptionLook.of(overlay.look, overlay.color, startPixels) { Color(applyColorMatrix(it, colorMatrix)).toArgb() }
+                    val look = remember(overlay.look, overlay.color, startPixels, colorMatrix, asPicture) {
+                        CaptionLook.of(overlay.look, overlay.color, startPixels) { Color(applyColorMatrix(it, colorMatrix.takeUnless { asPicture })).toArgb() }
+                    }
+                    val allColours = remember(colorMatrix, asPicture) {
+                        colorMatrix?.takeIf { asPicture }?.let { android.graphics.ColorMatrixColorFilter(it) }
                     }
                     Spacer(
                         modifier = Modifier
@@ -1943,7 +1982,7 @@ internal fun BoxScope.TextOverlaysLayer(
                                 val placeable = measurable.measure(Constraints.fixed(width, height))
                                 layout(width, height) { placeable.place(0, 0) }
                             }
-                            .drawBehind { drawIntoCanvas { lines.draw(it.nativeCanvas, 0f, 0f, scale, overlay.align, look) } },
+                            .drawBehind { drawIntoCanvas { lines.draw(it.nativeCanvas, 0f, 0f, scale, overlay.align, look, allColours) } },
                     )
 
                     // Selected: a frame round its letters, with its grips.

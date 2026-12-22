@@ -233,5 +233,5 @@ private const val BORDER_REACH = 0.87f
 /** A blur mask's radius for the export's two box passes of a given radius. */
 private const val SHADOW_SOFTNESS = 1.4f
 
-/** Roughly the export's three box passes, as a share of the blur's radius. */
-private const val BLUR_SOFTNESS = 0.9f
+/** The blur radius for the export's three box passes of a given radius (as spread as they are: Android draws 0.577 of what it is told). */
+private const val BLUR_SOFTNESS = 1.73f

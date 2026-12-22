@@ -479,7 +479,7 @@
     <string name="eq_band_bass">Bass</string>
     <string name="eq_band_mid">Middle</string>
     <string name="eq_band_treble">Treble</string>
-    <string name="eq_hint">Lows below 100 Hz, the middle around 1 kHz, highs above 4 kHz. The preview uses the phone\u2019s equalizer, so it can sound slightly different from the export.</string>
+    <string name="eq_hint">Lows below 100 Hz, the middle around 1 kHz, highs above 4 kHz. The preview plays them as the export will.</string>
     <string name="value_decibels" translatable="false">%1$s dB</string>
     <string name="repeat_times">Plays</string>
     <string name="value_times">%1$dx</string>

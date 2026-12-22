@@ -132,6 +132,8 @@ class SubtitleEditing(
     val fileCues: List<SubtitleCue> = emptyList(),
     /** False for a SubStation Alpha file, which keeps its own look. */
     val fileStyled: Boolean = true,
+    /** The text of such a file, for the preview; null for the others. */
+    val fileScript: String? = null,
     /** The words heard and kept, by source id, on each file's clock. */
     val words: Map<String, List<SpokenWord>> = emptyMap(),
     /** The words being found now, not kept yet. */

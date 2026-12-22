@@ -1379,7 +1379,7 @@ the export lives in `:core`, package `preview`, and is unit tested:
 | image overlays              | Compose layers using the export's position and size rules, shown during their windows of the output clock with the same opacity and fade ramps; an overlay's own colour matrix, turn (a layout that reports the turned box, as the export places it) and mirrors |
 | video overlays              | a silent player per video on a `TextureView`, driven to the output clock every 50 ms (loaded 1 s before it shows); its sound plays as a placed sound |
 | still motion (Ken Burns)    | the still is scaled and shifted with the clip's progress, the same curve as `zoompan` |
-| subtitles                   | cues parsed by `SubtitleParser`, moved with their footage like the export; styled ones (spoken, or .srt) drawn as libass will (see "Smart subtitles") |
+| subtitles                   | moved with their footage like the export, under the captions and pictures; spoken ones and .srt files drawn as libass will (see "Smart subtitles"), .ass files drawn by FFmpeg itself |
 | volume above 100 %          | `LoudnessEnhancer` on the player's audio session                       |
 | loudness normalisation      | source loudness is measured once (ebur128), then a gain to the export's target (`LOUDNORM_TARGET_LUFS`, -16) |
 | placed sounds               | a player per sound, kept in sync with the output clock (place, trim, volume, fades, speed, pitch, repeats, equaliser, levelling) |
@@ -1623,10 +1623,38 @@ through `fps`, at FFmpeg's own rate when it makes sense (ordinary footage comes 
 frame for frame as before), else at one from the average the probe measured: the
 common rate near it, or 60, 120 or 240 for irregular footage.
 
-What a live preview cannot be: reversed *audio* is not audible (muted), loudness
-normalisation is a constant gain rather than loudnorm's dynamic processing, and
-the styling of .ass files is not reproduced (libass does that at export; the
-app's own styles, for spoken subtitles and .srt files, are).
+**The same picture in both** (checked layer by layer and filter by filter against FFmpeg's
+own output). The order is the export's: a clip is turned, cropped, enlarged, coloured,
+touched up (sharpness, blur, vignette, grain) and keyed, then come its captions, pictures and
+fade; the joined video the same way, then its canvas and size, the subtitles, the speed, the
+captions and pictures *over* the subtitles, the looks and the fades. What follows from it:
+
+- the whole video's colours, touches and key are applied before its canvas and its size: the bars
+  stay black, a blur or a grain is as strong at 480p as at 4K. The black a clip fades to or is
+  fitted on is part of the video, and changes with the whole video's colours in both;
+- Android's blur takes a radius, 0.577 of which (plus a half) is the sigma gblur is given
+  (`FinishingTouches.blurRadius`); `unsharp`'s kernel is 1 4 6 4 1 each way; `noise` draws half its
+  strength either way, on the brightness and, two by two pixels, on the colour; `vignette` and
+  `eq` work on the stored brightness, whose black is 16 of 255 (`VIGNETTE_CRUSH`, the looks' `eq`);
+- **colours** (`core/command/VideoColours.kt`). A video stores brightness and colour differences by
+  the BT.709 matrix or by BT.601's, and many files do not say which. Android goes by the size, FFmpeg
+  takes BT.601: on such an HD video a red text came out as 255, 23, 0. ffprobe
+  tells such files (`ColourProbe`, the videos laid over too) and they are marked with
+  `setparams` as Android reads them (`assumedMatrix`); a still is brought to the video's own colours,
+  its see-through parts over black; after a filter that works in RGB the picture is
+  brought back to them and the file says so; a frame saved as a picture goes through RGB;
+- **SubStation Alpha files** (`core/preview/AssFrames`, tested; `FfmpegAssPictures`,
+  `AssSubtitleLayer`) are drawn for the preview by FFmpeg and libass themselves, on a frame of the
+  export's size: once for each stretch with the same lines, ahead of time; a
+  line that moves every 80 ms at half the size while it plays, at the exact moment and at full size when
+  stopped. `subtitles` gets the opacity wrong on a see-through frame, so
+  the script is drawn on black and on white, and the difference is what shows through.
+
+What a live preview cannot be: loudness normalisation is a constant gain rather than
+loudnorm's dynamic processing; the denoise and the stabilization are not shown live (see
+"Denoise"); the grain is of the same strength, not the same grains; an emoji in a
+.srt file is not drawn by libass (as a caption it is); before Android 13 sharpness, grain and
+the transitions drawn by shaders, and before Android 12 the blur, are in the export only, and the app says so.
 The final sound's effects run on each player apart, so where sounds overlap the
 gate, compressor, limiter and lo-fi (which are not linear) act on each sound
 rather than on their mix; with the speed changed, echoes and modulation run at

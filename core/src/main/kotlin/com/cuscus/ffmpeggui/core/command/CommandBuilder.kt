@@ -331,7 +331,9 @@ class CommandBuilder(fonts: FontProvider) {
         // HDR footage is tone mapped (see VideoHdr), as for every other output; then the faces
         // covered there, where they are at that moment (held a little around it).
         val source = request.sources[segment.source]
-        val toneMap = toneMapFilters(source.hdr, "yuvj444p")
+        // Taken to RGB by the footage's own colours: a JPG is always stored with SD's.
+        val toneMap = colourTag(paths.inputColours.getOrNull(segment.source)) + toneMapFilters(source.hdr, "gbrp") +
+            (if (source.isStill || source.hdr != VideoHdr.NONE || request.facesOf(segment) != null) emptyList() else listOf("format=gbrp"))
         val faces = request.facesOf(segment)?.let { faces ->
             faceCoverStage(FaceCover(FaceMasks.areasAt(faces, sourcePosition), faces.style), source.width, source.height)
         }
@@ -357,7 +359,8 @@ class CommandBuilder(fonts: FontProvider) {
         } else {
             ""
         }
-        val sample = range + fmt("fps=%.4f", extraction.framesPerSecond)
+        // To RGB by the footage's own colours, as for a single frame.
+        val sample = range + fmt("fps=%.4f", extraction.framesPerSecond) + ",format=gbrp"
         // Frame extraction saves the footage as it is, without effects.
         val footage = footage(request, paths, withVideo = true, withAudio = false, clipEffects = false, withOverlays = false)
         val args = mutableListOf("-y")
@@ -441,13 +444,14 @@ class CommandBuilder(fonts: FontProvider) {
         }
 
         val hdrLook = if (format.hasVideo) hdrLookFilters(request, paths) else emptyList()
+        val lastColours = outputColours(request)
         // The frame the captions are drawn on, for their line breaks, and their outline, shadow and box in pixels.
         val (captionWidth, captionHeight) = if (format.hasVideo) wholeFrameSize(request) else (0 to 0)
-        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionWidth, captionHeight) + hdrLook else emptyList()
+        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionWidth, captionHeight) + hdrLook + lastColours else emptyList()
         // With pictures the captions are stacked among them, between these two parts.
         val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths) else emptyList()
         val videoCaptions = if (format.hasVideo) videoFilters.wholeCaptions(request, captionWidth, captionHeight) else emptyList()
-        val videoAfter = if (format.hasVideo) videoFilters.wholeAfter(request, outputSeconds) + hdrLook else emptyList()
+        val videoAfter = if (format.hasVideo) videoFilters.wholeAfter(request, outputSeconds) + hdrLook + lastColours else emptyList()
         val videoTail = when {
             format == OutputFormat.GIF -> VideoFilters.gifPaletteTail(request.encoding.gif)
             usesHardwareEncoder(request) -> request.encoding.hardwareEncoder?.let(::hardwareAlignment)
@@ -635,7 +639,7 @@ class CommandBuilder(fonts: FontProvider) {
         // steps read it opaque as always, while its alpha goes through the same geometry and is
         // multiplied back in at the end (see withSourceAlpha, the preview's port of it).
         val ownAlpha = request.keepsPictureAlpha
-        val picture = toneMapFilters(source.hdr, "gbrp") + "format=rgb24" + stages.map { it.filter } +
+        val picture = colourTag(paths.inputColours.getOrNull(segment.source)) + toneMapFilters(source.hdr, "gbrp") + "format=rgb24" + stages.map { it.filter } +
             (if (ownAlpha) listOf(OWN_ALPHA_MERGE) else emptyList())
         val transparent = edit.isTransparent || ownAlpha
         // An Ultra HDR picture is also written losslessly as it comes out, and without what
@@ -834,6 +838,40 @@ class CommandBuilder(fonts: FontProvider) {
         return FaceMasks.commands(faces, segment.startMs, end, w, h)
     }
 
+    /**
+     * [segment]'s frames in the colours of the video they become part of: HDR footage made SDR is
+     * tone mapped (see VideoHdr), footage that does not say its colours is marked, a still is
+     * brought from RGB to the video's own (see VideoColours).
+     */
+    private fun inVideoColours(request: ConversionRequest, paths: MediaPaths, segment: Segment): List<String> {
+        val source = request.sources[segment.source]
+        val stays = keptHdr(request) != null
+        return when {
+            source.hdr != VideoHdr.NONE -> toneMapFilters(sdrFrom(request, segment))
+            !source.isStill -> if (stays) emptyList() else colourTag(paths.inputColours.getOrNull(segment.source))
+            stays || !storesVideoColours(request.format) || request.frameExtraction != FrameExtraction.Disabled -> emptyList()
+            else -> stillAsVideo(
+                source, request.sources[request.segments.first().source],
+                fullColor = segment.effects.key != null || request.effects.key != null,
+            )
+        }
+    }
+
+    /**
+     * The finished picture in the colours its size stands for, marked so. Only after a filter that
+     * works in RGB (a colour key, covered faces, a look, a transition of layers): coming back from it
+     * FFmpeg uses SD's colours whatever the footage's, and says nothing in the file.
+     */
+    private fun outputColours(request: ConversionRequest): List<String> {
+        if (!storesVideoColours(request.format) || keptHdr(request) != null || hdrLookOut(request) != null) return emptyList()
+        val throughRgb = request.effects.key != null || request.looks.isNotEmpty() ||
+            request.segments.any { it.effects.key != null || it.effects.transition?.kind?.isCustom == true || request.facesOf(it) != null }
+        if (!throughRgb) return emptyList()
+        val frame = request.sources[request.segments.first().source]
+        val matrix = assumedMatrix(frame.width, frame.height)
+        return listOf("scale=out_color_matrix=$matrix:out_range=tv", "format=yuv420p") + colourTag(matrix)
+    }
+
     private fun footage(
         request: ConversionRequest,
         paths: MediaPaths,
@@ -857,7 +895,7 @@ class CommandBuilder(fonts: FontProvider) {
         // Faces covered are never left out, whatever else is: they need the full graph.
         if (segments.size == 1 && !(clipEffects && request.hasClipEdits) && request.facesOf(segments.single()) == null) {
             // HDR footage made SDR is tone mapped first (see VideoHdr), even when nothing else is done.
-            val toneMap = if (withVideo) toneMapFilters(sdrFrom(request, segments.single())) else emptyList()
+            val toneMap = if (withVideo) inVideoColours(request, paths, segments.single()) else emptyList()
             return Footage(
                 inputArguments = seekedInput(segments.single(), request, paths, limitWithDuration = false) + overlayArguments,
                 inputCount = 1 + overlayCount,
@@ -920,7 +958,7 @@ class CommandBuilder(fonts: FontProvider) {
             if (withVideo) {
                 // HDR footage made SDR is tone mapped before anything else (see VideoHdr); then
                 // the faces are covered, on the frames as they come, effects or not.
-                val toneMap = toneMapFilters(sdrFrom(request, segment))
+                val toneMap = inVideoColours(request, paths, segment)
                 val chain = toneMap + faceCover(request, paths, index) + if (clipEffects) {
                     stillMotion(segment, request) + videoFilters.clipPicture(
                         segment.effects, label = "kc$index", fileTime = times.picture, footageSeconds = footageSeconds,
@@ -1247,7 +1285,12 @@ class CommandBuilder(fonts: FontProvider) {
      * A picture overlay and the stream it is read from: an input's ("1:v"), or a
      * link of the graph (the picture itself on its canvas, see [PHOTO]).
      */
-    private data class OverlayInput(val source: String, val placement: ImagePlacement)
+    private data class OverlayInput(
+        val source: String,
+        val placement: ImagePlacement,
+        /** The matrix a video that does not say its colours is read with (see MediaPaths.overlayColours). */
+        val colours: String? = null,
+    )
 
     private fun overlayInputs(request: ConversionRequest, paths: MediaPaths, footage: Footage): List<OverlayInput> =
         overlayInputs(request, paths, footage.firstOverlayInput)
@@ -1256,7 +1299,9 @@ class CommandBuilder(fonts: FontProvider) {
         require(paths.imageOverlays.size == request.imageOverlays.size) {
             "Expected ${request.imageOverlays.size} overlay paths, got ${paths.imageOverlays.size}"
         }
-        return request.imageOverlays.mapIndexed { index, placement -> OverlayInput("${firstInput + index}:v", placement) }
+        return request.imageOverlays.mapIndexed { index, placement ->
+            OverlayInput("${firstInput + index}:v", placement, paths.overlayColours.getOrNull(index))
+        }
     }
 
     /**
@@ -1350,7 +1395,7 @@ class CommandBuilder(fonts: FontProvider) {
 
             // Before sizing: a video is moved to where it starts on the exported video;
             // colours and mirroring are the picture's own.
-            val prepared = mutableListOf<String>()
+            val prepared = colourTag(overlay.colours).toMutableList()
             if (video != null) prepared += fmt("setpts=PTS-STARTPTS+%.3f/TB", placement.startMs.coerceAtLeast(0L) / 1000.0)
             if (placement.adjustsColor) {
                 prepared += fmt(

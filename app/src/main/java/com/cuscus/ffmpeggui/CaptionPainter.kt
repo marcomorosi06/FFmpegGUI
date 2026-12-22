@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui
 
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -69,10 +70,11 @@ internal class CaptionLines(
 
     /**
      * Draws it with the top left of its box at ([left], [top]) of [canvas], [scale] times as
-     * large as it was laid out: the box behind it, its shadow, its outline and its letters.
+     * large as it was laid out: the box behind it, its shadow, its outline and its letters,
+     * their colours (an emoji's own too) changed by [colours].
      */
-    fun draw(canvas: Canvas, left: Float, top: Float, scale: Float, align: TextLineAlign, look: CaptionLook) {
-        val paint = captionPaint(face, fontPixels * scale)
+    fun draw(canvas: Canvas, left: Float, top: Float, scale: Float, align: TextLineAlign, look: CaptionLook, colours: ColorFilter? = null) {
+        val paint = captionPaint(face, fontPixels * scale).apply { colorFilter = colours }
         fun write(dx: Float, dy: Float) {
             lines.forEachIndexed { i, line ->
                 val free = width - advances[i]
@@ -97,7 +99,10 @@ internal class CaptionLines(
         }
         if (look.box) {
             val pad = look.boxPadding * scale
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.boxColor }
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = look.boxColor
+                colorFilter = colours
+            }
             canvas.drawRect(left - pad, top - pad, left + width * scale + pad, top + height * scale + pad, fill)
         }
         val stroke = 2f * look.outline * scale

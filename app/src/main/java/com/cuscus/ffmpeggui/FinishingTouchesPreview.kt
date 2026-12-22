@@ -32,17 +32,17 @@ private const val TAG = "FinishingTouches"
 
 /**
  * The picture drawn with the finishing touches of [color] (read while
- * drawing): [screenPerPixel] screen pixels for a pixel of the footage (the
- * kernel and the blur are sized in the footage's pixels), [frame] the frame
- * shown (the grain is drawn anew for each).
+ * drawing): [screenPerPixel] screen pixels for a pixel of the footage, told how wide
+ * the layer is (the kernel and the blur are sized in the footage's pixels), [frame] the
+ * frame shown (the grain is drawn anew for each).
  */
-internal fun Modifier.finishingTouches(color: () -> ColorSettings, screenPerPixel: () -> Float, frame: () -> Long): Modifier = composed {
+internal fun Modifier.finishingTouches(color: () -> ColorSettings, screenPerPixel: (width: Float) -> Float, frame: () -> Long): Modifier = composed {
     val shaders = remember { TouchShaders() }
     Modifier
         .graphicsLayer {
             val now = color()
             renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && now.hasFinishingTouches && size.width > 0f && size.height > 0f) {
-                touchesEffect(now, screenPerPixel(), frame(), size.width, size.height, shaders)?.asComposeRenderEffect()
+                touchesEffect(now, screenPerPixel(size.width), frame(), size.width, size.height, shaders)?.asComposeRenderEffect()
             } else {
                 null
             }
@@ -67,8 +67,8 @@ private class TouchShaders {
 @RequiresApi(Build.VERSION_CODES.S)
 private fun touchesEffect(color: ColorSettings, screenPerPixel: Float, frame: Long, width: Float, height: Float, shaders: TouchShaders): RenderEffect? {
     val scale = screenPerPixel.coerceIn(MIN_SCREEN_PER_PIXEL, MAX_SCREEN_PER_PIXEL)
-    val sigma = FinishingTouches.blurOnScreen(color, scale)
-    val blur = if (sigma > MIN_SIGMA) RenderEffect.createBlurEffect(sigma, sigma, Shader.TileMode.CLAMP) else null
+    val radius = FinishingTouches.blurRadius(FinishingTouches.blurOnScreen(color, scale))
+    val blur = if (radius > 0f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaders.refused) return blur
     val sharp = FinishingTouches.unsharpAmount(color)
     val angle = FinishingTouches.vignetteAngle(color)
@@ -95,6 +95,7 @@ private fun afterBlur(shaders: TouchShaders, angle: Float, grain: Float, scale: 
     val shader = (shaders.after as? RuntimeShader) ?: newShader(LOOK_SHADER, shaders)?.also { shaders.after = it } ?: return null
     shader.setFloatUniform("size", width, height)
     shader.setFloatUniform("angle", angle)
+    shader.setFloatUniform("crush", FinishingTouches.VIGNETTE_CRUSH)
     shader.setFloatUniform("grain", grain)
     shader.setFloatUniform("speck", scale)
     shader.setFloatUniform("seed", (frame % SEED_PERIOD).toFloat())
@@ -113,8 +114,8 @@ private fun newShader(source: String, shaders: TouchShaders): RuntimeShader? = t
 
 /**
  * unsharp's 5x5 luma kernel: the picture, plus [amount] times its difference
- * from the average of the 25 pixels around it ([tap] screen pixels apart,
- * one pixel of the footage). Below 0 it softens.
+ * from the weighted average of the 25 pixels around it (1 4 6 4 1 each way, [tap]
+ * screen pixels apart, one pixel of the footage). Below 0 it softens.
  */
 private const val SHARPEN_SHADER = """
 uniform shader content;
@@ -124,30 +125,34 @@ uniform float tap;
 
 half luma(half3 c) { return dot(c, half3(0.299, 0.587, 0.114)); }
 
+float weight(int i) { return i == 0 ? 6.0 : ((i == 1 || i == -1) ? 4.0 : 1.0); }
+
 half4 main(float2 p) {
     half4 c = content.eval(p);
-    half sum = 0.0;
+    float sum = 0.0;
     for (int i = -2; i <= 2; i++) {
         for (int j = -2; j <= 2; j++) {
             float2 q = clamp(p + float2(float(i), float(j)) * tap, float2(0.0), size - float2(1.0));
-            sum += luma(content.eval(q).rgb);
+            sum += float(luma(content.eval(q).rgb)) * weight(i) * weight(j);
         }
     }
     half y = luma(c.rgb);
-    half lifted = (y - sum / 25.0) * half(amount);
+    half lifted = (y - half(sum / 256.0)) * half(amount);
     return half4(clamp(c.rgb + lifted, half3(0.0), half3(c.a)), c.a);
 }
 """
 
 /**
- * vignette's falloff, cos(angle x d / dmax)^4 from the middle, then noise's
- * uniform draw on each component, up to [grain] either way, specks one pixel
- * of the footage ([speck] screen pixels), new for each [seed] (frame).
+ * vignette's falloff, cos(angle x d / dmax)^4 from the middle, of the stored brightness (black
+ * is 16 of 255, so what is darkened goes [crush] of the way under it), then noise's uniform
+ * draws, up to [grain] either way: one on the brightness of each pixel of the footage ([speck]
+ * screen pixels) and two on the colour of each two by two, new for each [seed] (frame).
  */
 private const val LOOK_SHADER = """
 uniform shader content;
 uniform float2 size;
 uniform float angle;
+uniform float crush;
 uniform float grain;
 uniform float speck;
 uniform float seed;
@@ -161,19 +166,22 @@ half4 main(float2 p) {
     if (angle > 0.0) {
         float d = clamp(length(p - size * 0.5) / length(size * 0.5), 0.0, 1.0);
         float f = cos(angle * d);
-        c.rgb *= half(f * f * f * f);
+        f = f * f * f * f;
+        c.rgb = clamp(c.rgb * half(f) - half(crush * (1.0 - f)) * c.a, half3(0.0), half3(c.a));
     }
     if (grain > 0.0) {
         float2 cell = floor(p / max(speck, 1.0)) + float2(seed * 7.13, seed * 3.71);
-        half3 n = half3(hash(cell), hash(cell + float2(17.0, 31.0)), hash(cell + float2(53.0, 11.0))) * 2.0 - 1.0;
+        float2 wide = floor(p / max(2.0 * speck, 1.0)) + float2(seed * 7.13, seed * 3.71);
+        float y = hash(cell) * 2.0 - 1.0;
+        float u = hash(wide + float2(17.0, 31.0)) * 2.0 - 1.0;
+        float v = hash(wide + float2(53.0, 11.0)) * 2.0 - 1.0;
+        // From the stored values to RGB (BT.709).
+        half3 n = half3(1.1644 * y + 1.7927 * v, 1.1644 * y - 0.2132 * u - 0.5329 * v, 1.1644 * y + 2.1124 * u);
         c.rgb = clamp(c.rgb + n * half(grain) * c.a, half3(0.0), half3(c.a));
     }
     return c;
 }
 """
-
-/** Below this sigma the blur shows nothing. */
-private const val MIN_SIGMA = 0.05f
 
 /** How small and how large a footage pixel is drawn, at most (a 4K frame in a thumbnail, a tiny one zoomed). */
 private const val MIN_SCREEN_PER_PIXEL = 0.1f

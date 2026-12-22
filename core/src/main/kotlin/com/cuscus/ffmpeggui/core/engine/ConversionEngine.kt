@@ -29,6 +29,7 @@ import com.cuscus.ffmpeggui.core.preview.SubtitleParser
 import com.cuscus.ffmpeggui.core.preview.SubtitleRetimer
 import com.cuscus.ffmpeggui.core.preview.onTimeline
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
+import com.cuscus.ffmpeggui.core.model.VideoHdr
 import com.cuscus.ffmpeggui.core.subtitles.AssSubtitles
 import com.cuscus.ffmpeggui.core.subtitles.FontFacts
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleBlock
@@ -75,6 +76,8 @@ class ConversionEngine(
     private val glyphs: GlyphAtlasSource? = null,
     /** Marks a finished file's whole sound when a dub is heard in it (see SoundSeal); without it only the dub carries the mark. */
     private val soundSealer: SoundSeal.SoundSealer? = null,
+    /** Tells the videos that do not say their colours; without it FFmpeg takes them all for SD ones. */
+    private val colours: ColourProbe? = null,
 ) {
 
     /**
@@ -653,6 +656,15 @@ class ConversionEngine(
             }
         }
 
+        // The videos that do not say their colours (see VideoColours).
+        val drawn = (request.format.hasVideo || request.format.isImage) && concatList == null
+        val inputColours = inputs.mapIndexed { index, path ->
+            request.sources.getOrNull(index)?.takeIf { drawn && !it.isStill && it.hdr == VideoHdr.NONE }?.let { colours?.missingMatrix(path) }
+        }
+        val overlayColours = overlays.mapIndexed { index, path ->
+            request.imageOverlays.getOrNull(index)?.takeIf { drawn && it.video != null }?.let { colours?.missingMatrix(path) }
+        }
+
         // The HDR look's LUT, worked out for its intensity (see HdrVideoLook).
         val hdrLut = request.effects.hdrLook?.let { intensity ->
             session.scratchFile("hdr_look.cube").also { File(it).writeText(HdrVideoLook.cube(intensity)) }
@@ -673,6 +685,8 @@ class ConversionEngine(
                 hdrLut = hdrLut,
                 passLog = passLog,
                 faceMasks = faceMasks,
+                inputColours = inputColours,
+                overlayColours = overlayColours,
             ),
         )
     }

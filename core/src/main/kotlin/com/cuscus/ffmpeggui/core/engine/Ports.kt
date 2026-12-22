@@ -217,6 +217,15 @@ fun interface LoudnessMeter {
     suspend fun integratedLufs(sourceUri: String): Double?
 }
 
+/** Reads which colours a video says it is stored in. */
+fun interface ColourProbe {
+    /**
+     * The matrix the video at [path] (a path FFmpeg can open) has to be read with when it does not
+     * say so itself (see core.command.assumedMatrix); null when it does, or cannot be read.
+     */
+    fun missingMatrix(path: String): String?
+}
+
 /**
  * Draws the video editor's denoise comparison (see
  * [com.cuscus.ffmpeggui.core.preview.DenoiseSample]) with FFmpeg.

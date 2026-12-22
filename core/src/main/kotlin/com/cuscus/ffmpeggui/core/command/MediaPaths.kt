@@ -48,6 +48,10 @@ data class MediaPaths(
     val passLog: String? = null,
     /** One per segment: the files of its faces' mask when it covers faces (see FaceMasks), else null. */
     val faceMasks: List<FaceMaskFiles?> = emptyList(),
+    /** For each input whose file does not say its colours, the matrix to read it with (see [assumedMatrix]); null for the others. */
+    val inputColours: List<String?> = emptyList(),
+    /** The same for each file of [imageOverlays] that is a video. */
+    val overlayColours: List<String?> = emptyList(),
 ) {
     companion object {
         /**

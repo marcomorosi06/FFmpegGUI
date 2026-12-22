@@ -107,9 +107,10 @@ class CommandBuilderTest {
         assertEquals(
             "hflip,transpose=1," +
                 "crop=w=trunc(iw*0.5000/2)*2:h=trunc(ih*0.5000/2)*2:x=trunc(iw*0.2500):y=trunc(ih*0.2500)," +
+                // The colours are the picture's alone: the bars of its canvas stay black.
+                "eq=brightness=0.10:contrast=1.20:saturation=0.80," +
                 "pad=width='ceil(max(iw,ih)/2)*2':height='ceil(max(ih,iw)/2)*2':x='(ow-iw)/2':y='(oh-ih)/2':color=black," +
                 "scale=720:720:force_original_aspect_ratio=increase:force_divisible_by=2," +
-                "eq=brightness=0.10:contrast=1.20:saturation=0.80," +
                 "setpts=0.5000*PTS,fps=30," +
                 // 20 s at 2x is 10 s of output, so the fade-out starts at 8 s.
                 "fade=t=in:st=0:d=1.0,fade=t=out:st=8.000:d=2.0",
@@ -419,7 +420,7 @@ class CommandBuilderTest {
     fun `single frame extraction`() {
         val result = args(request { copy(frameExtraction = FrameExtraction.SingleFrame(5_000)) })
         assertEquals(
-            listOf("-y", "-ss", "00:00:05.000", "-i", "input.mov", "-frames:v", "1", "-q:v", "2", "output.png"),
+            listOf("-y", "-ss", "00:00:05.000", "-i", "input.mov", "-vf", "format=gbrp", "-frames:v", "1", "-q:v", "2", "output.png"),
             result,
         )
     }
@@ -434,7 +435,7 @@ class CommandBuilderTest {
     @Test
     fun `frame sequence over joined footage`() {
         val result = args(request { copy(segments = twoCuts, frameExtraction = FrameExtraction.Sequence(1f)) })
-        assertEquals("[0:v][1:v]concat=n=2:v=1:a=0[vcat];[vcat]fps=1.0000[vout]", result.valueOf("-filter_complex"))
+        assertEquals("[0:v][1:v]concat=n=2:v=1:a=0[vcat];[vcat]fps=1.0000,format=gbrp[vout]", result.valueOf("-filter_complex"))
         assertEquals(listOf("-map", "[vout]", "-q:v", "2", "output_%05d.png"), result.takeLast(5))
     }
 
@@ -452,7 +453,7 @@ class CommandBuilderTest {
     @Test
     fun `frame sequence extraction`() {
         val result = args(request { copy(frameExtraction = FrameExtraction.Sequence(0.2f)) })
-        assertEquals(listOf("-y", "-i", "input.mov", "-vf", "fps=0.2000", "-q:v", "2", "output_%05d.png"), result)
+        assertEquals(listOf("-y", "-i", "input.mov", "-vf", "fps=0.2000,format=gbrp", "-q:v", "2", "output_%05d.png"), result)
     }
 
     @Test
@@ -460,11 +461,11 @@ class CommandBuilderTest {
         val result = args(request {
             copy(format = OutputFormat.JPG, frameExtraction = FrameExtraction.Sequence(24f, 1_500, 4_000), image = ImageEdit(output = ImageOutput(quality = 1f)))
         })
-        assertEquals("trim=start=1.500:end=4.000,setpts=PTS-STARTPTS,fps=24.0000", result.valueOf("-vf"))
+        assertEquals("trim=start=1.500:end=4.000,setpts=PTS-STARTPTS,fps=24.0000,format=gbrp", result.valueOf("-vf"))
         assertEquals(listOf("-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj444p", "output_%05d.jpg"), result.takeLast(7))
         // A WebP's frames are PNGs (FFmpeg writes no WebP here); from the start, up to an end.
         val webp = args(request { copy(format = OutputFormat.WEBP, frameExtraction = FrameExtraction.Sequence(5f, 0, 2_000)) })
-        assertEquals("trim=end=2.000,setpts=PTS-STARTPTS,fps=5.0000", webp.valueOf("-vf"))
+        assertEquals("trim=end=2.000,setpts=PTS-STARTPTS,fps=5.0000,format=gbrp", webp.valueOf("-vf"))
         assertEquals("output_%05d.png", webp.last())
     }
 
@@ -819,7 +820,7 @@ class CommandBuilderTest {
         val graph = args(request).valueOf("-filter_complex")
         assertTrue(
             graph,
-            graph.contains("[1:v]zoompan=z='1+(1.5000-1)*min(on/59,1)':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s=1080x1920:fps=30,vflip,"),
+            graph.contains("[1:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,zoompan=z='1+(1.5000-1)*min(on/59,1)':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s=1080x1920:fps=30,vflip,"),
         )
     }
 

@@ -1568,6 +1568,7 @@ fun ConfigScreen(
                 onStemPremixesNeeded = voice.onPremixesNeeded,
                 subtitleStyle = subtitles.style,
                 subtitleFileStyled = subtitles.fileStyled,
+                subtitleScript = subtitles.fileScript,
                 subtitleFonts = subtitles.fonts,
                 subtitlesEditable = selectedTool == EditorTool.SUBTITLE && !previewFullscreen,
                 onSubtitleStyle = subtitles.onStyle,

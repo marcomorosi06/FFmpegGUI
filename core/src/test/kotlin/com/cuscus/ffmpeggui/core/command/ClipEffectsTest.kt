@@ -214,7 +214,7 @@ class ClipEffectsTest {
                 copy(segments = listOf(fast), frameExtraction = FrameExtraction.Sequence(1f))
             },
         )
-        assertEquals("fps=1.0000", frames.valueOf("-vf"))
+        assertEquals("fps=1.0000,format=gbrp", frames.valueOf("-vf"))
     }
 
     @Test
@@ -245,7 +245,7 @@ class ClipEffectsTest {
         val graph = args.valueOf("-filter_complex")
         assertTrue(graph, graph.contains("anullsrc=r=48000:cl=stereo,atrim=duration=3.000[sa1]"))
         // The picture is fitted into the frame of the first clip.
-        assertTrue(graph, graph.contains("[1:v]scale=1920:1080:force_original_aspect_ratio=decrease"))
+        assertTrue(graph, graph.contains("[1:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,scale=1920:1080:force_original_aspect_ratio=decrease"))
         assertEquals(5_000L, request.expectedOutputDurationMs())
     }
 

@@ -169,6 +169,7 @@ class MainActivity : ComponentActivity() {
                     LocalSystemBars provides systemBars,
                     LocalStillGainMaps provides container.stillGainMaps,
                     LocalDenoiseSampler provides container.denoiseSampler,
+                    LocalAssPictures provides container.assPictures,
                     LocalAudioDenoiseSampler provides container.audioDenoiseSampler,
                 ) {
                 // The window as the screens get it (inside the system bars and a camera's
@@ -289,6 +290,7 @@ class MainActivity : ComponentActivity() {
                     // Data the live preview needs beyond the settings themselves
                     val subtitleCues by vm.subtitleCues.collectAsState()
                     val subtitleFileStyled by vm.subtitleFileStyled.collectAsState()
+                    val subtitleScript by vm.subtitleScript.collectAsState()
                     // Subtitles made from what is said: where the run is, the words it found so far.
                     val speech by vm.speech.collectAsState()
                     val liveWords by vm.liveWords.collectAsState()
@@ -1117,6 +1119,7 @@ class MainActivity : ComponentActivity() {
                                         fileName = s.subtitleName,
                                         fileCues = subtitleCues,
                                         fileStyled = subtitleFileStyled,
+                                        fileScript = subtitleScript,
                                         words = s.spokenWords,
                                         liveWords = liveWords,
                                         style = s.subtitleStyle,

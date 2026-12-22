@@ -15,6 +15,7 @@ import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
 import com.cuscus.ffmpeggui.core.preview.StemBundle
 import com.cuscus.ffmpeggui.core.preview.StemPremix
 import com.cuscus.ffmpeggui.core.preview.SubtitleCue
+import com.cuscus.ffmpeggui.core.preview.SubtitleRetimer
 import com.cuscus.ffmpeggui.core.preview.decibelsToVolume
 import com.cuscus.ffmpeggui.core.preview.normalizationGainDb
 import com.cuscus.ffmpeggui.core.preview.onTimeline
@@ -91,18 +92,22 @@ fun previewClipLevels(clips: List<Clip>, sources: List<EditorSource>, silenced: 
  * that footage sits in [clips] - the same re-timing the export applies, each
  * clip's own speed and direction included.
  */
-fun List<SubtitleCue>.followingClips(clips: List<Clip>, reversed: Boolean): List<SubtitleCue> {
-    val mainFile = 0
-    val otherFile = 1
-    val segments = clips.map { clip ->
-        Segment(
-            source = if (clip.sourceId == EditorSource.MAIN_ID) mainFile else otherFile,
-            startMs = clip.startMs,
-            endMs = clip.endMs,
-            effects = clip.effects,
-        )
-    }
-    return onTimeline(segments, mainFile, reversed)
+fun List<SubtitleCue>.followingClips(clips: List<Clip>, reversed: Boolean): List<SubtitleCue> =
+    onTimeline(clips.asSegments(), MAIN_FILE, reversed)
+
+/** The SubStation Alpha [script] of the project's main file with its lines placed the same way; null when none is left. */
+fun scriptFollowingClips(script: String, clips: List<Clip>, reversed: Boolean): String? =
+    SubtitleRetimer().retime(script, clips.asSegments(), MAIN_FILE, reversed)?.content
+
+private const val MAIN_FILE = 0
+
+private fun List<Clip>.asSegments(): List<Segment> = map { clip ->
+    Segment(
+        source = if (clip.sourceId == EditorSource.MAIN_ID) MAIN_FILE else MAIN_FILE + 1,
+        startMs = clip.startMs,
+        endMs = clip.endMs,
+        effects = clip.effects,
+    )
 }
 
 /**

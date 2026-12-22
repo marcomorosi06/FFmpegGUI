@@ -335,6 +335,13 @@ float3 colourful(float3 c, float s) {
 }
 
 float3 lighten(float3 c, float a) { return c + (1.0 - c) * a; }
+
+// eq and noise work on the stored brightness, 16 to 235 of 255: the same amounts are 255 / 219 as
+// much on the picture, and contrast turns about 128.
+float3 eq(float3 c, float contrast, float brightness) { return (c - 0.51142) * contrast + 0.51142 + brightness * 1.16438; }
+float3 speckled(float3 c, float2 p, float strength) {
+    return clamp(c, 0.0, 1.0) + (grain(p, floor(uTime * 30.0)) - 0.5) * strength / 219.0;
+}
 """.trimIndent()
 
 private val SHADER_MAIN = """
@@ -360,7 +367,7 @@ private fun lookBody(look: PictureLook): String = when (look) {
     PictureLook.BLACK_WHITE -> """
         float3 look(float2 p) {
             float y = dot(px(p), Y601);
-            return float3((y - 0.5) * (1.0 + 0.12 * uAmount) + 0.5);
+            return eq(float3(y), 1.0 + 0.12 * uAmount, 0.0);
         }
     """
 
@@ -375,11 +382,13 @@ private fun lookBody(look: PictureLook): String = when (look) {
             float3 c = px(p);
             float3 s = float3(dot(c, float3(0.393, 0.769, 0.189)), dot(c, float3(0.349, 0.686, 0.168)), dot(c, float3(0.272, 0.534, 0.131)));
             float m = fract(uTime / 2.0);
-            s += uAmount * (0.025 * sin(6.2831853 * 12.0 * m) + 0.015 * sin(6.2831853 * 7.0 * m + 1.0));
-            s += (grain(p, floor(uTime * 30.0)) - 0.5) * min(100.0, 16.0 * uAmount) / 255.0;
+            s = eq(clamp(s, 0.0, 1.0), 1.0, uAmount * (0.025 * sin(6.2831853 * 12.0 * m) + 0.015 * sin(6.2831853 * 7.0 * m + 1.0)));
+            s = speckled(s, p, min(100.0, 16.0 * uAmount));
             float d = min(length(p - uSize * 0.5) / length(uSize * 0.5), 1.0);
             float v = cos(min(1.4, 0.75 * uAmount) * d);
-            s *= v * v * v * v;
+            v = v * v * v * v;
+            // Of the stored brightness, whose black is 16: a little under black where it darkens.
+            s = clamp(s * v - 0.07306 * (1.0 - v), 0.0, 1.0);
             float n = floor(m * 12.0);
             float w = max(2.0, floor(uSize.x / 1280.0 + 0.5) * 2.0);
             s = scratch(s, p, n, 0.0, w);
@@ -403,8 +412,8 @@ private fun lookBody(look: PictureLook): String = when (look) {
             float g = max(0.5, 1.2 * sc);
             float3 c = float3(blurred(p + float2(r, 0.0), g).r, blurred(p, g).g, blurred(p - float2(r, 0.0), g).b);
             c = colourful(c, 1.0 + 0.35 * uAmount);
-            c = (c - 0.5) * 1.06 + 0.5 + 0.02;
-            c += (grain(p, floor(uTime * 30.0)) - 0.5) * min(100.0, 10.0 * uAmount) / 255.0;
+            c = eq(c, 1.06, 0.02);
+            c = speckled(c, p, min(100.0, 10.0 * uAmount));
             float lines = max(2.0, floor(uSize.y / 360.0 + 0.5));
             if (mod(floor(p.y), lines) < 1.0) c *= 0.78;
             float bh = 0.07 * uSize.y;
@@ -441,11 +450,11 @@ private fun lookBody(look: PictureLook): String = when (look) {
     PictureLook.TV_STATIC -> """
         float3 look(float2 p) {
             float3 c = colourful(px(p), 0.5);
-            c = (c - 0.5) * 0.95 + 0.5;
+            c = eq(c, 0.95, 0.0);
             float m = fract(uTime / 2.0);
             float n = floor(m * 16.0);
-            if (h1(n + 3.0) < min(0.9, 0.15 * uAmount)) c = (c - 0.5) * 0.35 + 0.5 + 0.08;
-            c += (grain(p, floor(uTime * 30.0)) - 0.5) * min(100.0, 55.0 * uAmount) / 255.0;
+            if (h1(n + 3.0) < min(0.9, 0.15 * uAmount)) c = eq(clamp(c, 0.0, 1.0), 0.35, 0.08);
+            c = speckled(c, p, min(100.0, 55.0 * uAmount));
             float lines = max(2.0, floor(uSize.y / 240.0 + 0.5));
             if (mod(floor(p.y), lines) < 1.0) c *= 0.82;
             float bh = 0.12 * uSize.y;
@@ -490,7 +499,7 @@ private fun lookBody(look: PictureLook): String = when (look) {
     PictureLook.STROBE -> """
         float3 look(float2 p) {
             float b = min(1.0, 0.45 * uAmount) * pow(max(0.0, cos(6.2831853 * fract(uTime / 0.5))), 8.0);
-            return (px(p) - 0.5) * 1.08 + 0.5 + b;
+            return eq(px(p), 1.08, b);
         }
     """
 
@@ -527,8 +536,9 @@ private fun lookBody(look: PictureLook): String = when (look) {
                 }
             }
             blur /= total;
+            // The screen of the stored brightness (black is 16 of 255).
             float y = dot(c, Y601);
-            return c + min(1.0, 0.55 * uAmount) * (blur - y * blur);
+            return c + min(1.0, 0.55 * uAmount) * (blur + 0.07306) * (0.93725 - 0.85882 * y);
         }
     """
 }.trimIndent()

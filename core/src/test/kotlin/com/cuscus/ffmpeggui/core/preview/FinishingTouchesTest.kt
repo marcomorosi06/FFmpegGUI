@@ -15,9 +15,16 @@ class FinishingTouchesTest {
         assertEquals(1.5f, FinishingTouches.unsharpAmount(ColorSettings(sharpness = 1f)), 1e-6f)
         assertEquals(-0.75f, FinishingTouches.unsharpAmount(ColorSettings(sharpness = -0.5f)), 1e-6f)
         assertEquals((PI / 5).toFloat(), FinishingTouches.vignetteAngle(ColorSettings(vignette = 0.5f)), 1e-5f)
-        assertEquals(12f / 255f, FinishingTouches.grainAmplitude(ColorSettings(filmGrain = 12.7f)), 1e-6f)
+        // noise draws half its strength either way.
+        assertEquals(6f / 255f, FinishingTouches.grainAmplitude(ColorSettings(filmGrain = 12.7f)), 1e-6f)
         // Five pixels of sigma on footage shown at half its size are two and a half on screen.
         assertEquals(2.5f, FinishingTouches.blurOnScreen(ColorSettings(gaussianBlur = 5f), 0.5f), 1e-6f)
+    }
+
+    @Test
+    fun `Android is told the radius that blurs as much as gblur`() {
+        for (sigma in listOf(1f, 5f, 20f)) assertEquals(sigma, 0.57735f * FinishingTouches.blurRadius(sigma) + 0.5f, 1e-4f)
+        assertEquals(0f, FinishingTouches.blurRadius(0.1f), 0f)
     }
 
     @Test

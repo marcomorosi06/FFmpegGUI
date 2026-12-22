@@ -398,6 +398,10 @@ class ConversionViewModel(
 
     /** False for a SubStation Alpha file, which keeps its own look (the style does not apply to it). */
     val subtitleFileStyled: StateFlow<Boolean> = _subtitleFileStyled.asStateFlow()
+    private val _subtitleScript = MutableStateFlow<String?>(null)
+
+    /** The subtitle file's text when it is a SubStation Alpha script, for the preview to have FFmpeg draw it. */
+    val subtitleScript: StateFlow<String?> = _subtitleScript.asStateFlow()
 
     private val _speech = MutableStateFlow<SpeechStatus>(SpeechStatus.Idle)
 
@@ -615,6 +619,7 @@ class ConversionViewModel(
         _inputFileName.value = name ?: mediaProbe.displayName(uri.toString()) ?: DEFAULT_INPUT_NAME
         _mediaInfo.value = null
         _subtitleCues.value = emptyList()
+        _subtitleScript.value = null
         _sourceLoudnessLufs.value = null
         loudnessMeasurement?.cancel()
         loudnessMeasurement = null
@@ -3027,6 +3032,7 @@ class ConversionViewModel(
     /** Reads the lines of the subtitle file for the live preview. */
     private fun loadSubtitleCues(uri: Uri?) {
         _subtitleCues.value = emptyList()
+        _subtitleScript.value = null
         if (uri == null) return
         viewModelScope.launch(ioDispatcher) {
             val text = textReader.readText(uri.toString(), MAX_SUBTITLE_BYTES)
@@ -3034,6 +3040,7 @@ class ConversionViewModel(
             // Ignore the result if another file was picked in the meantime.
             if (_settings.value.subtitleUri == uri) {
                 _subtitleFileStyled.value = text == null || !SubtitleRetimer.isAss(text)
+                _subtitleScript.value = text?.takeIf { SubtitleRetimer.isAss(it) }
                 _subtitleCues.value = cues
             }
         }
@@ -3421,6 +3428,7 @@ class ConversionViewModel(
         val sourceLoudness: Double?,
         val subtitleCues: List<SubtitleCue>,
         val subtitleFileStyled: Boolean,
+        val subtitleScript: String?,
         val projectId: String?,
         val projectTouched: Boolean,
         val step: StackStep,
@@ -3678,6 +3686,7 @@ class ConversionViewModel(
             sourceLoudness = _sourceLoudnessLufs.value,
             subtitleCues = _subtitleCues.value,
             subtitleFileStyled = _subtitleFileStyled.value,
+            subtitleScript = _subtitleScript.value,
             projectId = projectId,
             projectTouched = projectTouched,
             step = here,
@@ -4248,6 +4257,7 @@ class ConversionViewModel(
         _sourceLoudnessLufs.value = frame.sourceLoudness
         _subtitleCues.value = frame.subtitleCues
         _subtitleFileStyled.value = frame.subtitleFileStyled
+        _subtitleScript.value = frame.subtitleScript
         _settings.value = frame.settings
         projectId = frame.projectId
         projectTouched = frame.projectTouched

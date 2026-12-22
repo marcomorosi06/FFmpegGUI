@@ -86,6 +86,10 @@ class AppContainer(
     }
 
     /** The sound's denoise heard before and after, written by FFmpeg with the export's own filter. */
+    val assPictures: com.cuscus.ffmpeggui.media.FfmpegAssPictures by lazy {
+        com.cuscus.ffmpeggui.media.FfmpegAssPictures(appContext, ffmpegExecutor)
+    }
+
     val audioDenoiseSampler: com.cuscus.ffmpeggui.core.engine.AudioDenoiseSampler by lazy {
         com.cuscus.ffmpeggui.media.FfmpegAudioDenoiseSampler(appContext, ffmpegExecutor)
     }
@@ -227,6 +231,7 @@ class AppContainer(
             fonts = fontProvider,
             hdrMaker = AndroidHdrPictureMaker(stillGainMaps),
             glyphs = glyphAtlas,
+            colours = com.cuscus.ffmpeggui.media.FfmpegColourProbe(),
             // A dub's export gets AudioSeal's mark on its whole sound (the models load only then).
             soundSealer = object : com.cuscus.ffmpeggui.core.provenance.SoundSeal.SoundSealer {
                 override suspend fun seal(input: java.io.File, output: java.io.File, onProgress: (Float) -> Unit) =

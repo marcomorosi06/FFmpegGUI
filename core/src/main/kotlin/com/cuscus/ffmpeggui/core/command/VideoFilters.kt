@@ -169,6 +169,11 @@ internal class VideoFilters(private val fonts: FontProvider) {
         }
         filters += denoise(effects.color)
         filters += geometry(effects)
+        // Its colours, touches and key on the picture itself, before its canvas and its size: the bars
+        // around it stay black, and a blur or a grain is as strong whatever size is asked for, as on
+        // the preview.
+        filters += color(effects.color)
+        effects.key?.let { filters += keyOverBackground(it, "kw") }
         val placement = effects.placement?.takeUnless { it.isNeutral }
         if (placement == null) {
             canvasFilter(request.canvas, request.canvasFit)?.let { filters += it }
@@ -187,9 +192,6 @@ internal class VideoFilters(private val fonts: FontProvider) {
                 filters += "scale=$side:$side:force_original_aspect_ratio=increase:force_divisible_by=2"
             }
         }
-
-        filters += color(effects.color)
-        effects.key?.let { filters += keyOverBackground(it, "kw") }
 
         // The file handed over here is already re-timed to the edited sequence (see
         // SubtitleRetimer), so it lines up with this point of the chain as it is.
