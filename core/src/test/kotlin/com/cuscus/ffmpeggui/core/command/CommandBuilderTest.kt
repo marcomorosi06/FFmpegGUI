@@ -149,7 +149,7 @@ class CommandBuilderTest {
         assertEquals(
             "drawtext=fontfile='/fonts/Bold.ttf'" +
                 """:text='it\'\''s 5\:00 (100\\%)'""" +
-                ":fontcolor=0x00FF00:fontsize=h*0.0500:x=(w-tw)*0.5000:y=(h-th)*0.5000",
+                ":ft_load_flags=no_hinting:fontcolor=0x00FF00:fontsize=h*0.0500:x=(w-tw)*0.5000:y=(h-th)*0.5000",
             result.valueOf("-vf"),
         )
     }

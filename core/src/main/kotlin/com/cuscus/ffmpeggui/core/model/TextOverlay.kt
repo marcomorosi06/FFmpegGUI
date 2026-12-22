@@ -108,9 +108,15 @@ data class TextOverlay(
      * a text by the letters of its first and last lines, and needs some there).
      */
     val laidText: String
-        get() = if (text.none { it == '\n' || it == '\r' }) text else {
-            text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
-                .dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }.joinToString("\n")
+        get() = if (text.none { it.isISOControl() || it == LINE_SEPARATOR || it == PARAGRAPH_SEPARATOR }) text else {
+            buildString {
+                for (c in text.replace("\r\n", "\n")) when {
+                    c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C' || c == '\u0085' || c == LINE_SEPARATOR || c == PARAGRAPH_SEPARATOR -> append('\n')
+                    // A tab is as wide as each side likes: four spaces are not.
+                    c == '\t' -> append("    ")
+                    !c.isISOControl() -> append(c)
+                }
+            }.split('\n').dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }.joinToString("\n")
         }
 
     /** Its words on one line, for a label. */
@@ -121,6 +127,12 @@ data class TextOverlay(
 
     /** Drawn as a layer of its own (turned, blended or stretched), rather than straight on the frame. */
     val layered: Boolean get() = blend != LayerBlend.NORMAL || abs(rotationDegrees % 360f) > 0.01f || laidStretch != 1f
+
+    private companion object {
+        /** Unicode's own line breaks, pasted from other programs. */
+        const val LINE_SEPARATOR = '\u2028'
+        const val PARAGRAPH_SEPARATOR = '\u2029'
+    }
 }
 
 /** How the lines of a caption are lined up with each other (drawtext's text_align). */

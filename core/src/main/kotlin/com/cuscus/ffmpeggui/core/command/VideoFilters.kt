@@ -442,6 +442,8 @@ internal class VideoFilters(private val fonts: FontProvider) {
         var filter = "drawtext=fontfile=${filterOptionValue(font)}" +
             ":text=${drawtextValue(overlay.laidText)}" +
             alignOption(overlay) +
+            // The outlines as the font draws them, not fitted to the pixels: Android fits none either.
+            ":ft_load_flags=no_hinting" +
             ":fontcolor=$color" +
             extra
         val move = if (shift > 0) "+$shift" else ""

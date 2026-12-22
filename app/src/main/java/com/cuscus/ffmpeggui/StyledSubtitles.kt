@@ -45,9 +45,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -67,37 +66,26 @@ import kotlin.math.roundToInt
 val LocalExportFonts = staticCompositionLocalOf<SubtitleFonts?> { null }
 
 /**
- * The family of [font] as the export draws it: its very file (the bold one for
- * [bold] when there is one, else the regular one, made bold as the export does).
+ * The family of [font] as the export draws it: its very file, the bold one for [bold], with
+ * nothing made up on top (see SystemFontProvider: there is a bold file for every font).
  * The system default while the fonts are not known.
  */
 @Composable
-internal fun rememberExportFont(font: TextFont, bold: Boolean): FontFamily {
-    val fonts = LocalExportFonts.current ?: return FontFamily.Default
-    return remember(fonts, font, bold) {
-        val file = fonts.file(font, bold)
-        if (file.isFile) {
-            FontFamily(Font(file, weight = if (bold && file != fonts.file(font, false)) FontWeight.Bold else FontWeight.Normal))
-        } else {
-            FontFamily.Default
-        }
-    }
-}
+internal fun rememberExportFont(font: TextFont, bold: Boolean): FontFamily = rememberCaptionFont(font, bold, null)
 
 /**
  * The family a caption is drawn with: the font file the user added while it can
  * be read (as the export does, see FontProvider.customFontPath), else the file
- * of its family (see [rememberExportFont]).
+ * of its family.
  */
 @Composable
 internal fun rememberCaptionFont(font: TextFont, bold: Boolean, fontFile: String?): FontFamily {
-    val family = rememberExportFont(font, bold)
-    if (fontFile == null) return family
-    val own = remember(fontFile) {
-        java.io.File(fontFile).takeIf { it.isFile && it.canRead() }?.let { runCatching { FontFamily(Font(it)) }.getOrNull() }
-    }
-    return own ?: family
+    val fonts = LocalExportFonts.current ?: return FontFamily.Default
+    return remember(fonts, font, bold, fontFile) { familyOf(fonts.typeface(font, bold, fontFile)) }
 }
+
+/** [face] and nothing else: Compose neither thickens it nor moves it along its weights. */
+private fun familyOf(face: android.graphics.Typeface): FontFamily = FontFamily(androidx.compose.ui.text.font.Typeface(face))
 
 /*
  * Styled subtitles on the preview, drawn as libass will burn them (see
@@ -148,7 +136,7 @@ internal fun StyledSubtitleLayer(
         onDispose { scene?.unregister(SUBTITLES_SNAP_ID) }
     }
     val family = remember(font?.file) {
-        font?.let { FontFamily(Font(it.file, weight = if (it.facts.weight >= BOLD_WEIGHT) FontWeight.Bold else FontWeight.Normal)) } ?: FontFamily.SansSerif
+        font?.let { runCatching { android.graphics.Typeface.Builder(it.file).build() }.getOrNull() }?.let(::familyOf) ?: FontFamily.SansSerif
     }
     val emPerSize = font?.facts?.emPerSize ?: SubtitleLayout.EM_PER_SIZE
     val baselinePerSize = font?.facts?.baselinePerSize ?: DEFAULT_BASELINE
@@ -180,9 +168,12 @@ internal fun StyledSubtitleLayer(
             val textStyle = TextStyle(
                 fontFamily = family,
                 fontSize = with(density) { emPx.toSp() },
-                fontWeight = if (style.bold) FontWeight.Bold else FontWeight.Normal,
+                // The file is the bold one already when the style is bold.
+                fontSynthesis = FontSynthesis.None,
                 color = Color(style.textColor),
                 letterSpacing = 0.sp,
+                // libass lays the letters by their widths alone.
+                fontFeatureSettings = NO_KERNING,
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             )
 
@@ -387,7 +378,8 @@ private fun lineText(line: List<CueWord>, first: Int, lit: IntRange, litColor: C
     }
 }
 
-private const val BOLD_WEIGHT = 600
+/** libass lays its letters by their widths alone, unless a script asks for more: so does its preview. */
+private const val NO_KERNING = "'kern' 0"
 
 /** Where the baseline sits in a line when the font is not known (Roboto's). */
 private const val DEFAULT_BASELINE = 0.795f

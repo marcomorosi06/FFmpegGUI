@@ -38,6 +38,8 @@ class FfmpegGuiApp : Application() {
         )
         // The effects' index (a small file); their copies are made below, off the main thread.
         EffectLibrary.init(this)
+        // First of all: a caption's font is wanted as soon as an editor opens.
+        thread(name = "fonts", isDaemon = true) { container.warmFonts() }
         // Whatever an earlier run left in the cache is of no use any more.
         thread(name = "cache-sweep", isDaemon = true, priority = Thread.MIN_PRIORITY) {
             EffectLibrary.ensureAll()

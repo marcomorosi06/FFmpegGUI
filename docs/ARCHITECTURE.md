@@ -1375,7 +1375,8 @@ the export lives in `:core`, package `preview`, and is unit tested:
 | speed (clip and whole)      | player rate changes from clip to clip, pitch preserved like `atempo`   |
 | reverse (clip and whole)    | the clip's part reversed by FFmpeg, picture and sound, played forwards in its place (see below); until it is made the paused player is stepped backwards, silent |
 | fades (clip and whole)      | black layers + audio volume, same ramps as `fade`/`afade`, chained as they are (`fadeLevel`); like the export and the sliders, a fade lasts at most as long as what it fades, in whole tenths (`fadeLength`), so one set before a trim or a speed change fades all of it |
-| text, image overlays        | Compose layers using the export's position and size rules, shown during their windows of the output clock with the same opacity and fade ramps; an overlay's own colour matrix, turn (a layout that reports the turned box, as the export places it) and mirrors |
+| text overlays               | drawn by a port of drawtext, in the exported frame's pixels (see "Drawn once") |
+| image overlays              | Compose layers using the export's position and size rules, shown during their windows of the output clock with the same opacity and fade ramps; an overlay's own colour matrix, turn (a layout that reports the turned box, as the export places it) and mirrors |
 | video overlays              | a silent player per video on a `TextureView`, driven to the output clock every 50 ms (loaded 1 s before it shows); its sound plays as a placed sound |
 | still motion (Ken Burns)    | the still is scaled and shifted with the clip's progress, the same curve as `zoompan` |
 | subtitles                   | cues parsed by `SubtitleParser`, moved with their footage like the export; styled ones (spoken, or .srt) drawn as libass will (see "Smart subtitles") |
@@ -1813,10 +1814,28 @@ word longer than a line breaks between two letters. The .srt keeps the words as 
 than one; kept in the project only when not the centre). That is within its own
 box: where the box lies is still (x, y). Both sides draw `laidText`: line breaks
 made plain, without the empty lines around the words, since drawtext measures a
-text from the letters of its first line to those of its last. The preview lays
-it the same way (`CaptionLayout.kt`): never broken by Compose, as drawtext never
-breaks one, its lines the font's line height apart, its box cut to its letters
-(`trimmedToInk`). The Edit panel has the words alone; the size, how the
+text from the letters of its first line to those of its last. Tabs become four
+spaces and other programs' line breaks plain ones, since each side takes them its own way.
+
+**Drawn once** (`CaptionPainter.kt`). A caption on the preview is not a Compose text: it is
+drawn by `CaptionLines`, which repeats drawtext's sums in pixels of the exported frame
+(`ExportSource.heightAt`): the font a whole number of pixels high, the box from the top of
+the highest letter of the first line to the bottom of the lowest of the last, the
+lines the font's rounded line height apart, the outline, shadow and box whole pixels, a sharp
+shadow taken of the letters with their outline; then all of it brought to the preview's
+size. Compose's own text had the theme's letter spacing, whole layout pixels and a bold
+of its own making. drawtext is told not to hint (`ft_load_flags=no_hinting`), as Android does not.
+
+**What drawtext cannot draw.** drawtext has one font and no other to turn to, no
+colour, and shapes joined scripts its own way: an emoji, or Chinese or Arabic in Roboto, came
+out as boxes. `drawtextDraws` (`core/text/CaptionPicture.kt`, tested) tells such a caption by its
+characters and the font's own; for the export `CaptionPictures` has the preview's painter
+draw it into a PNG and lays that in its place, as a picture overlay with the same times,
+fades, blend and layer. One that stands still is a see-through picture of the whole frame, so nothing
+is rounded; one that moves follows the keyframes as `CaptionPicture` turns them into a
+picture's. Not for a command written by hand, which names its own files.
+
+The Edit panel has the words alone; the size, how the
 lines are lined up and whether they wrap are in Style, with the font; tapping a selected caption opens it. The grips lie on a frame
 round the letters that keeps them apart on a small text (`selectionFrame`), and
 the nine places of the Position panel are laid as they lie on the frame.
@@ -3336,7 +3355,18 @@ burnt in where subtitle files are, before the speed change.
 mono, typewriter, handwriting, casual, small caps), each one of the fonts AOSP
 ships in `/system/fonts` (`SystemFontProvider`; a phone without one falls back
 to the default font). drawtext, libass and the preview all draw from the same
-file (`LocalExportFonts`).
+file (`LocalExportFonts`), and nothing is made up on top of it: neither Compose's false bold
+nor Android's own weights of a variable font.
+
+**There is always a bold file** (`core/font/BoldFont`, tested). Since Android 12 the
+system's Roboto is one variable file with no `Roboto-Bold.ttf` beside it; drawtext opens it
+at its default weight, so a bold caption was exported regular while Android thickened it on the
+preview. `SystemFontProvider` takes the phone's bold of the same family when there is one, else
+makes it, once, in the app's own storage: the outlines moved by the font's `gvar` (and `avar`)
+to weight 700, written as a plain TrueType file (compared with fontTools' instancer on six fonts: at
+most one unit off, by rounding). A font with no weights at all gets thicker strokes in its file. A
+regular font whose default is another weight is made at 400 the same way. libass finds the
+made file beside the regular one by its family and weight.
 
 **A caption's look and own font.** A caption can have an outline, a shadow
 and a box behind it (`TextLook`, sizes as fractions of the font size, colours
@@ -3344,9 +3374,8 @@ ARGB). drawtext takes them in whole pixels (`borderw`, `shadowx`/`shadowy`,
 `box`/`boxborderw`, colours as `0xRRGGBB@alpha`), so `VideoFilters.lookOptions`
 works them out for the caption's starting size on the frame it lands on (the
 clip's frame, the whole video's at the output height, the picture or its
-canvas; 1080 when not known); the preview (`TextOverlaysLayer`) draws the box,
-then the shadow, the outline (a stroke twice as wide) and the letters at that
-same size. A font the user added (.ttf, .otf) is copied into the app
+canvas; 1080 when not known); the preview (`CaptionLook`) takes them in the
+same whole pixels. A font the user added (.ttf, .otf) is copied into the app
 (`CaptionFonts`, checked with `Typeface.Builder`) and kept as the caption's
 `fontFile`; `FontProvider.customFontPath` gives it to drawtext while it can be
 read, else the caption's family is used, and the preview does the same. Such a

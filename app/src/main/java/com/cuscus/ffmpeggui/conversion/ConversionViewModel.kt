@@ -219,6 +219,8 @@ class ConversionViewModel(
     private val stemPremixer: com.cuscus.ffmpeggui.core.engine.StemPremixer? = null,
     /** Renders what an editor stacked on another applies (see core.stack); null: no stack. */
     private val nestedRenderer: com.cuscus.ffmpeggui.core.stack.NestedRenderer? = null,
+    /** Makes the captions FFmpeg cannot draw into pictures for an export; null: they are left to it. */
+    private val captionPictures: CaptionPictures? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -3275,10 +3277,16 @@ class ConversionViewModel(
         // Text art: only what its editor shows (no drawing, captions, stickers or canvas), and always
         // the command the app makes (its PNG is written as text after it).
         val drawing = if (format.isImage && !format.isTextArt && marked.imageEdit.strokes.isNotEmpty()) renderDrawing(marked) else null
+        // The captions FFmpeg cannot draw as the preview does (emoji, other scripts), made into pictures.
+        var captions = emptyList<String>()
         val settings = when {
             format.isTextArt -> marked.forTextArt()
             format.isImage && drawing == null -> marked.copy(imageEdit = marked.imageEdit.copy(strokes = emptyList()))
             else -> marked
+        }.let { ready ->
+            val drawn = captionPictures?.draw(ready, format, inputName)
+            captions = drawn?.pictures.orEmpty()
+            drawn?.settings ?: ready
         }
         val footage = settings.footage()
         val job = ConversionJob(
@@ -3311,6 +3319,7 @@ class ConversionViewModel(
             }
         } finally {
             drawing?.let(scratch::discard)
+            captions.forEach(scratch::discard)
         }
         // Already on the IO dispatcher: the copies run here, before the screen says done.
         val copiedTo = if (outcome is ConversionOutcome.Success && saveCopies()) publicCopies(outcome.outputPath) else null
@@ -3749,12 +3758,14 @@ class ConversionViewModel(
                 _nestedApply.value = NestedApply.Failed(problem)
                 return@launch
             }
+            val drawn = captionPictures?.draw(marked, format, childName)
+            val settings = drawn?.settings ?: marked
             val result = try {
-                val footage = marked.footage()
+                val footage = settings.footage()
                 val job = ConversionJob(
-                    request = marked.toRequest(format, childName, footage).withEncoders(hardwareEncoder(), cpuSpeed()),
-                    sources = marked.toSources(footage, format, null),
-                    mode = marked.commandMode(format),
+                    request = settings.toRequest(format, childName, footage).withEncoders(hardwareEncoder(), cpuSpeed()),
+                    sources = settings.toSources(footage, format, null),
+                    mode = settings.commandMode(format),
                 )
                 // The sound's own render, then laying it back: most of the time is the first.
                 val share = if (sound) RENDER_SHARE else 1f
@@ -3772,6 +3783,8 @@ class ConversionViewModel(
             } catch (e: Exception) {
                 android.util.Log.w("ConversionViewModel", "Could not apply the nested editor", e)
                 null
+            } finally {
+                drawn?.pictures?.forEach(scratch::discard)
             }
             // What was made, looked at: how long it is and its shape decide how it is laid.
             val info = result?.let { mediaProbe.describe(it) }
@@ -4918,6 +4931,7 @@ class ConversionViewModel(
                     soundReverser = container.soundReverser,
                     stemPremixer = container.stemPremixer,
                     nestedRenderer = container.nestedRenderer,
+                    captionPictures = container.captionPictures,
                 )
             }
         }

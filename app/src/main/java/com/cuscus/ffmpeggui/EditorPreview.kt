@@ -3,13 +3,9 @@
 package com.cuscus.ffmpeggui
 
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.text.font.FontSynthesis
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.IntOffset
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import android.net.Uri
 import androidx.compose.foundation.Canvas
@@ -35,6 +31,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -46,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.cuscus.ffmpeggui.core.model.ImagePlacement
 import com.cuscus.ffmpeggui.core.model.PictureStretch
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -105,7 +102,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -128,7 +124,6 @@ import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.FrameExtractionMode
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.Rotation
-import com.cuscus.ffmpeggui.core.model.TextLineAlign
 import com.cuscus.ffmpeggui.core.model.TextOverlay
 import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
@@ -328,6 +323,8 @@ fun PreviewContainer(
     frameExtractionTimecode: String,
     /** The text or picture selected on the timeline: it can be dragged and resized on the picture. */
     selectedOverlayId: String?,
+    /** How many pixels high the exported video is (0: not known yet): its captions are laid out in its own pixels. */
+    exportHeight: Int = 0,
     /** The picture alone, edge to edge: no badges over it, its corners square (full screen). */
     bare: Boolean = false,
     /** Changes a caption; the key groups a drag into one undo step. */
@@ -1012,6 +1009,7 @@ fun PreviewContainer(
                             playing = { playback.isPlaying.value },
                             fadeLevel = { snapshot.value.fadeLevel },
                             scene = wholeScene,
+                            exportHeight = exportHeight,
                         )
                     }
                 }
@@ -1245,6 +1243,8 @@ private fun ClipPicture(
                     onEditText = onEditText,
                     playing = playing,
                     fadeLevel = fadeLevel,
+                    // The clip's own frame: its footage, turned and cropped.
+                    exportHeight = if (shown.ratio > 0f) (shown.pixelsAcross / shown.ratio).roundToInt() else 0,
                 )
             }
         }
@@ -1278,6 +1278,8 @@ internal fun BoxScope.StackedOverlays(
     pictures: Map<String, android.graphics.Bitmap> = emptyMap(),
     /** The selected caption was tapped again: its words are edited. */
     onEditText: ((String) -> Unit)? = null,
+    /** How many pixels high this frame is in the export (0: not known), for its captions. */
+    exportHeight: Int = 0,
 ) {
     // What the layers list hides (its eye) is not drawn, in either editor.
     val shownTexts = remember(texts) { texts.filterNot { it.hidden } }
@@ -1305,6 +1307,7 @@ internal fun BoxScope.StackedOverlays(
                     editableId = selectedOverlayId,
                     canvasWidth = canvasWidth,
                     canvasHeight = canvasHeight,
+                    exportHeight = exportHeight,
                     colorMatrix = colorMatrix,
                     outputMs = outputMs,
                     onUpdate = onUpdateText,
@@ -1736,6 +1739,8 @@ internal fun BoxScope.TextOverlaysLayer(
     editableId: String?,
     canvasWidth: Float,
     canvasHeight: Float,
+    /** How many pixels high the frame is in the export (0: not known): drawtext knows whole pixels only. */
+    exportHeight: Int,
     /** Colour change the text goes through afterwards (the whole video's, for a clip's captions). */
     colorMatrix: FloatArray?,
     /** The output clock, for captions with times of their own; null for a clip's captions. */
@@ -1920,111 +1925,26 @@ internal fun BoxScope.TextOverlaysLayer(
                             )
                         },
                 ) {
-                    // The very file drawtext draws with; a font the user added has no bold of its own,
-                    // and drawtext makes none up: neither does the preview.
-                    val custom = overlay.fontFile != null
+                    // Laid out and drawn as drawtext does it, in the exported frame's pixels (CaptionPainter).
+                    val outHeight = exportHeight.takeIf { it > 0 } ?: (canvasHeight * UNKNOWN_FRAME_SCALE).roundToInt().coerceAtLeast(1)
                     val words = rememberCaptionWords(overlay, canvasWidth, canvasHeight)
-                    // Where the text laid out has its first baseline: its letters are found from there.
-                    val baseline = remember { mutableFloatStateOf(Float.NaN) }
-                    val ink = rememberCaptionInk(words, overlay.font, overlay.isBold, overlay.fontFile, canvasHeight * liveSize)
-                    val textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        // drawtext sizes the font as a fraction of the frame height.
-                        fontSize = with(density) { (canvasHeight * liveSize).toSp() },
-                        fontWeight = if (overlay.isBold && !custom) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = rememberCaptionFont(overlay.font, overlay.isBold, overlay.fontFile),
-                        fontSynthesis = if (custom) FontSynthesis.None else FontSynthesis.All,
-                        textAlign = when (overlay.align) {
-                            TextLineAlign.LEFT -> TextAlign.Left
-                            TextLineAlign.CENTER -> TextAlign.Center
-                            TextLineAlign.RIGHT -> TextAlign.Right
-                        },
-                        // A hair less than whole: Compose rounds a line's height up.
-                        lineHeight = with(density) { (ink.lineHeight - 0.01f).toSp() },
-                    )
-                    // Outline, shadow and box as drawtext draws them: in pixels of the starting size
-                    // (see VideoFilters.lookOptions), the box around the text, then the shadow, the
-                    // outline and the letters. None of them changes the text's own size, so it is
-                    // placed as before.
-                    val look = overlay.look.sane()
-                    val lookPixels = canvasHeight * overlay.keyframes.valueAt(KeyProperty.SIZE, 0L, overlay.size)
-                    val boxBehind = if (look.box && look.shadowBlur <= 0f) {
-                        Modifier.drawBehind {
-                            val pad = look.boxPadding * lookPixels
-                            drawRect(
-                                color = Color(applyColorMatrix(look.boxColor, colorMatrix)),
-                                topLeft = Offset(-pad, -pad),
-                                size = Size(size.width + 2 * pad, size.height + 2 * pad),
-                            )
-                        }
-                    } else {
-                        Modifier
+                    val lines = rememberCaptionLines(words, overlay, liveSize, outHeight)
+                    val scale = canvasHeight / outHeight
+                    val startPixels = outHeight * overlay.keyframes.valueAt(KeyProperty.SIZE, 0L, overlay.size).toDouble()
+                    val look = remember(overlay.look, overlay.color, startPixels, colorMatrix) {
+                        CaptionLook.of(overlay.look, overlay.color, startPixels) { Color(applyColorMatrix(it, colorMatrix)).toArgb() }
                     }
-                    Box(modifier = boxBehind.trimmedToInk(ink) { baseline.floatValue }) {
-                        if (look.hasShadow) {
-                            val shift = (look.shadow * lookPixels).roundToInt()
-                            val shadowColor = Color(applyColorMatrix(look.shadowColor, colorMatrix))
-                            if (look.shadowBlur > 0f) {
-                                // Soft: the shadow of letters drawn far away, cast back to where the
-                                // shadow falls, so that only the blur shows. The export's gblur has a
-                                // sigma of half the softness; a canvas blur radius of r has one of
-                                // about 0.577 r + 0.5.
-                                val sigma = look.shadowBlur * lookPixels / 2f
-                                val radius = ((sigma - 0.5f) / 0.57735f).coerceAtLeast(0.01f)
-                                Text(
-                                    text = words,
-                                    softWrap = false,
-                                    style = textStyle.copy(
-                                        color = Color.Black,
-                                        shadow = Shadow(
-                                            color = shadowColor,
-                                            offset = Offset(SHADOW_CAST + shift, SHADOW_CAST + shift),
-                                            blurRadius = radius,
-                                        ),
-                                    ),
-                                    modifier = Modifier.offset { IntOffset(-SHADOW_CAST.toInt(), -SHADOW_CAST.toInt()) },
-                                )
-                            } else {
-                                Text(
-                                    text = words,
-                                    softWrap = false,
-                                    style = textStyle.copy(color = shadowColor),
-                                    modifier = Modifier.offset { IntOffset(shift, shift) },
-                                )
+                    Spacer(
+                        modifier = Modifier
+                            .semantics { contentDescription = words }
+                            .layout { measurable, _ ->
+                                val width = (lines.width * scale).roundToInt().coerceAtLeast(1)
+                                val height = (lines.height * scale).roundToInt().coerceAtLeast(1)
+                                val placeable = measurable.measure(Constraints.fixed(width, height))
+                                layout(width, height) { placeable.place(0, 0) }
                             }
-                        }
-                        if (look.box && look.shadowBlur > 0f) {
-                            // A soft shadow lies under the text's whole drawtext, box and all: the box goes over it.
-                            Box(
-                                modifier = Modifier.matchParentSize().drawBehind {
-                                    val pad = look.boxPadding * lookPixels
-                                    // Round the letters, inside the whole lines laid out here.
-                                    val top = baseline.floatValue.let { if (it.isNaN()) 0f else it - ink.ascent }
-                                    drawRect(
-                                        color = Color(applyColorMatrix(look.boxColor, colorMatrix)),
-                                        topLeft = Offset(-pad, top - pad),
-                                        size = Size(size.width + 2 * pad, ink.height + 2 * pad),
-                                    )
-                                },
-                            )
-                        }
-                        if (look.outline > 0f) {
-                            // A stroke is half outside the letters: twice the width drawtext gives.
-                            Text(
-                                text = words,
-                                softWrap = false,
-                                style = textStyle.copy(
-                                    color = Color(applyColorMatrix(look.outlineColor, colorMatrix)),
-                                    drawStyle = Stroke(width = 2f * look.outline * lookPixels, join = StrokeJoin.Round),
-                                ),
-                            )
-                        }
-                        Text(
-                            text = words,
-                            softWrap = false,
-                            style = textStyle.copy(color = Color(applyColorMatrix(overlay.color, colorMatrix))),
-                            onTextLayout = { baseline.floatValue = it.firstBaseline },
-                        )
-                    }
+                            .drawBehind { drawIntoCanvas { lines.draw(it.nativeCanvas, 0f, 0f, scale, overlay.align, look) } },
+                    )
 
                     // Selected: a frame round its letters, with its grips.
                     if (editable) {
@@ -3006,8 +2926,8 @@ private fun StatusBadges(
     }
 }
 
-/** How far away a soft shadow's letters are drawn, so that only their cast shadow shows (pixels). */
-private const val SHADOW_CAST = 20_000f
+/** How much larger than the preview the exported frame is taken to be while its size is not known. */
+private const val UNKNOWN_FRAME_SCALE = 4f
 
 /** How far the video editor zooms in on a small crop frame (see core.image.CropFocus). */
 private const val CROP_FOCUS_MAX_SCALE = 6f

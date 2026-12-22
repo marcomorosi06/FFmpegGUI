@@ -5,7 +5,7 @@
 * Waveforms of long recordings whole
 * Export: up to 8K, any frame rate
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
-* Lighter timeline; texts wrap
+* Texts wrap, exported as previewed
 * Recent formats and bitrates
 * Cover parts of photos, faces in videos
 * No encoder version in tags

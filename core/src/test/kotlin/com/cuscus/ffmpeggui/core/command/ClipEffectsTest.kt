@@ -169,7 +169,7 @@ class ClipEffectsTest {
             ),
             result.subList(1, 17),
         )
-        val clipText = "drawtext=fontfile='/fonts/Regular.ttf':text='Clip':fontcolor=0xFFFFFF" +
+        val clipText = "drawtext=fontfile='/fonts/Regular.ttf':text='Clip':ft_load_flags=no_hinting:fontcolor=0xFFFFFF" +
             ":fontsize=h*0.0500:x=(w-tw)*0.5000:y=(h-th)*0.5000"
         val wholeText = clipText.replace("'Clip'", "'All'")
         assertEquals(

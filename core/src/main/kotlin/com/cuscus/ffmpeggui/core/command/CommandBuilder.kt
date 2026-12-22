@@ -213,6 +213,25 @@ class CommandBuilder(fonts: FontProvider) {
     fun sourceFrameSize(request: ConversionRequest): Pair<Int, Int> =
         wholeFrameSize(request.copy(encoding = request.encoding.copy(resolution = Resolution.ORIGINAL)))
 
+    /**
+     * Width and height of the frame the captions of clip [clipId] are drawn on, or (null) those of the
+     * whole video or of a picture; null when the files' sizes are not known.
+     */
+    fun captionFrame(request: ConversionRequest, clipId: String?): Pair<Int, Int>? {
+        val frame = when {
+            clipId != null -> request.segments.firstOrNull { it.clipId == clipId }?.let { clipFrame(request, it) }
+            request.format.isImage && request.frameExtraction == FrameExtraction.Disabled -> request.image.canvas?.sane()?.let { it.width to it.height }
+                ?: request.segments.firstOrNull()?.let { request.sources.getOrNull(it.source) }?.let { source ->
+                    editedSize(
+                        request.image, request.effects,
+                        source.width.takeIf { it > 0 } ?: DEFAULT_IMAGE_SIDE, source.height.takeIf { it > 0 } ?: DEFAULT_IMAGE_SIDE,
+                    )
+                }
+            else -> wholeFrameSize(request)
+        }
+        return frame?.takeIf { it.first > 0 && it.second > 0 }
+    }
+
     /** The same request encoded by x264: what the engine falls back on when the phone's encoder fails. */
     fun withoutHardwareEncoder(request: ConversionRequest): ConversionRequest =
         request.copy(encoding = request.encoding.copy(hardwareEncoder = null))

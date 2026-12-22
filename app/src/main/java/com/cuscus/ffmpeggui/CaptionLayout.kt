@@ -1,7 +1,5 @@
 package com.cuscus.ffmpeggui
 
-import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -10,34 +8,15 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cuscus.ffmpeggui.core.model.TextFont
 import com.cuscus.ffmpeggui.core.model.TextOverlay
-import java.io.File
+import com.cuscus.ffmpeggui.core.text.captionPixels
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /*
- * How the preview lays a caption's lines where drawtext lays them.
- *
- * drawtext measures a text by its letters, not by the font's line: from the top
- * of the highest letter of the first line to the bottom of the lowest one of the
- * last, its lines a font's line height apart; it never breaks a line by itself: the
- * breaks that keep a text inside the frame are in its words (rememberCaptionWords).
- * Compose measures whole lines, with the font's room above and below, so a text
- * near the top or the bottom of the frame would show lower or higher than it is
- * exported. The text is laid out unbroken at the font's line height, then its box
- * is cut to its letters (trimmedToInk).
+ * How a caption takes its place on the preview: its words as they are exported, laid
+ * out by CaptionLines (as drawtext lays them), and the frame round it when it is selected.
  */
-
-/** The measures of a caption's lines, in pixels, as drawtext takes them. */
-internal class CaptionInk(
-    /** From a line's baseline to the next one's. */
-    val lineHeight: Float,
-    /** From the first baseline up to the top of the first line's letters. */
-    val ascent: Float,
-    /** From the first line's highest letter to the last line's lowest. */
-    val height: Int,
-)
 
 /** The words of [overlay] as the export draws them on this frame: broken into lines that stay inside it, when it wraps. */
 @Composable
@@ -52,49 +31,18 @@ internal fun rememberCaptionWords(overlay: TextOverlay, frameWidth: Float, frame
     }
 }
 
-/** The [CaptionInk] of [words], drawn [sizePx] high with the very file the export draws with. */
-@Composable
-internal fun rememberCaptionInk(words: String, font: TextFont, bold: Boolean, fontFile: String?, sizePx: Float): CaptionInk {
-    val fonts = LocalExportFonts.current
-    val typeface = remember(fonts, font, bold, fontFile) {
-        fontFile?.let { typefaceOf(File(it)) } ?: fonts?.let { typefaceOf(it.file(font, bold)) } ?: Typeface.DEFAULT
-    }
-    return remember(words, typeface, sizePx) { inkOf(words, typeface, sizePx) }
-}
-
-private fun typefaceOf(file: File): Typeface? =
-    if (file.isFile && file.canRead()) runCatching { Typeface.Builder(file).build() }.getOrNull() else null
-
-private fun inkOf(words: String, face: Typeface, sizePx: Float): CaptionInk {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = face
-        textSize = sizePx.coerceAtLeast(1f)
-    }
-    val lines = words.split('\n')
-    val metrics = paint.fontMetrics
-    val lineHeight = (metrics.descent - metrics.ascent + metrics.leading).roundToInt().coerceAtLeast(1)
-    val bounds = Rect()
-    paint.getTextBounds(lines.first(), 0, lines.first().length, bounds)
-    val ascent = -bounds.top
-    paint.getTextBounds(lines.last(), 0, lines.last().length, bounds)
-    val height = (lines.size - 1) * lineHeight + ascent + bounds.bottom
-    return CaptionInk(lineHeight.toFloat(), ascent.toFloat(), height.coerceAtLeast(1))
-}
-
 /**
- * Lays the text as wide as its longest line, past the frame if it is longer (as the
- * export does, where the frame cuts it), and as high as its letters ([ink]).
- * [firstBaseline] is where the text just laid out has its first one; not a number
- * while it is not known.
+ * [words] laid out as the export lays them: with the very file it draws with, [size] of a frame
+ * [exportHeight] pixels high in whole pixels, as drawtext rounds it.
  */
-internal fun Modifier.trimmedToInk(ink: CaptionInk, firstBaseline: () -> Float): Modifier = layout { measurable, _ ->
-    val placeable = measurable.measure(CAPTION_BOUNDS)
-    val baseline = firstBaseline()
-    if (baseline.isNaN()) {
-        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-    } else {
-        layout(placeable.width, ink.height) { placeable.place(0, (ink.ascent - baseline).roundToInt()) }
+@Composable
+internal fun rememberCaptionLines(words: String, overlay: TextOverlay, size: Float, exportHeight: Int): CaptionLines {
+    val fonts = LocalExportFonts.current
+    val face = remember(fonts, overlay.font, overlay.isBold, overlay.fontFile) {
+        fonts?.typeface(overlay.font, overlay.isBold, overlay.fontFile) ?: Typeface.DEFAULT
     }
+    val pixels = captionPixels(size, exportHeight)
+    return remember(words, face, pixels) { CaptionLines(words, face, pixels.toFloat()) }
 }
 
 /**

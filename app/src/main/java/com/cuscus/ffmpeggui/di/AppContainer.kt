@@ -155,7 +155,7 @@ class AppContainer(
     val drawingRenderer: DrawingRenderer by lazy { AndroidDrawingRenderer(cacheJanitor) }
 
     /** The fonts captions and subtitles are drawn with, in the export and in the preview. */
-    private val fontProvider: FontProvider by lazy { SystemFontProvider() }
+    private val fontProvider: FontProvider by lazy { SystemFontProvider(java.io.File(appContext.noBackupFilesDir, "fonts")) }
 
     /** The subtitles' fonts as the preview draws them (the same files the export uses). */
     val subtitleFonts: SubtitleFonts by lazy { SubtitleFonts(fontProvider) }
@@ -183,6 +183,16 @@ class AppContainer(
     val smartFeatures: SmartFeatures by lazy { SmartFeatures(appContext, ffmpegExecutor, workNotifier) }
 
     val commandBuilder: CommandBuilder by lazy { CommandBuilder(fontProvider) }
+
+    /** The captions FFmpeg cannot draw, as pictures for the export. */
+    val captionPictures: com.cuscus.ffmpeggui.conversion.CaptionPictures by lazy {
+        com.cuscus.ffmpeggui.conversion.CaptionPictures(commandBuilder, subtitleFonts, cacheJanitor)
+    }
+
+    /** Finds the fonts of the captions, and makes the bold ones the phone lacks, before an editor asks for them. Not on the main thread. */
+    fun warmFonts() {
+        for (font in com.cuscus.ffmpeggui.core.model.TextFont.entries) for (bold in listOf(true, false)) fontProvider.fontPath(font, bold)
+    }
 
     /** The system's monospaced font measured for text art, the same for the editor and the export. */
     val glyphAtlas: com.cuscus.ffmpeggui.core.engine.GlyphAtlasSource by lazy { com.cuscus.ffmpeggui.media.AndroidGlyphAtlas() }

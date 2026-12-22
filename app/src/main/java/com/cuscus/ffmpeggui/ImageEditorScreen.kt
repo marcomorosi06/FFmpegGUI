@@ -1202,6 +1202,8 @@ fun ImageEditorScreen(
                     }
                 },
                 showOverlays = !comparing && !cropping && !covering,
+                // The captions are drawn on the picture before it is sized for the file.
+                exportHeight = (shownCanvas?.sane()?.height ?: edited.second),
                 // A cut-out shows a checkerboard through it, and so does a picture's own transparency.
                 transparent = (sourceAlpha != null) || (!comparing && shownEdit.isTransparent),
                 crop = if (cropping) wholeEffects.crop ?: CropRect() else null,
@@ -1845,6 +1847,7 @@ private fun PictureStage(
     /** A newer trace is being made: the preview says so over itself. */
     vectorWorking: Boolean = false,
     showOverlays: Boolean,
+    exportHeight: Int,
     /** The picture has transparent parts (a cut-out): a checkerboard shows through them. */
     transparent: Boolean,
     crop: CropRect?,
@@ -2043,6 +2046,7 @@ private fun PictureStage(
                                 onEditText = onEditText,
                                 playing = { false },
                                 fadeLevel = { 1f },
+                                exportHeight = exportHeight,
                                 pictures = if (canvas != null) mapOf(PHOTO_LAYER_ID to picture) else emptyMap(),
                             )
                             DrawingLayer(strokes = strokes, active = drawing, brush = brush, onStroke = onStroke)

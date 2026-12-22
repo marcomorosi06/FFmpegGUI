@@ -26,6 +26,9 @@ class FontFacts(
     /** Width of a character the font has no glyph for, in em. */
     private val fallbackEm: Float = DEFAULT_CHAR_EM,
 ) {
+    /** Whether the font has a glyph for the character [code] (of the Basic Multilingual Plane; none beyond it is known). */
+    fun has(code: Int): Boolean = code < glyphs.size && glyphs[code].code != 0
+
     /** Width of [text] in em, as the font's advances add up (no kerning). */
     fun widthEm(text: String): Float {
         if (unitsPerEm <= 0) return text.length * fallbackEm

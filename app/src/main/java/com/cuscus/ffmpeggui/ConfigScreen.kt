@@ -1577,6 +1577,7 @@ fun ConfigScreen(
                 // In full screen the picture alone: no handles on it, no badges, no rounded corners.
                 selectedOverlayId = selectedOverlayId.takeUnless { previewFullscreen },
                 bare = previewFullscreen,
+                exportHeight = exportSource.heightAt(resolution, gifMode),
                 onUpdateText = updateText,
                 onUpdateImage = updateImage,
                 onSelectOverlay = selectFromPreview,

@@ -310,4 +310,11 @@ internal fun ladderRow(ladder: List<Int>, own: Int, count: Int, fallback: List<I
  * video's frame ([width] x [height], 0 when not known) and its first clip's
  * frame rate ([fps], 0 when not known).
  */
-data class ExportSource(val width: Int = 0, val height: Int = 0, val fps: Float = 0f)
+data class ExportSource(val width: Int = 0, val height: Int = 0, val fps: Float = 0f) {
+    /** How high the exported video is at [resolution] (a GIF's size is its own, in [height] already); 0 while not known. */
+    fun heightAt(resolution: com.cuscus.ffmpeggui.core.model.Resolution, gif: Boolean): Int = when {
+        width <= 0 || height <= 0 -> 0
+        gif || resolution.isOriginal -> height
+        else -> com.cuscus.ffmpeggui.core.model.frameAtSide(width, height, resolution.side).second
+    }
+}
