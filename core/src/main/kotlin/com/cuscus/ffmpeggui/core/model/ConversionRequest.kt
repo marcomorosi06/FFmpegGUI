@@ -579,6 +579,11 @@ data class MetadataTags(
      * where it was not read: the usual keys of phones and cameras are removed.
      */
     val stripSensitive: Boolean = false,
+    /**
+     * Keep FFmpeg from signing the file with its name and version, and with those of the
+     * encoders (issue #53, see `core.command.EncoderSignature`). The AI marks are not its concern.
+     */
+    val hideEncoder: Boolean = false,
 ) {
     /**
      * FFmpeg metadata keys mapped to their values, in a stable order: the non-blank
@@ -619,8 +624,8 @@ data class MetadataTags(
     /** These tags without where the file was made and with what ([TagKind.sensitive]), which are removed. */
     fun withoutSensitive(): MetadataTags = copy(custom = custom.filter { !tagKind(it.key).sensitive }, stripSensitive = true)
 
-    /** No tag at all: every field empty and every tag of the source removed. */
-    fun cleared(): MetadataTags = MetadataTags(fromSource = fromSource, stripAll = true, stripSensitive = true)
+    /** No tag at all: every field empty, every tag of the source removed, and none of FFmpeg's own. */
+    fun cleared(): MetadataTags = MetadataTags(fromSource = fromSource, stripAll = true, stripSensitive = true, hideEncoder = true)
 
     companion object {
         /** The keys of the fields above. */

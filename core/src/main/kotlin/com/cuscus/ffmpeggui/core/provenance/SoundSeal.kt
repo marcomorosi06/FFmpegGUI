@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.provenance
 
+import com.cuscus.ffmpeggui.core.command.EncoderSignature
 import com.cuscus.ffmpeggui.core.command.FfmpegCommand
 import com.cuscus.ffmpeggui.core.model.AudioEncoding
 import com.cuscus.ffmpeggui.core.model.VideoSoundCodec
@@ -33,9 +34,10 @@ object SoundSeal {
     /**
      * [path] again at [output], its first sound taken from [wav] and encoded
      * by [codec] (see [codecFor]); every other stream, the tags and the
-     * chapters copied as they are.
+     * chapters copied as they are. [hideEncoder]: this pass does not sign the
+     * file either (see [EncoderSignature]).
      */
-    fun remux(path: String, wav: String, output: String, codec: List<String>): FfmpegCommand {
+    fun remux(path: String, wav: String, output: String, codec: List<String>, hideEncoder: Boolean = false): FfmpegCommand {
         val extension = output.substringAfterLast('.', "").lowercase()
         val args = mutableListOf(
             "-y", "-i", path, "-i", wav,
@@ -44,6 +46,7 @@ object SoundSeal {
             "-c", "copy",
         )
         args += codec
+        if (hideEncoder) args += EncoderSignature.LEFT_OUT
         if (extension in FAST_START) args += listOf("-movflags", "+faststart")
         args += output
         return FfmpegCommand(args)

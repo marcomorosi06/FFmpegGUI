@@ -565,6 +565,7 @@ object ModelJson {
         putList("sourceKeys", t.sourceKeys.toList()) { Json.Str(it) }
         put("stripAll", t.stripAll)
         put("stripSensitive", t.stripSensitive)
+        put("hideEncoder", t.hideEncoder)
     }
 
     fun metadataTags(o: Json.Obj): MetadataTags {
@@ -586,6 +587,7 @@ object ModelJson {
             sourceKeys = o.list("sourceKeys", emptyList<String>()) { (it as? Json.Str)?.value }.toSet(),
             stripAll = o.bool("stripAll", d.stripAll),
             stripSensitive = o.bool("stripSensitive", d.stripSensitive),
+            hideEncoder = o.bool("hideEncoder", d.hideEncoder),
         )
     }
 

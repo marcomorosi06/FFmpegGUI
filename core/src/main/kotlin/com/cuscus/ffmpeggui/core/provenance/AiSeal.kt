@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.provenance
 
+import com.cuscus.ffmpeggui.core.command.EncoderSignature
 import com.cuscus.ffmpeggui.core.command.FfmpegCommand
 import java.io.File
 import java.io.IOException
@@ -82,9 +83,11 @@ object AiSeal {
     /**
      * A stream copy of [input] into [output] (of the same kind) with its tags and
      * the AI ones over them: what a command typed by hand may have left out.
+     * [hideEncoder]: this pass does not sign the file either (see [EncoderSignature]).
      */
-    fun remux(input: String, output: String, disclosure: AiDisclosure): FfmpegCommand = FfmpegCommand(
+    fun remux(input: String, output: String, disclosure: AiDisclosure, hideEncoder: Boolean = false): FfmpegCommand = FfmpegCommand(
         listOf("-hide_banner", "-nostdin", "-y", "-i", input, "-map", "0", "-c", "copy", "-map_metadata", "0") +
+            (if (hideEncoder) EncoderSignature.LEFT_OUT else emptyList()) +
             tagArguments(disclosure, extensionOf(output)) +
             output,
     )

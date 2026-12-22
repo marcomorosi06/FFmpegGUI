@@ -939,6 +939,10 @@
     <string name="tags_remove_all">Remove all</string>
     <string name="tags_removed_original">Original tags removed</string>
     <string name="tags_removed_sensitive">Place and device removed</string>
+    <!-- A switch: FFmpeg normally writes its own name and version in every file -->
+    <string name="tags_hide_encoder">Hide the encoder</string>
+    <string name="tags_hide_encoder_hint">FFmpeg leaves its version out of the tags. A bare name can stay where the format or the codec needs one. AI labels always stay.</string>
+    <string name="tags_hide_encoder_picture">FFmpeg leaves its version out of JPG and TIFF pictures; the other formats never have it. AI labels always stay.</string>
     <string name="tag_kind_location">Place</string>
     <string name="tag_kind_device">Device</string>
     <string name="tag_kind_date">Date and time</string>

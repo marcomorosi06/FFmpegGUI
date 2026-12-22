@@ -133,8 +133,9 @@ data class ConversionSettings(
     val splitMode: SplitMode = SplitMode.DISABLED,
     val splitValue: Int = 10,
 
-    // Tags written into the file: those read from the opened file, as the user changes them
-    val tags: MetadataTags = MetadataTags(),
+    // Tags written into the file: those read from the opened file, as the user changes them.
+    // A new project does not let FFmpeg sign its files (issue #53); one saved before keeps what it did.
+    val tags: MetadataTags = MetadataTags(hideEncoder = true),
 
     // Cover picture of an audio file (an app-made square JPEG): the opened file's own, or one chosen
     val coverUri: Uri? = null,

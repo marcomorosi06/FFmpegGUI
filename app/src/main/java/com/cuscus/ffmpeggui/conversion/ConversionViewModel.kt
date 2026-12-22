@@ -637,7 +637,7 @@ class ConversionViewModel(
             val tags = withContext(ioDispatcher) { metadataReader.read(uri.toString()) } ?: return@launch
             if (_inputUri.value != uri) return@launch
             // Not an undo step, and never over what the user has typed meanwhile.
-            mutate(record = false) { if (it.tags.isEmpty) it.copy(tags = tags) else it }
+            mutate(record = false) { if (it.tags.isEmpty) it.copy(tags = tags.copy(hideEncoder = it.tags.hideEncoder)) else it }
         }
         // The cover the file already holds becomes the cover of an audio file made from it.
         viewModelScope.launch {

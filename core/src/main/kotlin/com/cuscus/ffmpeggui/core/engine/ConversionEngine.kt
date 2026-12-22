@@ -376,7 +376,7 @@ class ConversionEngine(
             if (disclosure.speech) sealSound(job, path, index, session, full, onEvent)?.let { return it }
             if (manual && (way == AiSeal.Way.TAGS || way == AiSeal.Way.MP4)) {
                 val copy = session.scratchFile("marked_$index.${path.substringAfterLast('.')}")
-                val command = AiSeal.remux(path, copy, disclosure)
+                val command = AiSeal.remux(path, copy, disclosure, job.request.metadata.hideEncoder)
                 onEvent(ConversionEvent.LogLine(command.toDisplayString()))
                 when (val result = logged(command, null, full, onEvent)) {
                     ExecutionResult.Success -> try {
@@ -454,7 +454,7 @@ class ConversionEngine(
                 onEvent(ConversionEvent.LogLine("Sound not marked again (${e.message}): the dub keeps its own mark"))
                 return null
             }
-            when (val result = logged(SoundSeal.remux(path, marked, again, codec), null, full, onEvent)) {
+            when (val result = logged(SoundSeal.remux(path, marked, again, codec, job.request.metadata.hideEncoder), null, full, onEvent)) {
                 ExecutionResult.Success -> try {
                     File(again).copyTo(File(path), overwrite = true)
                     onEvent(ConversionEvent.LogLine("Whole sound marked with AudioSeal"))

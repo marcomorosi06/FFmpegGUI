@@ -66,7 +66,7 @@ Only one model is ever in memory, and only one works at a time: each is loaded f
 - A dedicated editor with a large waveform of the exported sound, heard live as you edit; under it, the spectrum of what plays (the lows to the highs, bars with falling caps, in step with what you hear; Settings > Editor > Audio editor, on at first), which gives way to the waveform when the window is short
 - Ten-band equaliser with a draggable curve and presets; low and high cut, noise gate, compressor, limiter; echo and reverb; chorus, flanger, phaser, tremolo, vibrato; bit crushing; stereo width, balance, mono
 - Loudness levelling (`loudnorm`), silence trimming, splitting into parts
-- Tags and cover art, written into MP3, M4A, FLAC, OGG and OPUS; lyrics typed, written from what is sung (the singing set apart from the music first if you wish: slower, but the words come through a loud chorus), or timed by hand line by line while the song plays (a stopwatch per line, plain or synced)
+- Tags and cover art, written into MP3, M4A, FLAC, OGG and OPUS, without FFmpeg's own name and version unless you want them; lyrics typed, written from what is sung (the singing set apart from the music first if you wish: slower, but the words come through a loud chorus), or timed by hand line by line while the song plays (a stopwatch per line, plain or synced)
 - Bitrate, bit depth and sample rate per format; each format starts at its own bitrate and remembers the last one it was given
 
 ## Pictures

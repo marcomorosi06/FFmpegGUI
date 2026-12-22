@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Vibration
@@ -817,6 +818,14 @@ internal fun AudioTagsContent(
         if (!picture && (lyrics != null || tags.lyrics.isNotBlank())) LyricsCard(tags.lyrics, onTags, lyrics, lyricsPlayback)
         // Every other tag of the file, grouped, with what takes them away.
         AllTagsCard(tags, onTags, picture)
+        // What FFmpeg would add of its own (issue #53).
+        SwitchCard(
+            icon = Icons.Rounded.Fingerprint,
+            title = stringResource(R.string.tags_hide_encoder),
+            subtitle = stringResource(if (picture) R.string.tags_hide_encoder_picture else R.string.tags_hide_encoder_hint),
+            checked = tags.hideEncoder,
+            onCheckedChange = { on -> onTags(null) { it.copy(hideEncoder = on) } },
+        )
         PanelHint(stringResource(if (picture) R.string.picture_tags_hint else R.string.audio_tags_hint))
         if (tags.fromSource) PanelHint(stringResource(R.string.tags_from_source_hint))
     }

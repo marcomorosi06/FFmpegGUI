@@ -3151,8 +3151,8 @@ noise reduction among what is not). `core.provenance`, pure and tested:
   files or app version wrote it (its residual depends on both, and on the
   content); and the rest of the file can identify its maker anyway: the
   place and device tags FFmpeg keeps unless "Remove sensitive"
-  (`withoutSensitive`) is chosen, the encoder tags and x264/x265's settings
-  SEI, the file's dates, the content itself.
+  (`withoutSensitive`) is chosen, the encoder tags where "Hide the encoder"
+  is off, x264/x265's settings SEI, the file's dates, the content itself.
 - **Their files** are made by `.github/workflows/ai-markers.yml` (on every
   push that changes `scripts/ai-markers.lock`, the export script or the
   tools, and by hand): AudioSeal converted from Meta's weights, TrustMark's
@@ -3376,6 +3376,19 @@ mapped). An MP4 or M4A keeps tags of its own only with `-movflags
 +use_metadata_tags`, added when there are any. FFmpeg writes no EXIF: a
 picture gets what is listed (`AndroidPictureTagger`, by EXIF name), so a
 picture's GPS and camera now travel with it unless taken away.
+
+**FFmpeg's own signature** (issue #53). FFmpeg writes the versions of its
+libraries in what it makes: `encoder` on the file and on each stream, a
+comment in a JPG or a TIFF. `MetadataTags.hideEncoder` ("Hide the encoder" in
+the Tags tool, on in a new project, off in one saved before it existed, on
+after "Remove all") leaves them out (`core/command/EncoderSignature`, tested):
+`-fflags +bitexact` for the muxer and an empty stream tag, in the export and in
+the passes after it that write the file again (`AiSeal.remux`,
+`SoundSeal.remux`); `-flags:v +bitexact` for a JPG or a TIFF alone. The encoded
+sound and picture stay the same, which is why no sound encoder is told to be
+bitexact (AAC would change slightly). What is left: "Lavf" without a version in
+Matroska and WebM, which must name a program, and what x264, x265 and the AAC
+encoder write inside their own stream. The AI marks are written as always.
 
 **Lyrics.** The tags of an audio file hold its album artist (`album_artist`:
 TPE2, aART, ALBUMARTIST) and its lyrics (`lyrics`: FFmpeg 6.1 writes it as an

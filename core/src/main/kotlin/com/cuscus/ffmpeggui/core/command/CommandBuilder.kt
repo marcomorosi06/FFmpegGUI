@@ -356,6 +356,7 @@ class CommandBuilder(fonts: FontProvider) {
         } else {
             imageEncoderArguments(format, request.image.output.quality)
         }
+        if (request.metadata.hideEncoder) args += EncoderSignature.leftOutOfPicture(format)
         args += paths.output
         return args
     }
@@ -717,6 +718,7 @@ class CommandBuilder(fonts: FontProvider) {
         args += listOf("-filter_complex", graph.joinToString(";"), "-map", "[$VIDEO_OUT]", "-frames:v", "1", "-update", "1")
         val canvasAlpha = canvas != null && canvas.seeThrough
         args += imageEncoderArguments(request.format, edit.output.quality, alpha = (transparent || rounded || canvasAlpha) && request.format.holdsTransparency, palette = palette)
+        if (request.metadata.hideEncoder) args += EncoderSignature.leftOutOfPicture(request.format)
         // The compressor's PNG (or the PNG a WEBP is made from) as small as deflate makes it.
         // (A palette picture is best left unfiltered.)
         if (request.compression != null && request.format == OutputFormat.PNG) args += if (palette) PNG_PALETTE_STRONGEST else PNG_STRONGEST
@@ -1717,11 +1719,13 @@ class CommandBuilder(fonts: FontProvider) {
      * The tags: none of the source's when they are all taken away (the cover's
      * tags file maps its own, see [coverArguments]); an MP4 or M4A told to keep
      * tags of their own (it otherwise keeps only those every player knows);
-     * then each tag, an empty one removing it.
+     * then each tag, an empty one removing it. Before them all, what keeps FFmpeg
+     * from signing the file, when asked (see [EncoderSignature]).
      */
     private fun metadata(request: ConversionRequest): List<String> {
         val tags = request.metadata
         val args = mutableListOf<String>()
+        if (tags.hideEncoder) args += EncoderSignature.LEFT_OUT
         if (tags.stripAll && request.coverWriting() != CoverWriting.PICTURE_TAG) args += listOf("-map_metadata", "-1")
         val disclosure = request.aiDisclosure()
         if ((tags.hasOwnTags || !disclosure.isEmpty) && (request.format == OutputFormat.MP4 || request.format == OutputFormat.M4A)) {
