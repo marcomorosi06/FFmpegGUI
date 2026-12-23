@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import com.cuscus.ffmpeggui.core.faces.EyeLightScript
 import com.cuscus.ffmpeggui.core.faces.EyeLightShapes
+import com.cuscus.ffmpeggui.core.faces.LightClock
 import com.cuscus.ffmpeggui.core.faces.LightShape
 import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.StillMotion
@@ -25,10 +26,10 @@ import kotlin.math.roundToInt
 
 /**
  * The light from the eyes over a clip's footage in the preview: the shapes the export hands to
- * libass (EyeLightShapes), at the same steps, on a frame of the same size, brought to the
- * screen's. Drawn apart and added to the footage as light, unless it is solid. [fileMs] is read
- * while drawing, so the clock does not recompose. [fromMs]..[toMs] is the part of the file the clip
- * plays, [sourceWidth] x [sourceHeight] its frame.
+ * libass (EyeLightShapes), at the same moments (LightClock), on a frame of the same size, brought to the
+ * screen's. Drawn apart and added to the footage as light, unless it is solid. [shownMs], where in
+ * its file the frame on screen is, is read while drawing, so the clock does not recompose.
+ * [fromMs]..[toMs] is the part of the file the clip plays, [sourceWidth] x [sourceHeight] its frame.
  */
 @Composable
 internal fun EyeLightLayer(
@@ -37,7 +38,9 @@ internal fun EyeLightLayer(
     toMs: Long,
     sourceWidth: Int,
     sourceHeight: Int,
-    fileMs: () -> Long,
+    shownMs: () -> Long,
+    /** The frame on screen is one of a reversed file: [shownMs] is then where the footage's frame ends. */
+    backwards: () -> Boolean = { false },
     modifier: Modifier = Modifier,
     /** The slow move over a still picture, which the light on it follows, and how far it is. */
     motion: StillMotion? = null,
@@ -47,7 +50,9 @@ internal fun EyeLightLayer(
 ) {
     val shapes = remember(light) { EyeLightShapes(light) }
     val painter = remember { EyeLightPainter() }
-    val clock by rememberUpdatedState(fileMs)
+    val moments = remember(light, fromMs, toMs) { LightClock(light, fromMs, toMs) }
+    val clock by rememberUpdatedState(shownMs)
+    val turned by rememberUpdatedState(backwards)
     val along by rememberUpdatedState(progress)
     val (width, height) = remember(sourceWidth, sourceHeight) { EyeLightScript.lightSize(sourceWidth, sourceHeight) }
     Canvas(
@@ -59,7 +64,8 @@ internal fun EyeLightLayer(
             }
             .colouredOver(tint),
     ) {
-        val now = painter.at(shapes, EyeLightShapes.stepAt(clock(), fromMs, toMs), width, height)
+        val moment = clock().let { ms -> if (turned()) moments.shownBefore(ms) else moments.shown(ms) }
+        val now = painter.at(shapes, moment, width, height)
         if (now.isEmpty()) return@Canvas
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas

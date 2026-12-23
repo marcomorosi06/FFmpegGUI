@@ -38,7 +38,7 @@ class EyeLightShapes(private val light: EyeLight) {
 
     /**
      * The layers at [ms] of the file on a [width] x [height] frame, bottom first; none when no
-     * eye is lit. [ms] is one of the steps of [stepAt], for both sides to draw the same.
+     * eye is lit. [ms] is one of the moments of the clip's [LightClock], for both sides to draw the same.
      */
     fun at(ms: Long, width: Int, height: Int): List<LightShape> {
         val power = power(ms)
@@ -487,7 +487,7 @@ class EyeLightShapes(private val light: EyeLight) {
         private const val CIRCLE = 16
         private const val LENS = 8
 
-        /** How often the light changes: fifty times a second, fewer in a long clip (its script is written whole). */
+        /** How often the light changes where the frames' times are not known: fifty times a second, fewer in a long clip. */
         fun stepMs(clipMs: Long): Long = when {
             clipMs <= 60_000L -> 20L
             clipMs <= 180_000L -> 40L

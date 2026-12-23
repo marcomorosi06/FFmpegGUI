@@ -199,6 +199,8 @@ private fun Random.randomValue(type: Type, depth: Int): Any = when {
     // nothing is not written at all (it comes back as the default): it is made so.
     type == com.cuscus.ffmpeggui.core.model.TextLook::class.java ->
         (randomFields(type, depth) as com.cuscus.ffmpeggui.core.model.TextLook).sane().let { if (it.isPlain) com.cuscus.ffmpeggui.core.model.TextLook() else it }
+    type == com.cuscus.ffmpeggui.core.model.FrameTimes::class.java ->
+        com.cuscus.ffmpeggui.core.model.FrameTimes((1..nextInt(1, 6)).runningFold(nextLong(0L, 10_000L)) { at, _ -> at + nextLong(1L, 5_000L) })
     type == MediaInfo::class.java -> MediaInfo.of(
         nextLong(0L, 10_000_000L), nextBoolean(), nextInt(0, 4000), nextInt(0, 4000),
         nextLong(0L, 1L shl 40), nextBoolean(), nextBoolean(),
@@ -228,6 +230,7 @@ private fun Random.randomFields(type: Class<*>, depth: Int): Any {
             strength = 0.75f, flicker = 0.5f, speed = 2f, chaos = 0.25f, eyeSize = 0.5f,
             particles = com.cuscus.ffmpeggui.core.model.EyeParticles.HEARTS, particleAmount = 0.25f, followHead = false, smoothing = 0.75f,
             offsetX = 0.125f, offsetY = -0.125f, eyes = com.cuscus.ffmpeggui.core.model.EyeSide.LEFT, solid = true, fromMs = 100, toMs = 200, riseMs = 50,
+            frames = com.cuscus.ffmpeggui.core.model.FrameTimes(listOf(10, 43, 77)),
         )
         val effects = Effects(eyes = light)
         val text = JsonText.write(ModelJson.write(effects))

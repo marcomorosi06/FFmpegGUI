@@ -16,6 +16,7 @@ import com.cuscus.ffmpeggui.core.faces.FaceTracker
 import com.cuscus.ffmpeggui.core.image.Raster
 import com.cuscus.ffmpeggui.core.model.CoverArea
 import com.cuscus.ffmpeggui.core.model.EyeTrack
+import com.cuscus.ffmpeggui.core.model.FrameTimes
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import com.cuscus.ffmpeggui.core.model.VideoHdr
 import com.cuscus.ffmpeggui.media.FfmpegFrameReader
@@ -139,9 +140,10 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
      * The eyes of the faces in the part [fromMs]..[toMs] of the video at [uri] ([width] x
      * [height], as shown), as tracks: its frames read in a row by FFmpeg (EyeScan), many a second, each
      * looked at whole, and each face once more on its own (FaceFinder.closer), for a light has to sit on
-     * the pupil, not near it. [progress] hears the share done, on any thread.
+     * the pupil, not near it; with them, when each frame shows, for the light to change with them.
+     * [progress] hears the share done, on any thread.
      */
-    suspend fun findEyes(uri: Uri, fromMs: Long, toMs: Long, width: Int, height: Int, hdr: VideoHdr, progress: (Float) -> Unit = {}): List<EyeTrack> =
+    suspend fun findEyes(uri: Uri, fromMs: Long, toMs: Long, width: Int, height: Int, hdr: VideoHdr, progress: (Float) -> Unit = {}): Pair<List<EyeTrack>, FrameTimes> =
         withContext(Dispatchers.Default) {
             val reader = frames ?: throw Unreadable()
             if (width <= 0 || height <= 0) throw Unreadable()
@@ -149,6 +151,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
             val size = EyeScan.frameSize(width, height)
             val step = EyeScan.stepMs(toMs - fromMs)
             val samples = ArrayList<FaceTracker.Sample>()
+            val shown = ArrayList<Long>()
             slot.run {
                 val model = loaded ?: load().also { loaded = it }
                 val started = SystemClock.elapsedRealtime()
@@ -158,7 +161,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
                 for ((from, to) in EyeScan.parts(fromMs, toMs, step, size)) {
                     context.ensureActive()
                     try {
-                        reader.read(uri, from, to, step, size, hdr) { ms, frame ->
+                        shown += reader.read(uri, from, to, step, size, hdr) { ms, frame ->
                             context.ensureActive()
                             val close = FaceFinder.closeLook(before, frame.width, frame.height, closeMs?.let { ms - it })
                             if (close) closeMs = ms
@@ -180,7 +183,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
             }
             context.ensureActive()
             if (samples.isEmpty()) throw Unreadable()
-            EyeTracker.track(samples)
+            EyeTracker.track(samples) to FrameTimes(shown)
         }
 
     /** The eyes of the faces on the picture at [uri]: the same all along its clip. */

@@ -657,9 +657,13 @@ class ConversionEngine(
         }
 
         // The light from the eyes: per segment, its drawings (see EyeLightScript).
-        val eyeLights = request.segments.indices.map { index ->
-            commandBuilder.eyeLightScript(request, index)?.let { text ->
-                session.scratchFile("eye_light_${index + 1}.ass").also { File(it).writeText(text) }
+        val eyeLights = request.segments.mapIndexed { index, segment ->
+            if (request.eyesOf(segment) == null) {
+                null
+            } else {
+                session.scratchFile("eye_light_${index + 1}.ass").also { file ->
+                    File(file).bufferedWriter().use { out -> commandBuilder.writeEyeLight(request, index, out) }
+                }
             }
         }
 

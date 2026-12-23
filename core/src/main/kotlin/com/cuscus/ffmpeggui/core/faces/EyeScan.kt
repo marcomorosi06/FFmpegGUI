@@ -48,10 +48,11 @@ object EyeScan {
     /**
      * Reads the part [fromMs]..[toMs] of [input]: a frame every [stepMs] (the footage's own, none
      * made up) of [size], as BGR bytes one after the other into [pixelsPath], and their
-     * times in milliseconds from the part's start into [timesPath]. HDR footage is made SDR first,
+     * times in milliseconds from the part's start into [timesPath]; into [allTimesPath] those of
+     * every frame of the part, looked at or not (see LightClock). HDR footage is made SDR first,
      * once small.
      */
-    fun command(input: String, fromMs: Long, toMs: Long, stepMs: Long, size: Pair<Int, Int>, hdr: VideoHdr, pixelsPath: String, timesPath: String): FfmpegCommand {
+    fun command(input: String, fromMs: Long, toMs: Long, stepMs: Long, size: Pair<Int, Int>, hdr: VideoHdr, pixelsPath: String, timesPath: String, allTimesPath: String): FfmpegCommand {
         val (w, h) = size
         // A hair less than the step: times are rounded.
         val apart = String.format(Locale.ROOT, "%.4f", (stepMs - 1).coerceAtLeast(1L) / 1000.0)
@@ -60,9 +61,11 @@ object EyeScan {
         val seek = if (fromMs > 0L) listOf("-ss", seconds(fromMs)) else emptyList()
         return FfmpegCommand(
             listOf("-nostats", "-y") + seek + listOf("-t", seconds((toMs - fromMs).coerceAtLeast(1L)), "-i", input) +
-                listOf("-filter_complex", "[0:v:0]" + chain.joinToString(",")) +
+                // Of a frame that is only timed, a corner is enough.
+                listOf("-filter_complex", "[0:v:0]split[v][t];[t]crop=2:2:0:0[t];[v]" + chain.joinToString(",")) +
                 listOf("-map", "[a]", "-fps_mode", "passthrough", "-f", "rawvideo", pixelsPath) +
-                listOf("-map", "[b]", "-fps_mode", "passthrough", "-enc_time_base", "1:1000", "-f", "framecrc", timesPath),
+                listOf("-map", "[b]", "-fps_mode", "passthrough", "-enc_time_base", "1:1000", "-f", "framecrc", timesPath) +
+                listOf("-map", "[t]", "-fps_mode", "passthrough", "-enc_time_base", "1:1000", "-f", "framecrc", allTimesPath),
         )
     }
 

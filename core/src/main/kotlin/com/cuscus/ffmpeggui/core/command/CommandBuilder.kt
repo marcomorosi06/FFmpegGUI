@@ -859,11 +859,15 @@ class CommandBuilder(fonts: FontProvider) {
      * The script of the light from the eyes of the segment at [index] (see EyeLightScript), for
      * the engine to write; null when it has none.
      */
-    fun eyeLightScript(request: ConversionRequest, index: Int): String? {
+    fun eyeLightScript(request: ConversionRequest, index: Int): String? =
+        if (request.eyesOf(request.segments[index]) == null) null else StringBuilder().also { writeEyeLight(request, index, it) }.toString()
+
+    /** Writes [eyeLightScript] of the segment at [index], which has a light, to [out] as it is made. */
+    fun writeEyeLight(request: ConversionRequest, index: Int, out: Appendable) {
         val segment = request.segments[index]
-        val light = request.eyesOf(segment) ?: return null
+        val light = request.eyesOf(segment) ?: return
         val source = request.sources[segment.source]
-        return EyeLightScript.script(light, segment.startMs, eyesEnd(segment, source, light), source.width, source.height)
+        EyeLightScript.write(out, light, segment.startMs, eyesEnd(segment, source, light), source.width, source.height)
     }
 
     /** Where [segment] ends in its file: its own end, or the file's, or (neither known) past the last place the eyes were found. */

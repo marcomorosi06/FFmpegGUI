@@ -85,6 +85,8 @@ data class EyeLight(
     val toMs: Long? = null,
     /** How long it takes to come on and to go off, when [fromMs] or [toMs] say so. */
     val riseMs: Long = 250L,
+    /** When each frame of the part looked at shows: the light moves with the frames, not between them. */
+    val frames: FrameTimes = FrameTimes.NONE,
 ) {
     /** True when the part [fromMs]..[toMs] of the file was looked at whole. */
     fun searched(fromMs: Long, toMs: Long): Boolean = fromMs >= searchedFromMs && toMs <= searchedToMs
@@ -103,6 +105,50 @@ data class EyeLight(
         const val EYE_SIZE_MAX = 2.5f
         const val OFFSET_MAX = 0.5f
         const val RISE_MAX_MS = 2_000L
+    }
+}
+
+/** The moments (ms of its file, going up) the frames of a video show at. Many, so kept as plain numbers; equal when they are the same. */
+class FrameTimes(times: List<Long>) {
+
+    private val ms: LongArray = times.let { all ->
+        val out = LongArray(all.size)
+        var n = 0
+        for (t in all) if (n == 0 || t > out[n - 1]) out[n++] = t
+        out.copyOf(n)
+    }
+
+    /** Those from [fromMs] to before [toMs]. */
+    fun between(fromMs: Long, toMs: Long): List<Long> = ms.filter { it in fromMs until toMs }
+
+    val isEmpty: Boolean get() = ms.isEmpty()
+
+    /** All of them, the first and then the steps between them, in one line. */
+    fun written(): String = ms.indices.joinToString(" ") { i -> (if (i == 0) ms[0] else ms[i] - ms[i - 1]).toString() }
+
+    override fun equals(other: Any?): Boolean = this === other || other is FrameTimes && ms.contentEquals(other.ms)
+
+    override fun hashCode(): Int = ms.contentHashCode()
+
+    override fun toString(): String = "FrameTimes(${ms.size})"
+
+    companion object {
+        val NONE = FrameTimes(emptyList())
+
+        /** Those [written] wrote; none when it is not what it writes. */
+        fun read(line: String?): FrameTimes {
+            if (line.isNullOrBlank()) return NONE
+            var at = 0L
+            val times = line.trim().split(' ').map { text ->
+                val step = text.toLongOrNull()?.takeIf { it in 0L..MOST_MS } ?: return NONE
+                at += step
+                at
+            }
+            return FrameTimes(times)
+        }
+
+        /** No step is longer than this (a day): a number past it is not a time. */
+        private const val MOST_MS = 86_400_000L
     }
 }
 

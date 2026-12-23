@@ -27,20 +27,22 @@ class FfmpegFrameReader(context: Context, private val executor: FfmpegExecutor) 
 
     /**
      * Hands [onFrame] a frame every [stepMs] of the part [fromMs]..[toMs] of the video at [uri],
-     * brought to [size], with its time in the file. Returns how many there were. Cancelling stops FFmpeg.
+     * brought to [size], with its time in the file. Returns the times of all the part's frames, those
+     * passed over too. Cancelling stops FFmpeg.
      * @throws IOException when the video cannot be read.
      */
     suspend fun read(
         uri: Uri, fromMs: Long, toMs: Long, stepMs: Long, size: Pair<Int, Int>, hdr: VideoHdr,
         onFrame: suspend (ms: Long, frame: Raster) -> Unit,
-    ): Int = withContext(Dispatchers.IO) {
+    ): List<Long> = withContext(Dispatchers.IO) {
         val input = ffmpegReadablePath(appContext, uri) ?: throw IOException("FFmpeg cannot open the video")
         val work = File(directory, "frames_${System.nanoTime()}")
         if (!work.mkdirs()) throw IOException("No room for the frames")
         try {
             val pixels = File(work, "p.raw")
             val times = File(work, "t.txt")
-            val command = EyeScan.command(input, fromMs, toMs, stepMs, size, hdr, pixels.absolutePath, times.absolutePath)
+            val allTimes = File(work, "a.txt")
+            val command = EyeScan.command(input, fromMs, toMs, stepMs, size, hdr, pixels.absolutePath, times.absolutePath, allTimes.absolutePath)
             val log = StringBuffer()
             val result = executor.execute(command) { log.append(it) }
             if (result != ExecutionResult.Success) {
@@ -56,7 +58,7 @@ class FfmpegFrameReader(context: Context, private val executor: FfmpegExecutor) 
                     onFrame(fromMs + ms, EyeScan.raster(bytes, size))
                 }
             }
-            shown.size
+            EyeScan.times(allTimes.readText()).map { fromMs + it }
         } finally {
             work.deleteRecursively()
         }

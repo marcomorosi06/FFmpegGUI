@@ -956,6 +956,7 @@ fun PreviewContainer(
                                             keysOnGpu = keysOnGpu,
                                             wholeKey = wholeKey,
                                             fileMs = { snapshot.value.clipFileMs },
+                                            frameMs = { snapshot.value.clipFrameMs },
                                             progress = { snapshot.value.clipProgress },
                                             playedMs = { snapshot.value.clipPlayedMs },
                                             fadeLevel = { snapshot.value.clipFadeLevel },
@@ -982,6 +983,7 @@ fun PreviewContainer(
                                                     keysOnGpu = keysOnGpu,
                                                     wholeKey = wholeKey,
                                                     fileMs = { snapshot.value.incomingFileMs },
+                                                    frameMs = { snapshot.value.incomingFrameMs },
                                                     progress = { snapshot.value.incomingProgress },
                                                     playedMs = { snapshot.value.incomingPlayedMs },
                                                     fadeLevel = { snapshot.value.incomingFadeLevel },
@@ -1177,6 +1179,8 @@ private fun ClipPicture(
     keysOnGpu: Boolean,
     wholeKey: ColorKey?,
     fileMs: () -> Long,
+    /** Where in its file the frame on screen is: what follows the picture goes by it, not by the clock. */
+    frameMs: () -> Long,
     progress: () -> Float,
     playedMs: () -> Long,
     fadeLevel: () -> Float,
@@ -1193,6 +1197,7 @@ private fun ClipPicture(
 ) {
     val effects = shown.effects
     val currentFileMs by rememberUpdatedState(fileMs)
+    val currentFrameMs by rememberUpdatedState(frameMs)
     // A clip with keyframes: its colours as they are now (they change while it plays).
     val liveColor by remember(effects) {
         derivedStateOf { if (effects.keyframes.isEmpty) effects.color else effects.at(currentFileMs()).color }
@@ -1292,7 +1297,9 @@ private fun ClipPicture(
                                 toMs = eyes.toMs,
                                 sourceWidth = eyes.width,
                                 sourceHeight = eyes.height,
-                                fileMs = { currentFileMs() },
+                                // A picture has no frames: its light goes by the clock.
+                                shownMs = { if (shown.still == null) currentFrameMs() else currentFileMs() },
+                                backwards = reversedShown,
                                 tint = if (colourOver) null else wholeColor,
                                 motion = effects.motion?.takeIf { shown.still != null },
                                 progress = progress,

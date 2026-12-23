@@ -25,6 +25,9 @@ object EyeLightScript {
     /** libass's `\blur` for a gaussian of one pixel: measured, 2 / sqrt(ln 256) of it is the deviation drawn. */
     private const val BLUR_PER_PIXEL = 1f / 0.8493f
 
+    /** How long the last drawing stays after the end. */
+    private const val PAST_END_MS = 100L
+
     /** The strongest `\blur` libass draws. */
     private const val BLUR_MAX = 100f
 
@@ -39,38 +42,38 @@ object EyeLightScript {
      * The script of [light] for the part [fromMs]..[toMs] of the file, on a [width] x [height]
      * frame, its times from the start of the part.
      */
-    fun script(light: EyeLight, fromMs: Long, toMs: Long, width: Int, height: Int): String {
+    fun script(light: EyeLight, fromMs: Long, toMs: Long, width: Int, height: Int): String =
+        StringBuilder().also { write(it, light, fromMs, toMs, width, height) }.toString()
+
+    /** [script] written to [out] as it is made: a minute of a storm is tens of megabytes. */
+    fun write(out: Appendable, light: EyeLight, fromMs: Long, toMs: Long, width: Int, height: Int) {
         val (w, h) = lightSize(width, height)
-        val out = StringBuilder()
-        out.append("[Script Info]\nScriptType: v4.00+\nPlayResX: ").append(w).append("\nPlayResY: ").append(h)
+        out.append("[Script Info]\nScriptType: v4.00+\nPlayResX: $w\nPlayResY: $h")
         out.append("\nScaledBorderAndShadow: yes\nWrapStyle: 2\nYCbCr Matrix: None\n\n[V4+ Styles]\n")
         out.append("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ")
         out.append("ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
         out.append("Style: L,sans-serif,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n")
         out.append("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
         val shapes = EyeLightShapes(light)
-        val step = EyeLightShapes.stepMs(toMs - fromMs)
         // What stays the same is one line, however long.
         var shown: List<String> = emptyList()
         var since = fromMs
         fun flush(until: Long) {
             shown.forEachIndexed { layer, text ->
-                out.append("Dialogue: ").append(layer).append(',').append(time(since - fromMs)).append(',').append(time(until - fromMs))
+                out.append("Dialogue: ").append(layer.toString()).append(',').append(time(since - fromMs)).append(',').append(time(until - fromMs))
                 out.append(",L,,0,0,0,,").append(text).append('\n')
             }
         }
-        var ms = fromMs
-        while (ms <= toMs) {
-            val now = shapes.at(ms, w, h).map(::drawing)
+        for (moment in LightClock(light, fromMs, toMs).moments) {
+            val now = shapes.at(moment.ms, w, h).map(::drawing)
             if (now != shown) {
-                flush(ms)
+                flush(moment.startMs)
                 shown = now
-                since = ms
+                since = moment.startMs
             }
-            ms += step
         }
-        flush(ms)
-        return out.toString()
+        // A little past the end: the last frame may last longer than the clip says.
+        flush(toMs + PAST_END_MS)
     }
 
     /** One layer as a drawing: quarters of a pixel (`\p3`), from the frame's corner. */

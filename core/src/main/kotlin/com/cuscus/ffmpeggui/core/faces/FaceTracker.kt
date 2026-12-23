@@ -27,6 +27,9 @@ object FaceTracker {
     /** Two places are the same face when they overlap this much (intersection over union)... */
     private const val SAME_IOU = 0.2
 
+    /** A face grows or shrinks by no more than this between two looks (its side). */
+    private const val SAME_SIZE = 1.6
+
     /** ...or when the new middle is this near the last, in face sizes. */
     private const val NEAR = 0.8
 
@@ -54,8 +57,12 @@ object FaceTracker {
     fun track(samples: List<Sample>): List<FaceTrack> =
         chains(samples).map { chain -> FaceTrack(chain.map { (sample, face) -> key(face, sample) }) }
 
-    /** The faces of [samples] joined, each one's finds in time order (see the object), by their first moment. */
-    fun chains(samples: List<Sample>): List<List<Pair<Sample, Found>>> {
+    /**
+     * The faces of [samples] joined, each one's finds in time order (see the object), by their first moment.
+     * [sameSize]: only faces about as large are the same one, however near. For covering, better one
+     * place too many; a light must never leave a face for the shape of another around it.
+     */
+    fun chains(samples: List<Sample>, sameSize: Boolean = false): List<List<Pair<Sample, Found>>> {
         val open = mutableListOf<Open>()
         val closed = mutableListOf<Open>()
         for (sample in samples.sortedBy { it.ms }) {
@@ -65,7 +72,7 @@ object FaceTracker {
             val pairs = mutableListOf<Triple<Double, Int, Open>>()
             sample.faces.forEachIndexed { i, face ->
                 for (track in open) {
-                    val score = likeness(track.last, face)
+                    val score = if (sameSize && !alikeInSize(track.last, face)) 0.0 else likeness(track.last, face)
                     if (score > 0.0) pairs += Triple(score, i, track)
                 }
             }
@@ -100,6 +107,9 @@ object FaceTracker {
         val distance = shift(a, b)
         return if (distance < NEAR) 1.0 - distance / NEAR else 0.0
     }
+
+    /** Whether neither face is more than [SAME_SIZE] times as large as the other. */
+    private fun alikeInSize(a: Found, b: Found): Boolean = max(a.area, b.area) <= min(a.area, b.area) * SAME_SIZE * SAME_SIZE
 
     /** How far apart the middles of [a] and [b] are, in face sizes. */
     private fun shift(a: Found, b: Found): Double =

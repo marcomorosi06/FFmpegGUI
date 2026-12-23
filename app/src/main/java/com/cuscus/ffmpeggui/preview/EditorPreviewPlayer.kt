@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
 import com.cuscus.ffmpeggui.core.audio.LiveClip
 import com.cuscus.ffmpeggui.core.audio.SoundQueue
+import com.cuscus.ffmpeggui.core.faces.LightClock
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline
 import com.cuscus.ffmpeggui.core.preview.ReversedSound
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
@@ -108,6 +109,8 @@ data class PreviewSnapshot(
     val clipProgress: Float = 0f,
     /** Where in its file the clip on screen is (what the clip's keyframes follow). */
     val clipFileMs: Long = 0L,
+    /** Where in its file the frame on screen is: a little ahead of [clipFileMs] while it plays (see FrameOnScreen). */
+    val clipFrameMs: Long = 0L,
     /** How long the clip on screen has played, on its own clock (what its captions' and pictures' keyframes follow). */
     val clipPlayedMs: Long = 0L,
     /** The transition on screen, from clip [segment] into [incoming]; null when one clip alone is. */
@@ -120,6 +123,7 @@ data class PreviewSnapshot(
     val incomingFadeLevel: Float = 1f,
     val incomingProgress: Float = 0f,
     val incomingFileMs: Long = 0L,
+    val incomingFrameMs: Long = 0L,
     val incomingPlayedMs: Long = 0L,
     /** The clip [EditorPreviewPlayer.incomingPlayer] holds (also just before its transition), -1 for none. */
     val incomingLoaded: Int = -1,
@@ -172,6 +176,11 @@ class EditorPreviewPlayer(context: Context) {
     /** Which clip the sound being made for the main player belongs to. */
     private val videoQueue = SoundQueue()
 
+    /** The frames on screen of the three players. */
+    private val videoFrame = FrameOnScreen()
+    private val incomingFrame = FrameOnScreen()
+    private val reverseFrame = FrameOnScreen()
+
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap, liveAudio.noiseLoad) { videoQueue.current() },
@@ -179,6 +188,7 @@ class EditorPreviewPlayer(context: Context) {
         tap = videoTap,
         queue = videoQueue,
     ).apply {
+        setVideoFrameMetadataListener(videoFrame)
         // It does not repeat on its own: the output clock starts the video over (see drive).
         // On repeat, the prewarmed second decoder got the first clip ready as the "next" one
         // and the two decoders swapped on the surface at every loop; after a few loops the
@@ -191,7 +201,7 @@ class EditorPreviewPlayer(context: Context) {
         context,
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, incomingTap, liveAudio.noiseLoad) { liveClips.getOrNull(incomingSound) ?: LiveClip.NONE },
         tap = incomingTap,
-    )
+    ).apply { setVideoFrameMetadataListener(incomingFrame) }
 
     /** What is done first to the sound of each clip, and the clip the two players above and below hold (read from their threads). */
     @Volatile
@@ -216,6 +226,7 @@ class EditorPreviewPlayer(context: Context) {
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, reverseTap, liveAudio.noiseLoad) { liveClips.getOrNull(reverseSound) ?: LiveClip.NONE },
         tap = reverseTap,
     ).apply {
+        setVideoFrameMetadataListener(reverseFrame)
         repeatMode = Player.REPEAT_MODE_OFF
     }
 
@@ -746,6 +757,11 @@ class EditorPreviewPlayer(context: Context) {
             clipFadeLevel = clipFade,
             clipProgress = timeline.footageProgress(mediaMs),
             clipFileMs = fileMs,
+            clipFrameMs = if (backwards && reverseInStep && reverseShowsPicture) {
+                reversedFrameMs(point.segment, fileMs)
+            } else {
+                LightClock.onScreen(videoFrame.ms(now), fileMs, appliedRate, playing && !backwards)
+            },
             clipPlayedMs = clip.playedOffsetMs,
             transition = transition?.let { levels.getOrNull(it.outgoing)?.transition?.kind },
             transitionProgress = transition?.progress ?: 0f,
@@ -753,6 +769,7 @@ class EditorPreviewPlayer(context: Context) {
             incomingFadeLevel = incoming?.fadeLevel ?: 1f,
             incomingProgress = incoming?.progress ?: 0f,
             incomingFileMs = incoming?.fileMs ?: 0L,
+            incomingFrameMs = incoming?.let { LightClock.onScreen(incomingFrame.ms(now), it.fileMs, incomingRate, playing) } ?: 0L,
             incomingPlayedMs = transition?.incomingPlayedMs ?: 0L,
             incomingLoaded = incomingIndex,
             reversedPicture = backwards && reverseInStep && reverseShowsPicture,
@@ -844,6 +861,16 @@ class EditorPreviewPlayer(context: Context) {
     // ---------------------------------------------------------------------
     // Internals
     // ---------------------------------------------------------------------
+
+    /**
+     * Where in the footage the frame of the reversed file on screen ends: a reversed file shows at a time
+     * what the footage showed as long before its end.
+     */
+    private fun reversedFrameMs(segment: Int, fileMs: Long): Long {
+        val (request, _) = reversedSounds.getOrNull(segment) ?: return fileMs
+        val at = ReversedSound.reversedMs(request, fileMs)
+        return request.endMs - LightClock.onScreen(reverseFrame.ms(System.nanoTime()), at, reverseParameters?.speed ?: 1f, playing = true)
+    }
 
     /**
      * The part of clip [index]'s level its sound gets before the final sound's steps, as in the

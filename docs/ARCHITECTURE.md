@@ -3817,14 +3817,29 @@ the frames beside them (`framecrc`), and deleted as soon as read. Each face,
 the six largest at most, is looked at once more on its own, upright and large
 (`FaceFinder.closer`): on a test clip whose true places are known the eyes come
 out within 1.3 px, against 6 px in one look. `EyeTracker` joins them into
-`EyeTrack`s, `EyePath` smooths them (a line fitted to the keys around, up to
-180 ms each way) and lights nobody over more than 500 ms without a face. The
-places are shares of the frame at times of the file, as the faces' are.
+`EyeTrack`s, only faces of about the same size following each other, and drops
+the doubtful ones seen for a moment, which would take the light off the real eyes. `EyePath`
+smooths them (a parabola fitted to the keys around, up to 220 ms each way) less
+and less as they really move: a still head does not tremble, a shaken one is
+followed. It runs a curve through the keys, and lights nobody over more than
+500 ms without a face. The places are shares of the frame at times of the file,
+as the faces' are.
+
+**Going with the picture** (`LightClock`). The light changes with every frame and is
+drawn as the eyes are at that frame, never at a step before it. The same pass
+over the clip notes when each of its frames is (`EyeLight.frames`), so this holds
+for a phone's uneven frames too. Both the export and the preview take the drawing of a frame
+from here. The preview asks which frame is on screen, not what the clock says
+(`FrameOnScreen`, a `VideoFrameMetadataListener`): on a TextureView a frame shows as soon as
+ExoPlayer hands it over, up to 50 ms before its time, so what follows the
+clock is behind the picture. On exported clips of a head whose true place is
+known, 1280 x 720, the light is within about 1 px of the eye on a calm head and 3 to 5 on
+one shaken twice a second.
 
 **Drawing it** (`EyeLightShapes`, pure, tested). The light at a moment is a few
 layers, each a set of polygons, one colour, an alpha and a gaussian, on a frame
-960 on its longer side; it changes every 20 ms (40 or 60 for longer clips,
-`stepAt`), and the flicker, bolts, flames and particles come from the moment
+960 on its longer side; it changes with the frames (`LightClock`; every 20, 40 or
+60 ms where their times are not known), and the flicker, bolts, flames and particles come from the moment
 alone, so any frame is the same whoever draws it, and whenever.
 - The export (`EyeLightScript`, staged by the engine) writes them as the
   drawings of an ASS script, numbers only, which `subtitles` fills and softens on

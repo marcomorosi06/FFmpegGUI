@@ -139,9 +139,116 @@ class EyeLightTest {
         for (ms in listOf(0L, 90L, 600L, 1170L)) assertEquals(0.2f + ms / 60f * 0.02f - 0.04f, path.at(ms)!!.lx, 1e-4f)
         val shaky = EyeTrack((0..40).map { key(it * 60L, x = 0.5f + if (it % 2 == 0) 0.004f else -0.004f) })
         val calm = EyePath(shaky, 0.5f)
-        for (ms in 300L..2000L step 60) assertEquals(0.46f, calm.at(ms)!!.lx, 0.0006f)
+        for (ms in 300L..2000L step 60) assertEquals(0.46f, calm.at(ms)!!.lx, 0.0012f)
         // With no smoothing they are the finds themselves.
         assertEquals(0.464f, EyePath(shaky, 0f).at(0)!!.lx, 1e-5f)
+    }
+
+    @Test
+    fun `a head shaken fast is followed, not smoothed away`() {
+        // Twice a second, a third of a face each way, looked at every 60 ms: the way a real one goes.
+        fun x(ms: Long) = 0.5f + 0.06f * kotlin.math.sin(ms / 1000.0 * 2 * Math.PI * 2).toFloat()
+        val track = EyeTrack((0..60).map { key(it * 60L, x = x(it * 60L) + if (it % 2 == 0) 0.0007f else -0.0007f) })
+        for (smoothing in listOf(0f, 0.3f, 1f)) {
+            val path = EyePath(track, smoothing)
+            val off = (200L..3400L step 7).map { abs(path.at(it)!!.lx + 0.04f - x(it)) }
+            // Of a frame 1280 wide, a few pixels at worst; smoothed as before it was thirty.
+            assertTrue("$smoothing: ${off.max() * 1280} px", off.max() * 1280 < if (smoothing < 1f) 5f else 9f)
+        }
+    }
+
+    @Test
+    fun `a larger shape around a face does not take its eyes, and one seldom seen is no face`() {
+        fun face(x: Double, side: Double, score: Float) =
+            Found(x, 100.0, side, side, score, listOf(x + side * 0.3, 140.0, x + side * 0.7, 140.0, x + side / 2, 165.0, 0.0, 0.0, 0.0, 0.0))
+        val samples = (0 until 60).map { i ->
+            // The big one comes first in the list, over the very place of the face.
+            FaceTracker.Sample(i * 60L, (if (i % 9 == 4) listOf(face(60.0, 330.0, 0.74f)) else emptyList()) + face(200.0 + i, 100.0, 0.94f), 1000, 500)
+        }
+        val track = EyeTracker.track(samples).single()
+        assertEquals(60, track.keys.size)
+        assertTrue(track.keys.all { it.size < 0.3f })
+        // Doubtful but there all the time (a profile): it is a face.
+        assertEquals(1, EyeTracker.track((0 until 60).map { FaceTracker.Sample(it * 60L, listOf(face(200.0, 100.0, 0.72f)), 1000, 500) }).size)
+    }
+
+    // -- When it changes -------------------------------------------------------------------------
+
+    /** The times of frames [every] 1/30 s, as a file has them: whole milliseconds. */
+    private fun thirty(count: Int, from: Long = 0L) = (0 until count).map { from + Math.round(it * 1000.0 / 30) }
+
+    @Test
+    fun `each frame has its own moment, on both sides`() {
+        val frames = thirty(150, from = 1000)
+        val light = still({ it.copy(frames = com.cuscus.ffmpeggui.core.model.FrameTimes(frames)) })
+        val clock = LightClock(light, 1000, 6000)
+        assertEquals(frames, clock.moments.map { it.ms })
+        for (f in frames) {
+            // The preview, told of the frame on screen a hair early or late.
+            for (ms in listOf(f - 1, f, f + 1)) assertEquals(f, clock.shown(maxOf(1000, ms)))
+            // The export: the script's line that shows at the frame's own time.
+            val line = clock.moments.last { it.startMs <= f }
+            assertEquals(f, line.ms)
+            assertEquals(0L, (line.startMs - 1000) % 10)
+        }
+        // A clip cut inside the part looked at has the same frames.
+        assertEquals(frames.filter { it in 2345 until 3456 }, LightClock(light, 2345, 3456).moments.map { it.ms })
+    }
+
+    @Test
+    fun `frames at an uneven or a high rate, too many of them, or some not known`() {
+        fun clock(times: List<Long>, to: Long) = LightClock(still({ it.copy(frames = com.cuscus.ffmpeggui.core.model.FrameTimes(times)) }), 0, to)
+        val uneven = listOf(0L, 33, 50, 100, 117, 250, 266, 300)
+        for (f in uneven) assertEquals(f, clock(uneven, 330).shown(f))
+        // 240 a second: a script tells hundredths apart, so one drawing for two or three, never far off.
+        val fast = (0 until 480).map { Math.round(it * 1000.0 / 240) }
+        for (f in fast) assertTrue(abs(clock(fast, 2000).shown(f) - f) <= 10)
+        val long = thirty(30 * 600)
+        assertTrue(clock(long, 600_000).moments.size <= 7_200)
+        for (f in long.filterIndexed { i, _ -> i % 101 == 0 }) assertTrue(abs(clock(long, 600_000).shown(f) - f) <= 34)
+        // Known only for the middle of the clip: even steps before and after.
+        val part = clock(thirty(30, from = 2000), 5000)
+        assertEquals(0L, part.moments.first().startMs)
+        assertTrue(abs(part.shown(700) - 700) <= 10 && abs(part.shown(4321) - 4321) <= 10)
+        assertEquals(2100L, part.shown(2100))
+        assertTrue(part.moments.zipWithNext().all { (a, b) -> a.startMs < b.startMs && a.ms < b.ms })
+    }
+
+    @Test
+    fun `without the frames' times it is as often early as late`() {
+        val clock = LightClock(still(), 0, 5000)
+        val off = (0L until 5000L).map { clock.shown(it) - it }
+        assertTrue(off.all { abs(it) <= 10 })
+        assertEquals(0.0, off.average(), 0.6)
+        // Backwards, a frame shows until the moment it began at.
+        val frames = thirty(150)
+        val timed = LightClock(still({ it.copy(frames = com.cuscus.ffmpeggui.core.model.FrameTimes(frames)) }), 0, 5000)
+        assertEquals(4967L, timed.shownBefore(5000))
+        assertEquals(4933L, timed.shownBefore(4967))
+        assertEquals(0L, timed.shownBefore(0))
+    }
+
+    @Test
+    fun `the preview goes by the frame on screen, unless that is of another clip`() {
+        // Handed over 45 ms early: the light goes with it.
+        assertEquals(1045L, LightClock.onScreen(1045, 1000, 1f, playing = true))
+        assertEquals(1180L, LightClock.onScreen(1180, 1000, 4f, playing = true))
+        // The next clip's first frame, the clock still on this one; a frame of before a seek.
+        assertEquals(5000L, LightClock.onScreen(20, 5000, 1f, playing = true))
+        assertEquals(1000L, LightClock.onScreen(3000, 1000, 1f, playing = true))
+        assertEquals(1000L, LightClock.onScreen(null, 1000, 1f, playing = true))
+        // Dragging the timeline: the old frame is still what one sees.
+        assertEquals(4000L, LightClock.onScreen(4000, 5000, 1f, playing = false))
+    }
+
+    @Test
+    fun `the frames' times are kept in a line`() {
+        val times = com.cuscus.ffmpeggui.core.model.FrameTimes(thirty(90, from = 1234))
+        assertEquals(times, com.cuscus.ffmpeggui.core.model.FrameTimes.read(times.written()))
+        assertTrue(times.written().startsWith("1234 33 34 33 "))
+        for (bad in listOf(null, "", "a", "1 -5", "1 99999999999999999999")) assertTrue(com.cuscus.ffmpeggui.core.model.FrameTimes.read(bad).isEmpty)
+        // Going up only.
+        assertEquals(listOf(5L, 9L), com.cuscus.ffmpeggui.core.model.FrameTimes(listOf(5, 5, 3, 9)).between(0, 100))
     }
 
     @Test
@@ -286,7 +393,7 @@ class EyeLightTest {
         assertTrue(script.contains("PlayResX: 960\nPlayResY: 540\n"))
         assertTrue(script.contains("YCbCr Matrix: None"))
         assertEquals(3, lines(script).size)
-        assertTrue(lines(script).all { it.contains(",0:00:00.00,0:00:02.02,L,") })
+        assertTrue(lines(script).all { it.contains(",0:00:00.00,0:00:02.10,L,") })
     }
 
     @Test
@@ -321,7 +428,7 @@ class EyeLightTest {
         assertEquals(listOf(0L, 68L), EyeScan.times(text))
         assertEquals(listOf(0L, 40L), EyeScan.times("#tb 0: 1/25\n0, 0, 0, 1, 9, 0x0\n0, 1, 1, 1, 9, 0x0\n"))
         assertTrue(EyeScan.times("").isEmpty())
-        val c = EyeScan.command("a.mp4", 500, 1500, 60, 960 to 540, VideoHdr.PQ, "p", "t").arguments
+        val c = EyeScan.command("a.mp4", 500, 1500, 60, 960 to 540, VideoHdr.PQ, "p", "t", "a").arguments
         assertEquals(listOf("-ss", "0.500", "-t", "1.000", "-i", "a.mp4"), c.subList(2, 8))
         assertTrue(c[9].contains("0.0590") && c[9].indexOf("scale=960:540") < c[9].indexOf("tonemap"))
         val pixel = EyeScan.raster(byteArrayOf(1, 2, 0xFF.toByte()), 1 to 1).pixels.single()

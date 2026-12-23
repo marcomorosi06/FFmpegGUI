@@ -17,6 +17,7 @@ import com.cuscus.ffmpeggui.core.model.FaceKey
 import com.cuscus.ffmpeggui.core.model.EyeKey
 import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.EyeTrack
+import com.cuscus.ffmpeggui.core.model.FrameTimes
 import com.cuscus.ffmpeggui.core.model.FaceTrack
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import com.cuscus.ffmpeggui.core.model.CropRect
@@ -303,6 +304,7 @@ object ModelJson {
         put("riseMs", l.riseMs)
         put("searchedFromMs", l.searchedFromMs)
         put("searchedToMs", l.searchedToMs)
+        if (!l.frames.isEmpty) put("frames", l.frames.written())
         putList("tracks", l.tracks) { t ->
             jsonObject {
                 put("on", t.on)
@@ -355,6 +357,7 @@ object ModelJson {
             fromMs = o.longOrNull("fromMs"),
             toMs = o.longOrNull("toMs"),
             riseMs = o.long("riseMs", d.riseMs),
+            frames = FrameTimes.read(o.stringOrNull("frames")),
         )
     }
 

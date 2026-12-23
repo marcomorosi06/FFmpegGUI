@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import com.cuscus.ffmpeggui.core.audio.muffles
 import com.cuscus.ffmpeggui.core.faces.EyeTracker
+import com.cuscus.ffmpeggui.core.model.FrameTimes
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -731,13 +732,13 @@ fun ConfigScreen(
         eyesProgress = 0f
         faceScope.launch {
             try {
-                val tracks = if (source.isStill) {
-                    engine.findEyesInPicture(source.uri) { done -> eyesProgress = done }
+                val (tracks, frames) = if (source.isStill) {
+                    engine.findEyesInPicture(source.uri) { done -> eyesProgress = done } to FrameTimes.NONE
                 } else {
                     engine.findEyes(source.uri, range.first, range.last, info.width, info.height, info.hdr) { done -> eyesProgress = done }
                 }
                 // One step of undo; the look, and a face switched off by hand, kept.
-                onUpdateEffects(clip.id) { it.copy(eyes = EyeTracker.researched(it.eyes, tracks, range.first, range.last)) }
+                onUpdateEffects(clip.id) { it.copy(eyes = EyeTracker.researched(it.eyes, tracks, range.first, range.last, frames)) }
                 faceHaptic.performHapticFeedback(if (tracks.isEmpty()) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -752,7 +753,11 @@ fun ConfigScreen(
     }
     LaunchedEffect(selectedTool, selectedClip?.id) {
         val clip = selectedClip
-        if (selectedTool == EditorTool.EYES && clip != null && clip.effects.eyes == null && !isManualMode) findClipEyes(clip)
+        if (selectedTool != EditorTool.EYES || clip == null || isManualMode) return@LaunchedEffect
+        val eyes = clip.effects.eyes
+        // Found before the frames' times were kept, with the light a little behind: found again, its look stays.
+        val untimed = eyes != null && eyes.frames.isEmpty && eyes.tracks.any { !it.fixed }
+        if (eyes == null || untimed) findClipEyes(clip)
     }
 
     /** Where clip [clipId] starts in the playing sequence, or null when the trim leaves it out. */
