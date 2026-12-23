@@ -64,6 +64,9 @@ object FaceFinder {
 
     private val STRIDES = intArrayOf(8, 16, 32)
 
+    /** How many points YuNet gives with each face. */
+    private const val MARKS = 5
+
     /**
      * One look at the picture: the picture brought to [levelLong] pixels on
      * its longer side, turned [quarterTurns] times clockwise, and the 640
@@ -72,8 +75,12 @@ object FaceFinder {
      */
     data class Pass(val levelLong: Int, val quarterTurns: Int, val left: Int, val top: Int)
 
-    /** A face found: its box in the picture's pixels and its score. */
-    data class Found(val x: Double, val y: Double, val w: Double, val h: Double, val score: Float) {
+    /**
+     * A face found: its box in the picture's pixels and its score. [marks]: the points YuNet
+     * gives with it, x then y of each: the eye on the left of an upright face, the one on its
+     * right, the tip of the nose, the two corners of the mouth; empty when it gave none.
+     */
+    data class Found(val x: Double, val y: Double, val w: Double, val h: Double, val score: Float, val marks: List<Double> = emptyList()) {
         val area: Double get() = w * h
     }
 
@@ -196,6 +203,7 @@ object FaceFinder {
             val cls = outputs.getValue("cls_$stride")
             val obj = outputs.getValue("obj_$stride")
             val bbox = outputs.getValue("bbox_$stride")
+            val kps = outputs["kps_$stride"]
             val cols = SIDE / stride
             for (i in cls.indices) {
                 val c = cls[i].coerceIn(0f, 1f)
@@ -208,7 +216,12 @@ object FaceFinder {
                 val cy = (row + bbox[i * 4 + 1]) * stride
                 val w = exp(bbox[i * 4 + 2].toDouble()) * stride
                 val h = exp(bbox[i * 4 + 3].toDouble()) * stride
-                out += Found(cx - w / 2, cy - h / 2, w, h, score)
+                val marks = if (kps == null || kps.size < (i + 1) * 2 * MARKS) {
+                    emptyList()
+                } else {
+                    List(2 * MARKS) { m -> (kps[i * 2 * MARKS + m].toDouble() + (if (m % 2 == 0) col else row)) * stride }
+                }
+                out += Found(cx - w / 2, cy - h / 2, w, h, score, marks)
             }
         }
         return out
@@ -238,7 +251,11 @@ object FaceFinder {
         val top = corners.minOf { it.second } * sy
         val right = corners.maxOf { it.first } * sx
         val bottom = corners.maxOf { it.second } * sy
-        return Found(left, top, right - left, bottom - top, found.score)
+        val marks = found.marks.chunked(2).flatMap { (x, y) ->
+            val (px, py) = unturn(x + pass.left, y + pass.top)
+            listOf(px * sx, py * sy)
+        }
+        return Found(left, top, right - left, bottom - top, found.score, marks)
     }
 
     /** Whether [found] (in the square of [pass]) is cut by an edge of the square that is not the picture's own. */
@@ -375,6 +392,80 @@ object FaceFinder {
         }
         return distinct(found)
     }
+
+    /**
+     * [face] looked at once more on its own: set upright by the line of its eyes and brought to
+     * [CLOSE_FACE] pixels, where YuNet puts its points about four times nearer to where they are than on a
+     * face as it comes. [face] itself when it has no points, or is not found again.
+     */
+    fun closer(source: Raster, face: Found, detect: (FloatArray) -> Map<String, FloatArray>): Found {
+        if (face.marks.size < 4) return face
+        val side = sqrt(face.area)
+        if (side < 4.0) return face
+        val (ax, ay, bx, by) = face.marks
+        val midX = (ax + bx) / 2
+        val midY = (ay + by) / 2
+        val roll = kotlin.math.atan2(by - ay, bx - ax)
+        // One pixel of the look, in the picture's.
+        val step = side / CLOSE_FACE
+        val c = kotlin.math.cos(roll) * step
+        val s = kotlin.math.sin(roll) * step
+        fun x(u: Double, v: Double) = midX + (u - CLOSE_X) * c - (v - CLOSE_Y) * s
+        fun y(u: Double, v: Double) = midY + (u - CLOSE_X) * s + (v - CLOSE_Y) * c
+        val again = decode(detect(turnedInput(source, ::x, ::y)))
+            .filter { it.marks.size >= 4 && kotlin.math.abs(it.x + it.w / 2 - CLOSE_X) < CLOSE_FACE / 2 && kotlin.math.abs(it.y + it.h / 2 - CLOSE_Y) < CLOSE_FACE }
+            .maxByOrNull { it.score } ?: return face
+        val u = again.x + again.w / 2
+        val v = again.y + again.h / 2
+        val w = again.w * step
+        val h = again.h * step
+        return Found(
+            x(u, v) - w / 2, y(u, v) - h / 2, w, h, face.score,
+            again.marks.chunked(2).flatMap { (mu, mv) -> listOf(x(mu, mv), y(mu, mv)) },
+        )
+    }
+
+    /** YuNet's input, each of its pixels read from [source] where [x] and [y] say (between its pixels, blended), black beyond it. */
+    private fun turnedInput(source: Raster, x: (Double, Double) -> Double, y: (Double, Double) -> Double): FloatArray {
+        val plane = SIDE * SIDE
+        val out = FloatArray(3 * plane)
+        // The map is a turn and a scale: the same step along a row, and down a column.
+        val x0 = x(0.0, 0.0)
+        val y0 = y(0.0, 0.0)
+        val dxu = x(1.0, 0.0) - x0
+        val dyu = y(1.0, 0.0) - y0
+        val dxv = x(0.0, 1.0) - x0
+        val dyv = y(0.0, 1.0) - y0
+        for (v in 0 until SIDE) for (u in 0 until SIDE) {
+            val px = x0 + u * dxu + v * dxv
+            val py = y0 + u * dyu + v * dyv
+            val ix = kotlin.math.floor(px).toInt()
+            val iy = kotlin.math.floor(py).toInt()
+            if (ix < 0 || iy < 0 || ix >= source.width - 1 || iy >= source.height - 1) continue
+            val fx = (px - ix).toFloat()
+            val fy = (py - iy).toFloat()
+            val at = iy * source.width + ix
+            val p00 = source.pixels[at]
+            val p10 = source.pixels[at + 1]
+            val p01 = source.pixels[at + source.width]
+            val p11 = source.pixels[at + source.width + 1]
+            fun ch(shift: Int): Float {
+                val a = ((p00 shr shift) and 0xFF) * (1 - fx) + ((p10 shr shift) and 0xFF) * fx
+                val b = ((p01 shr shift) and 0xFF) * (1 - fx) + ((p11 shr shift) and 0xFF) * fx
+                return a * (1 - fy) + b * fy
+            }
+            val i = v * SIDE + u
+            out[i] = ch(0)
+            out[plane + i] = ch(8)
+            out[2 * plane + i] = ch(16)
+        }
+        return out
+    }
+
+    /** How large a face is made for its closer look, and where the middle of its eyes is put. */
+    private const val CLOSE_FACE = 300.0
+    private const val CLOSE_X = 320.0
+    private const val CLOSE_Y = 270.0
 
     /**
      * Whether a [width] x [height] frame is looked at closely: [CLOSE_EVERY_MS]

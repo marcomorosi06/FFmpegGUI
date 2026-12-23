@@ -6,6 +6,8 @@ import com.cuscus.ffmpeggui.core.provenance.aiDisclosure
 import com.cuscus.ffmpeggui.core.voice.VoiceStem
 
 import com.cuscus.ffmpeggui.core.audio.STEREO_UPMIX
+import com.cuscus.ffmpeggui.core.faces.EyeLightScript
+import com.cuscus.ffmpeggui.core.faces.EyePath
 import com.cuscus.ffmpeggui.core.faces.FaceMasks
 import com.cuscus.ffmpeggui.core.model.FaceCover
 import com.cuscus.ffmpeggui.core.image.faceCoverStage
@@ -22,6 +24,7 @@ import com.cuscus.ffmpeggui.core.model.CLIP_SOUND_FADE_MS
 import com.cuscus.ffmpeggui.core.model.stackOrder
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.Effects
+import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.FormatCategory
 import com.cuscus.ffmpeggui.core.model.FrameExtraction
 import com.cuscus.ffmpeggui.core.model.sequenceFormat
@@ -38,6 +41,7 @@ import com.cuscus.ffmpeggui.core.model.VideoCodec
 import com.cuscus.ffmpeggui.core.model.frameAtSide
 import com.cuscus.ffmpeggui.core.model.Rotation
 import com.cuscus.ffmpeggui.core.model.Segment
+import com.cuscus.ffmpeggui.core.model.SourceInfo
 import com.cuscus.ffmpeggui.core.model.VideoHdr
 import com.cuscus.ffmpeggui.core.time.Segmenting
 import com.cuscus.ffmpeggui.core.time.expectedOutputDurationMs
@@ -838,6 +842,39 @@ class CommandBuilder(fonts: FontProvider) {
         return FaceMasks.commands(faces, segment.startMs, end, w, h)
     }
 
+    /** The filters that add the light from the eyes to the segment at [index] (see EyeLightScript.lightChain); null when it has none. */
+    private fun eyeLight(request: ConversionRequest, paths: MediaPaths, index: Int): String? {
+        val segment = request.segments[index]
+        val light = request.eyesOf(segment) ?: return null
+        val script = requireNotNull(paths.eyeLights.getOrNull(index)) { "Missing the eye light of segment $index" }
+        val source = request.sources[segment.source]
+        // A still becomes video in the colours of the project's frame (see stillAsVideo).
+        val sized = if (source.isStill) request.sources[request.segments.first().source] else source
+        return EyeLightScript.lightChain(
+            light.solid, script, source.width, source.height, "ev$index", assumedMatrix(sized.width, sized.height),
+            fullColor = segment.effects.key != null || request.effects.key != null, hdr = keptHdr(request),
+        )
+    }
+
+    /**
+     * The script of the light from the eyes of the segment at [index] (see EyeLightScript), for
+     * the engine to write; null when it has none.
+     */
+    fun eyeLightScript(request: ConversionRequest, index: Int): String? {
+        val segment = request.segments[index]
+        val light = request.eyesOf(segment) ?: return null
+        val source = request.sources[segment.source]
+        return EyeLightScript.script(light, segment.startMs, eyesEnd(segment, source, light), source.width, source.height)
+    }
+
+    /** Where [segment] ends in its file: its own end, or the file's, or (neither known) past the last place the eyes were found. */
+    private fun eyesEnd(segment: Segment, source: SourceInfo, light: EyeLight): Long =
+        segment.endMs ?: if (source.isStill) {
+            segment.startMs + (segment.durationMs ?: DEFAULT_STILL_MS)
+        } else {
+            source.durationMs.takeIf { it > segment.startMs } ?: (light.lit.maxOf { it.keys.last().ms } + EyePath.LEAD_MS)
+        }
+
     /**
      * [segment]'s frames in the colours of the video they become part of: HDR footage made SDR is
      * tone mapped (see VideoHdr), footage that does not say its colours is marked, a still is
@@ -960,8 +997,11 @@ class CommandBuilder(fonts: FontProvider) {
                 // the faces are covered, on the frames as they come, effects or not.
                 val toneMap = inVideoColours(request, paths, segment)
                 val chain = toneMap + faceCover(request, paths, index) + if (clipEffects) {
-                    stillMotion(segment, request) + videoFilters.clipPicture(
+                    videoFilters.clipPicture(
                         segment.effects, label = "kc$index", fileTime = times.picture, footageSeconds = footageSeconds,
+                        motion = stillMotion(segment, request),
+                        eyeLight = eyeLight(request, paths, index),
+                        footageTime = fmt("(t+%.4f)", segment.startMs / 1000.0),
                     )
                 } else {
                     emptyList()
@@ -1042,7 +1082,7 @@ class CommandBuilder(fonts: FontProvider) {
             // core.transition's TransitionGraph); in an HDR video a cross-fade stands in.
             val rate = transitionFrameRate(request)
             val drawn = if (keptHdr(request) == null) TransitionFrame(width, height, rate) else null
-            if (withVideo) graph += transitionJoin(videoLabels, played, overlaps, kinds, video = true, output = VIDEO_JOINED, frame = drawn, rate = rate)
+            if (withVideo) graph += transitionJoin(videoLabels, played, overlaps, kinds, video = true, output = VIDEO_JOINED, frame = drawn, rate = rate, pixels = if (keptHdr(request) != null) "yuv420p10le" else "yuv420p")
             if (audio) graph += transitionJoin(audioLabels, played, overlaps, kinds, video = false, output = AUDIO_JOINED)
         } else {
             graph += "${concatInputs}concat=n=${segments.size}:v=${if (withVideo) 1 else 0}:a=${if (audio) 1 else 0}" +
@@ -1525,7 +1565,10 @@ class CommandBuilder(fonts: FontProvider) {
         output: String,
         frame: TransitionFrame? = null,
         rate: Int = 0,
+        pixels: String = "yuv420p",
     ): List<String> {
+        // xfade may work, and go on, in 4:4:4: an H.264 file of it plays on few phones.
+        val back = ",format=$pixels"
         // concat gives its own clock (microseconds); xfade wants both its pictures on one, the clips' frame rate.
         val clock = if (video && rate > 0) ",settb=1/$rate" else ""
         val prefix = if (video) "tv" else "ta"
@@ -1551,9 +1594,9 @@ class CommandBuilder(fonts: FontProvider) {
                     prefix = "tr${k}x",
                     output = next,
                     clock = clock.removePrefix(","),
-                ) ?: listOf(customFallback(current, labels[k], overlap, length, next))
-                video && kind.isCustom -> listOf(customFallback(current, labels[k], overlap, length, next))
-                video -> listOf("$current${labels[k]}" + fmt("xfade=transition=%s:duration=%.3f:offset=%.3f", kind.xfade, overlap, (length - overlap).coerceAtLeast(0.0)) + next)
+                ) ?: listOf(customFallback(current, labels[k], overlap, length, back + next))
+                video && kind.isCustom -> listOf(customFallback(current, labels[k], overlap, length, back + next))
+                video -> listOf("$current${labels[k]}" + fmt("xfade=transition=%s:duration=%.3f:offset=%.3f", kind.xfade, overlap, (length - overlap).coerceAtLeast(0.0)) + back + next)
                 // The clips fall silent under a TV break and its own sound (see TransitionKind.mutesClips):
                 // the one going out at its start, the one coming in back at its end.
                 kind.mutesClips -> {

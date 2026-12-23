@@ -48,10 +48,14 @@ object FaceTracker {
         return a.faces.any { !settled(it, b.faces) } || b.faces.any { !settled(it, a.faces) }
     }
 
-    private class Open(val keys: MutableList<FaceKey>, var last: Found, var lastMs: Long)
+    private class Open(val seen: MutableList<Pair<Sample, Found>>, var last: Found, var lastMs: Long)
 
     /** The tracks of [samples]. */
-    fun track(samples: List<Sample>): List<FaceTrack> {
+    fun track(samples: List<Sample>): List<FaceTrack> =
+        chains(samples).map { chain -> FaceTrack(chain.map { (sample, face) -> key(face, sample) }) }
+
+    /** The faces of [samples] joined, each one's finds in time order (see the object), by their first moment. */
+    fun chains(samples: List<Sample>): List<List<Pair<Sample, Found>>> {
         val open = mutableListOf<Open>()
         val closed = mutableListOf<Open>()
         for (sample in samples.sortedBy { it.ms }) {
@@ -72,15 +76,15 @@ object FaceTracker {
                 usedFaces += i
                 usedTracks += track
                 val face = sample.faces[i]
-                track.keys += key(face, sample)
+                track.seen += sample to face
                 track.last = face
                 track.lastMs = sample.ms
             }
             sample.faces.forEachIndexed { i, face ->
-                if (i !in usedFaces) open += Open(mutableListOf(key(face, sample)), face, sample.ms)
+                if (i !in usedFaces) open += Open(mutableListOf(sample to face), face, sample.ms)
             }
         }
-        return (closed + open).sortedBy { it.keys.first().ms }.map { FaceTrack(it.keys.toList()) }
+        return (closed + open).sortedBy { it.seen.first().first.ms }.map { it.seen.toList() }
     }
 
     /**

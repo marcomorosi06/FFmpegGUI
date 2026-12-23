@@ -214,4 +214,27 @@ private fun Random.randomFields(type: Class<*>, depth: Int): Any {
     val constructor = type.constructors.first { c -> c.parameterCount == components && !c.isSynthetic }
     val args = constructor.genericParameterTypes.map { randomValue(it, depth + 1) }
     return constructor.newInstance(*args.toTypedArray())
+
+    @Test
+    fun `the light from the eyes comes back as it was`() {
+        val light = com.cuscus.ffmpeggui.core.model.EyeLight(
+            tracks = listOf(
+                com.cuscus.ffmpeggui.core.model.EyeTrack(
+                    listOf(com.cuscus.ffmpeggui.core.model.EyeKey(60, 0.25f, 0.5f, 0.375f, 0.5f, 0.3125f, 0.625f, 0.125f)), on = false, fixed = true,
+                ),
+            ),
+            searchedFromMs = 10, searchedToMs = 20, kind = com.cuscus.ffmpeggui.core.model.EyeLightKind.FLAMES,
+            color = 0xFF112233, core = 0xFF445566, angle = 10f, spread = 20f, length = 0.5f, width = 2f, widen = 0.25f, glow = 1.5f,
+            strength = 0.75f, flicker = 0.5f, speed = 2f, chaos = 0.25f, eyeSize = 0.5f,
+            particles = com.cuscus.ffmpeggui.core.model.EyeParticles.HEARTS, particleAmount = 0.25f, followHead = false, smoothing = 0.75f,
+            offsetX = 0.125f, offsetY = -0.125f, eyes = com.cuscus.ffmpeggui.core.model.EyeSide.LEFT, solid = true, fromMs = 100, toMs = 200, riseMs = 50,
+        )
+        val effects = Effects(eyes = light)
+        val text = JsonText.write(ModelJson.write(effects))
+        assertEquals(effects, ModelJson.effects(JsonText.parse(text) as Json.Obj))
+        // A place that cannot be read is left out, not taken for a corner of the frame.
+        val broken = ModelJson.effects(JsonText.parse(text.replace("0.37500", "NaN")) as Json.Obj)
+        assertEquals(emptyList<Any>(), broken.eyes!!.tracks.single().keys)
+        assertEquals(null, ModelJson.effects(ModelJson.write(Effects.NONE)).eyes)
+    }
 }

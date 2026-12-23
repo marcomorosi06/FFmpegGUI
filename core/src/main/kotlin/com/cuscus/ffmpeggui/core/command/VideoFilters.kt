@@ -71,18 +71,36 @@ internal class VideoFilters(private val fonts: FontProvider) {
     /**
      * The clip's own picture: everything of [clipChain] but its captions and
      * fades, which go on top of it with its pictures (see [clipCaptions]).
+     *
+     * [motion]: the slow move over a still picture. [eyeLight]: the filters that add the
+     * light from the eyes (see EyeLightScript). They stand on the file's own frames, so with
+     * them the colours, which the light keeps out of, come before everything but the denoise: the
+     * same as after the geometry, which only moves pixels. [footageTime] is the position in the file
+     * there, before the frames are put backwards.
      */
     fun clipPicture(
         effects: Effects,
         label: String = "kc",
         fileTime: String = "t",
         footageSeconds: Double? = null,
+        motion: List<String> = emptyList(),
+        eyeLight: String? = null,
+        footageTime: String = fileTime,
     ): List<String> {
         val filters = mutableListOf<String>()
-        filters += denoise(effects.color)
+        if (eyeLight == null) {
+            filters += motion
+            filters += denoise(effects.color)
+        } else {
+            filters += denoise(effects.color)
+            filters += tint(effects.color, effects.keyframes, footageTime)
+            filters += eyeLight
+            filters += motion
+        }
         filters += geometry(effects)
         framing(effects, fileTime, "${label}z")?.let { filters += it }
-        filters += color(effects.color, effects.keyframes, fileTime)
+        if (eyeLight == null) filters += tint(effects.color, effects.keyframes, fileTime)
+        filters += touches(effects.color)
         effects.key?.let { filters += keyOverBackground(it, label) }
         filters += speed(effects, footageSeconds)
         return filters
@@ -229,7 +247,10 @@ internal class VideoFilters(private val fonts: FontProvider) {
         return filters
     }
 
-    private fun color(color: ColorSettings, keyframes: Keyframes = Keyframes.NONE, time: String = "t"): List<String> {
+    private fun color(color: ColorSettings): List<String> = tint(color) + touches(color)
+
+    /** Brightness, contrast and saturation, or their keyframes over [time]. */
+    private fun tint(color: ColorSettings, keyframes: Keyframes = Keyframes.NONE, time: String = "t"): List<String> {
         val filters = mutableListOf<String>()
         if (keyframes.animatesAny(Keyframes.COLOURS)) {
             // Changing over time: eq works its values out again on every frame.
@@ -244,6 +265,12 @@ internal class VideoFilters(private val fonts: FontProvider) {
                 color.brightness, eqContrast(color.contrast), eqSaturation(color.saturation),
             )
         }
+        return filters
+    }
+
+    /** Sharpness, blur, vignette and grain. */
+    private fun touches(color: ColorSettings): List<String> {
+        val filters = mutableListOf<String>()
         if (color.sharpness != 0f) {
             filters += fmt("unsharp=5:5:%.2f:5:5:0.00", color.sharpness.coerceIn(-1f, 1f) * UNSHARP_MAX_AMOUNT)
         }

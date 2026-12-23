@@ -9,11 +9,16 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import com.cuscus.ffmpeggui.core.faces.EyeScan
+import com.cuscus.ffmpeggui.core.faces.EyeTracker
 import com.cuscus.ffmpeggui.core.faces.FaceFinder
 import com.cuscus.ffmpeggui.core.faces.FaceTracker
 import com.cuscus.ffmpeggui.core.image.Raster
 import com.cuscus.ffmpeggui.core.model.CoverArea
+import com.cuscus.ffmpeggui.core.model.EyeTrack
 import com.cuscus.ffmpeggui.core.model.VideoFaces
+import com.cuscus.ffmpeggui.core.model.VideoHdr
+import com.cuscus.ffmpeggui.media.FfmpegFrameReader
 import com.cuscus.ffmpeggui.preview.FrameGrabber
 import com.cuscus.ffmpeggui.speech.AiKernels
 import com.cuscus.ffmpeggui.speech.ModelSlot
@@ -37,7 +42,7 @@ import kotlin.math.max
  * is kept: no file, no cache of what was found; the areas go into the
  * picture's edit, and only there.
  */
-class FaceEngine(context: Context) {
+class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null) {
 
     /** The picture could not be read. */
     class Unreadable : IOException("The picture could not be read")
@@ -130,6 +135,69 @@ class FaceEngine(context: Context) {
         VideoFaces(tracks = FaceTracker.track(samples), searchedFromMs = fromMs, searchedToMs = toMs)
     }
 
+    /**
+     * The eyes of the faces in the part [fromMs]..[toMs] of the video at [uri] ([width] x
+     * [height], as shown), as tracks: its frames read in a row by FFmpeg (EyeScan), many a second, each
+     * looked at whole, and each face once more on its own (FaceFinder.closer), for a light has to sit on
+     * the pupil, not near it. [progress] hears the share done, on any thread.
+     */
+    suspend fun findEyes(uri: Uri, fromMs: Long, toMs: Long, width: Int, height: Int, hdr: VideoHdr, progress: (Float) -> Unit = {}): List<EyeTrack> =
+        withContext(Dispatchers.Default) {
+            val reader = frames ?: throw Unreadable()
+            if (width <= 0 || height <= 0) throw Unreadable()
+            val context = currentCoroutineContext()
+            val size = EyeScan.frameSize(width, height)
+            val step = EyeScan.stepMs(toMs - fromMs)
+            val samples = ArrayList<FaceTracker.Sample>()
+            slot.run {
+                val model = loaded ?: load().also { loaded = it }
+                val started = SystemClock.elapsedRealtime()
+                val detect = { input: FloatArray -> run(model, input) }
+                var before = emptyList<FaceFinder.Found>()
+                var closeMs: Long? = null
+                for ((from, to) in EyeScan.parts(fromMs, toMs, step, size)) {
+                    context.ensureActive()
+                    try {
+                        reader.read(uri, from, to, step, size, hdr) { ms, frame ->
+                            context.ensureActive()
+                            val close = FaceFinder.closeLook(before, frame.width, frame.height, closeMs?.let { ms - it })
+                            if (close) closeMs = ms
+                            before = FaceFinder.findInFrame(frame, detect, close, cancelled = { !context.isActive })
+                                .sortedByDescending { it.area }.take(MOST_EYES)
+                                .map { FaceFinder.closer(frame, it, detect) }
+                            samples += FaceTracker.Sample(ms, before, frame.width, frame.height)
+                            progress(((ms - fromMs).toFloat() / (toMs - fromMs).coerceAtLeast(1L)).coerceIn(0f, 1f))
+                        }
+                    } catch (e: IOException) {
+                        context.ensureActive()
+                        // The end of a file may lie a little before its length says: what was read is kept.
+                        if (samples.isEmpty()) throw Unreadable()
+                        Log.w(TAG, "The video could not be read past $from ms", e)
+                        break
+                    }
+                }
+                Log.i(TAG, "${toMs - fromMs} ms of video: ${samples.size} frames looked at for eyes in ${SystemClock.elapsedRealtime() - started} ms")
+            }
+            context.ensureActive()
+            if (samples.isEmpty()) throw Unreadable()
+            EyeTracker.track(samples)
+        }
+
+    /** The eyes of the faces on the picture at [uri]: the same all along its clip. */
+    suspend fun findEyesInPicture(uri: Uri, progress: (Float) -> Unit = {}): List<EyeTrack> = withContext(Dispatchers.Default) {
+        val raster = pixelsOf(decode(uri) ?: throw Unreadable())
+        val context = currentCoroutineContext()
+        slot.run {
+            val model = loaded ?: load().also { loaded = it }
+            val detect = { input: FloatArray -> run(model, input) }
+            val found = FaceFinder.find(raster, detect, progress, cancelled = { !context.isActive })
+                .sortedByDescending { it.area }.take(MOST_EYES)
+                .map { FaceFinder.closer(raster, it, detect) }
+            context.ensureActive()
+            EyeTracker.still(found, raster.width, raster.height)
+        }
+    }
+
     /** [frame]'s pixels; the bitmap is let go of. */
     private fun pixelsOf(frame: Bitmap): Raster = try {
         val pixels = IntArray(frame.width * frame.height)
@@ -202,6 +270,9 @@ class FaceEngine(context: Context) {
 
     private companion object {
         const val TAG = "FaceEngine"
+
+        /** The most faces whose eyes are followed: the largest ones. */
+        const val MOST_EYES = 6
 
         /** YuNet's input. */
         const val INPUT = "input"

@@ -52,6 +52,8 @@ data class MediaPaths(
     val inputColours: List<String?> = emptyList(),
     /** The same for each file of [imageOverlays] that is a video. */
     val overlayColours: List<String?> = emptyList(),
+    /** One per segment: the script of the light from its eyes when it has some (see EyeLightScript), else null. */
+    val eyeLights: List<String?> = emptyList(),
 ) {
     companion object {
         /**
@@ -80,6 +82,7 @@ data class MediaPaths(
             faceMasks = request.segments.mapIndexed { index, segment ->
                 request.facesOf(segment)?.let { FaceMaskFiles("face_boxes_${index + 1}.txt", "face_mask_${index + 1}.mkv") }
             },
+            eyeLights = request.segments.mapIndexed { index, segment -> request.eyesOf(segment)?.let { "eye_light_${index + 1}.ass" } },
         )
 
         private fun outputAlias(request: ConversionRequest): String = when {
@@ -97,7 +100,7 @@ data class MediaPaths(
         imageOverlays.forEach { add(CommandAlias(it, AliasKind.OVERLAY)) }
         sounds.forEach { add(CommandAlias(it, AliasKind.SOUND)) }
         subtitles?.let { add(CommandAlias(it, AliasKind.SUBTITLES)) }
-        listOfNotNull(concatList, subtitleFonts, stabilizationTransforms, cover, coverTags, hdrLut, passLog)
+        (listOf(concatList, subtitleFonts, stabilizationTransforms, cover, coverTags, hdrLut, passLog) + eyeLights).filterNotNull()
             .forEach { add(CommandAlias(it, AliasKind.OTHER)) }
         add(CommandAlias(output, AliasKind.OUTPUT))
     }
@@ -121,6 +124,7 @@ data class MediaPaths(
         link(coverTags, real.coverTags)
         link(hdrLut, real.hdrLut)
         link(passLog, real.passLog)
+        eyeLights.zip(real.eyeLights).forEach { (alias, target) -> link(alias, target) }
         sounds.zip(real.sounds).forEach { (alias, target) -> map[alias] = target }
         imageOverlays.zip(real.imageOverlays).forEach { (alias, target) -> map[alias] = target }
         return map

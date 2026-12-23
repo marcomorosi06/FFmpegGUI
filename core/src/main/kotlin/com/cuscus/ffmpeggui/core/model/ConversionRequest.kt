@@ -183,6 +183,15 @@ data class ConversionRequest(
         segment.effects.faces?.takeIf { it.covered.isNotEmpty() && !sources[segment.source].isStill }
 
     /**
+     * The light from the eyes on [segment], or null: in a video or a GIF that is
+     * encoded, with some eyes lit on frames of a known size.
+     */
+    fun eyesOf(segment: Segment): EyeLight? = segment.effects.eyes?.takeIf {
+        it.lit.isNotEmpty() && format.hasVideo && !copiesStreams && frameExtraction == FrameExtraction.Disabled &&
+            sources[segment.source].let { source -> source.width > 0 && source.height > 0 }
+    }
+
+    /**
      * True when faces are covered somewhere: such a request never copies its
      * streams as they are, whatever the encoding says (see [copiesStreams]).
      */

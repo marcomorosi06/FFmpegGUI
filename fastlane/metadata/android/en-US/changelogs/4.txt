@@ -6,7 +6,7 @@
 * Export: up to 8K, any frame rate
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
 * Texts wrap, exported as previewed
-* Recent formats and bitrates
-* Cover parts of photos, faces in videos
+* Recent formats
+* Cover faces; lasers from eyes
 * No encoder version in tags
 * Fixes: screen recording exports, unreadable colours

@@ -3761,6 +3761,56 @@ uncovers a face, or covers it again, all along its track; a drag draws an area
 covered all along the clip, `withStaticTrack`), each face's span on a strip,
 and a row with a switch for each face (a tap on it goes to its first moment).
 
+### Light from the eyes
+
+Lasers, lightning, flames or a glow from the eyes of the people in a clip
+(`Effects.eyes`, `EyeLight`), of footage or a picture. No model of its own:
+YuNet gives five points with each face, the eyes and the nose among them
+(`FaceFinder.Found.marks`).
+
+**Finding them** (`FaceEngine.findEyes`, `EyeScan`, `media/FfmpegFrameReader`).
+A light must sit on the pupil, so the clip is looked at more often than for
+covering: a frame every 60 ms (100 or 160 for longer clips), read in a row by
+FFmpeg as raw pixels in the app's cache, a few seconds at a time, with the times of
+the frames beside them (`framecrc`), and deleted as soon as read. Each face,
+the six largest at most, is looked at once more on its own, upright and large
+(`FaceFinder.closer`): on a test clip whose true places are known the eyes come
+out within 1.3 px, against 6 px in one look. `EyeTracker` joins them into
+`EyeTrack`s, `EyePath` smooths them (a line fitted to the keys around, up to
+180 ms each way) and lights nobody over more than 500 ms without a face. The
+places are shares of the frame at times of the file, as the faces' are.
+
+**Drawing it** (`EyeLightShapes`, pure, tested). The light at a moment is a few
+layers, each a set of polygons, one colour, an alpha and a gaussian, on a frame
+960 on its longer side; it changes every 20 ms (40 or 60 for longer clips,
+`stepAt`), and the flicker, bolts, flames and particles come from the moment
+alone, so any frame is the same whoever draws it, and whenever.
+- The export (`EyeLightScript`, staged by the engine) writes them as the
+  drawings of an ASS script, numbers only, which `subtitles` fills and softens on
+  black; `blend=all_mode=screen` then adds the picture to the footage. A
+  solid light is drawn straight on the footage.
+- The preview (`EyeLightLayer`) fills the same polygons with `BlurMaskFilter`,
+  on a layer of its own with `BlendMode.Screen` (`SrcOver` when solid).
+- No layer is softer than libass goes (`BLUR_MAX`). The two, filled apart and
+  compared on every look, differ by less than one level of 255 on average.
+
+**Its place.** After the clip's colours (a laser stays red on a clip in black
+and white), before the clip's direction, turn, crop, framing, details and key,
+and before the zoom over a picture (`VideoFilters.clipPicture`). The whole
+video's colours go over it, in the preview too: the footage and the light are
+drawn into one layer, which then takes those colours (`colouredOver`). Only where a key is
+done on the CPU (before Android 13) does each take them on its own. On HDR kept
+HDR, the light is as bright as SDR white, or a little less.
+
+**The panel** (`EyeLightPanel`, `EditorTool.EYES`): the eyes looked for as it
+opens, then its look, aim, motion and time on four pages, every sample drawn by
+`EyeLightShapes`. A slider dragged is one step of undo (`eyeStepKey`); found again,
+the look and the people switched off are kept (`EyeTracker.researched`).
+
+Clips joined by a transition are brought back to 4:2:0 after it
+(`CommandBuilder.transitionJoin`): `xfade` hands out 4:4:4, which many phones
+cannot play as H.264.
+
 ## Subject cut-out
 
 A key of `KeyMode.SUBJECT` cuts around the subject of a still picture instead of

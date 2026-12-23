@@ -969,6 +969,8 @@ class ConversionViewModel(
             // A key switched on or off is a step of its own; its sliders group.
             (before.key == null) != (after.key == null) -> return null
             before.key != after.key -> "key"
+            // The light from the eyes: each slider groups, all else is a step of its own.
+            before.eyes != after.eyes -> com.cuscus.ffmpeggui.core.model.eyeStepKey(before.eyes, after.eyes) ?: return null
             // Keyframes changed where they are (a value, an easing) group; one put or taken away is its own step.
             before.keyframes.frames.map { it.atMs } != after.keyframes.frames.map { it.atMs } -> return null
             before.keyframes != after.keyframes -> "keyframes"

@@ -656,6 +656,13 @@ class ConversionEngine(
             }
         }
 
+        // The light from the eyes: per segment, its drawings (see EyeLightScript).
+        val eyeLights = request.segments.indices.map { index ->
+            commandBuilder.eyeLightScript(request, index)?.let { text ->
+                session.scratchFile("eye_light_${index + 1}.ass").also { File(it).writeText(text) }
+            }
+        }
+
         // The videos that do not say their colours (see VideoColours).
         val drawn = (request.format.hasVideo || request.format.isImage) && concatList == null
         val inputColours = inputs.mapIndexed { index, path ->
@@ -687,6 +694,7 @@ class ConversionEngine(
                 faceMasks = faceMasks,
                 inputColours = inputColours,
                 overlayColours = overlayColours,
+                eyeLights = eyeLights,
             ),
         )
     }

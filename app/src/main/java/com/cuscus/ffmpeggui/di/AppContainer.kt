@@ -116,7 +116,9 @@ class AppContainer(
 
     /** Pictures added as clips and freeze frames. */
     /** Finds the faces to cover in the photo editor (the model inside the app: see faces.FaceModel). */
-    val faceEngine: com.cuscus.ffmpeggui.faces.FaceEngine by lazy { com.cuscus.ffmpeggui.faces.FaceEngine(appContext) }
+    val faceEngine: com.cuscus.ffmpeggui.faces.FaceEngine by lazy {
+        com.cuscus.ffmpeggui.faces.FaceEngine(appContext, com.cuscus.ffmpeggui.media.FfmpegFrameReader(appContext, ffmpegExecutor))
+    }
 
     val stillMaker: StillMaker by lazy { AndroidStillMaker(appContext, cacheJanitor, stillGainMaps) }
     /** Pictures started from nothing, and the user's own starting points for them. */

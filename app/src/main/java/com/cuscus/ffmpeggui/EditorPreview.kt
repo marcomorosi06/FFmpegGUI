@@ -4,8 +4,10 @@ package com.cuscus.ffmpeggui
 
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.command.assumedMatrix
 import android.net.Uri
@@ -702,6 +704,7 @@ fun PreviewContainer(
             images = if (filtersApply) shownImages.filter { it.clipId == clip.id } else emptyList(),
             overlays = true,
             pixelsAcross = pixelsAcross(source, effects, crop),
+            eyes = remember(clip, source) { shownEyes(clip, source) },
         )
     }
     val wholeImages = if (filtersApply) shownImages.filter { it.clipId == null } + cutEffects else emptyList()
@@ -927,6 +930,7 @@ fun PreviewContainer(
                                                 images = clipImages,
                                                 overlays = !croppingClip,
                                                 pixelsAcross = pixelsAcross(onScreenSource, clipEffects, clipCrop),
+                                                eyes = remember(onScreen, onScreenSource) { shownEyes(onScreen, onScreenSource) },
                                             ),
                                             player = player.videoPlayer,
                                             reversedPlayer = player.reversePlayer,
@@ -1115,7 +1119,20 @@ private class ShownClip(
      * cropped); 0 while unknown. The Details tool's touches are sized by them.
      */
     val pixelsAcross: Float = 0f,
+    /** The light from the eyes on it, when there is some. */
+    val eyes: ShownEyes? = null,
 )
+
+/** The light from the eyes on a clip, the part of its file it plays and the size of its frames (see EyeLightLayer). */
+private class ShownEyes(val light: EyeLight, val fromMs: Long, val toMs: Long, val width: Int, val height: Int)
+
+/** The light from the eyes of [clip], a part of [source]; null when no eye is lit, as in the export (ConversionRequest.eyesOf). */
+private fun shownEyes(clip: Clip?, source: EditorSource?): ShownEyes? {
+    val light = clip?.effects?.eyes?.takeIf { it.lit.isNotEmpty() } ?: return null
+    val info = source?.info?.takeIf { it.width > 0 && it.height > 0 } ?: return null
+    val end = clip.endMs ?: if (source.isStill) clip.startMs + clip.lengthMs else info.durationMs
+    return ShownEyes(light, clip.startMs, end, info.width, info.height)
+}
 
 /**
  * How many pixels of [source]'s footage lie across it once turned by
@@ -1166,7 +1183,11 @@ private fun ClipPicture(
         derivedStateOf { if (effects.keyframes.isEmpty) effects.color else effects.at(currentFileMs()).color }
     }
     val clipColor = remember(effects, liveColor, highDefinition) { effects.copy(color = liveColor).eqMatrix(highDefinition) }
-    val pictureColor = remember(wholeColor, clipColor) { combineColorMatrices(wholeColor, clipColor) }
+    // The light from the eyes comes between the clip's colours and the whole video's: those then go
+    // over both together. A key done on the CPU needs the footage in all its colours: there the light
+    // is given the whole video's on its own.
+    val colourOver = shown.eyes != null && wholeColor != null && (keysOnGpu || shown.key == null && wholeKey == null)
+    val pictureColor = remember(wholeColor, clipColor, colourOver) { if (colourOver) clipColor else combineColorMatrices(wholeColor, clipColor) }
     // Before Android 13, and under a GIF's frames, the picture's pixels are keyed on the CPU.
     val cpuKeys = if (keysOnGpu) emptyList() else listOfNotNull(shown.key, wholeKey)
     val framing by rememberUpdatedState(shown.framing)
@@ -1212,7 +1233,7 @@ private fun ClipPicture(
         ) {
             Cropped(crop = shown.crop, modifier = Modifier.fillMaxSize()) {
                 Turned(effects = effects, modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().then(if (colourOver) Modifier.colouredOver(wholeColor) else Modifier)) {
                         MediaPreview(
                             exoPlayer = player,
                             colorMatrix = pictureColor,
@@ -1248,6 +1269,20 @@ private fun ClipPicture(
                                 )
                             }
                         }
+                        val eyes = shown.eyes
+                        if (eyes != null) {
+                            EyeLightLayer(
+                                light = eyes.light,
+                                fromMs = eyes.fromMs,
+                                toMs = eyes.toMs,
+                                sourceWidth = eyes.width,
+                                sourceHeight = eyes.height,
+                                fileMs = { currentFileMs() },
+                                tint = if (colourOver) null else wholeColor,
+                                motion = effects.motion?.takeIf { shown.still != null },
+                                progress = progress,
+                            )
+                        }
                     }
                 }
             }
@@ -1275,6 +1310,20 @@ private fun ClipPicture(
                 )
             }
         }
+    }
+}
+
+/** All it holds, drawn together and then given the colours of [matrix] (null: left as it is). */
+internal fun Modifier.colouredOver(matrix: FloatArray?): Modifier {
+    if (matrix == null) return this
+    val paint = androidx.compose.ui.graphics.Paint().apply {
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrix))
+    }
+    return drawWithContent {
+        val canvas = drawContext.canvas
+        canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), paint)
+        drawContent()
+        canvas.restore()
     }
 }
 

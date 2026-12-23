@@ -88,6 +88,11 @@ data class Effects(
      * anything else. On a clip of footage only.
      */
     val faces: VideoFaces? = null,
+    /**
+     * Light from the eyes of the people in the clip (see [EyeLight]): on its own
+     * frames, after its colours and before its geometry. On a clip only.
+     */
+    val eyes: EyeLight? = null,
 ) {
     /** True when the picture is enlarged at some moment (by [zoom] or by keyframes). */
     val reframes: Boolean

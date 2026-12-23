@@ -5,6 +5,7 @@ package com.cuscus.ffmpeggui
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableFloatStateOf
 import com.cuscus.ffmpeggui.core.audio.muffles
+import com.cuscus.ffmpeggui.core.faces.EyeTracker
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -709,6 +710,50 @@ fun ConfigScreen(
         if (selectedTool == EditorTool.FACES && clip != null && clip.effects.faces == null && !isManualMode) findClipFaces(clip)
     }
 
+    // -- Light from the eyes of a clip: found as the tool opens, lit at once --------------------------
+    var eyesSearchingClip by remember { mutableStateOf<String?>(null) }
+    var eyesProgress by remember { mutableFloatStateOf(0f) }
+    var eyesFailedClip by remember { mutableStateOf<String?>(null) }
+    // The part of its file a clip plays; of a picture, for as long as its clip lasts.
+    fun eyesRange(clip: Clip): LongRange? {
+        val source = sources.firstOrNull { it.id == clip.sourceId } ?: return null
+        return if (source.isStill) clip.startMs..(clip.startMs + clip.lengthMs) else clipRange(clip)?.second
+    }
+    val findClipEyes: (Clip) -> Unit = find@{ clip ->
+        val engine = faceEngine ?: return@find
+        val source = sources.firstOrNull { it.id == clip.sourceId } ?: return@find
+        val info = source.info ?: return@find
+        val range = eyesRange(clip) ?: return@find
+        if (eyesSearchingClip != null) return@find
+        eyesSearchingClip = clip.id
+        eyesFailedClip = null
+        eyesProgress = 0f
+        faceScope.launch {
+            try {
+                val tracks = if (source.isStill) {
+                    engine.findEyesInPicture(source.uri) { done -> eyesProgress = done }
+                } else {
+                    engine.findEyes(source.uri, range.first, range.last, info.width, info.height, info.hdr) { done -> eyesProgress = done }
+                }
+                // One step of undo; the look, and a face switched off by hand, kept.
+                onUpdateEffects(clip.id) { it.copy(eyes = EyeTracker.researched(it.eyes, tracks, range.first, range.last)) }
+                faceHaptic.performHapticFeedback(if (tracks.isEmpty()) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Faces", "Could not look for eyes in the clip", e)
+                eyesFailedClip = clip.id
+                faceHaptic.performHapticFeedback(HapticFeedbackType.Reject)
+            } finally {
+                eyesSearchingClip = null
+            }
+        }
+    }
+    LaunchedEffect(selectedTool, selectedClip?.id) {
+        val clip = selectedClip
+        if (selectedTool == EditorTool.EYES && clip != null && clip.effects.eyes == null && !isManualMode) findClipEyes(clip)
+    }
+
     /** Where clip [clipId] starts in the playing sequence, or null when the trim leaves it out. */
     fun playingStartOf(clipId: String): Long? {
         val index = playingClips.indexOfFirst { it.id == clipId }
@@ -1224,6 +1269,14 @@ fun ConfigScreen(
             openTool(EditorTool.FACES, clip.id)
         }
     }
+    // So is the light from the eyes, a picture clip's too.
+    val eyesHere = if (playingClips.isEmpty()) {
+        null
+    } else {
+        ToolbarItem(EditorTool.EYES.labelRes, EditorTool.EYES.icon, enabled = !isManualMode, family = EditorTool.EYES.family, key = EditorTool.EYES.name) {
+            openTool(EditorTool.EYES, (playingClips.firstOrNull { it.id == clipAtPlayhead } ?: playingClips.first()).id)
+        }
+    }
     val wholeRow = if (audioMode) audioWholeItems else listOfNotNull(
         splitHere,
         freezeHere,
@@ -1251,6 +1304,7 @@ fun ConfigScreen(
         item(EditorTool.DETAILS, null),
         item(EditorTool.KEY, null),
         facesHere,
+        eyesHere,
         // A GIF holds no HDR.
         if (gifMode) null else item(EditorTool.HDR, null),
         item(EditorTool.STABILIZE, null),
@@ -1294,6 +1348,7 @@ fun ConfigScreen(
             item(EditorTool.KEY, clip.id),
             // Faces move with footage; a picture clip's are a photo's (opened in the photo editor).
             if (selectedClipIsStill) null else item(EditorTool.FACES, clip.id),
+            item(EditorTool.EYES, clip.id),
             item(EditorTool.FADE, clip.id),
             item(EditorTool.TRANSITION, clip.id),
         )
@@ -2199,6 +2254,25 @@ fun ConfigScreen(
                             onDismiss = { facesReviewing = false },
                         )
                     }
+                }
+                EditorTool.EYES -> selectedClip?.let { clip ->
+                    val range = eyesRange(clip)
+                    val eyes = clip.effects.eyes
+                    EyeLightPanel(
+                        light = eyes,
+                        // A picture's eyes are the same however long it shows.
+                        searchedWhole = selectedClipIsStill || range == null || eyes == null || eyes.searched(range.first, range.last),
+                        searching = eyesSearchingClip == clip.id,
+                        progress = eyesProgress,
+                        failed = eyesFailedClip == clip.id,
+                        enabled = !isManualMode && faceEngine != null && range != null && (eyesSearchingClip == null || eyesSearchingClip == clip.id),
+                        hereMs = { keyMsOf(clip, playback.snapshot.value) },
+                        fromMs = range?.first ?: 0L,
+                        toMs = range?.last ?: 0L,
+                        onChange = { change -> onUpdateEffects(clip.id) { e -> e.copy(eyes = e.eyes?.let(change)) } },
+                        onFindAgain = { findClipEyes(clip) },
+                        onRemove = { onUpdateEffects(clip.id) { it.copy(eyes = null) } },
+                    )
                 }
                 EditorTool.KEY -> ColorKeyContent(
                     key = scopeEffects.key,

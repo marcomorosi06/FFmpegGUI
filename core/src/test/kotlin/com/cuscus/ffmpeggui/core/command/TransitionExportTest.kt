@@ -45,11 +45,11 @@ class TransitionExportTest {
         assertTrue(g, g.contains("setsar=1,fps=60,format=yuv420p[sv0]"))
         assertTrue(g, g.contains("setsar=1,fps=60,format=yuv420p[sv3]"))
         // Clip 2 lasts 1 s: its transition into it is half of that at most.
-        assertTrue(g, g.contains("[sv0][sv1]xfade=transition=wipeleft:duration=0.500:offset=2.500[tv1]"))
+        assertTrue(g, g.contains("[sv0][sv1]xfade=transition=wipeleft:duration=0.500:offset=2.500,format=yuv420p[tv1]"))
         // Back on the clips' clock, which concat leaves and xfade after it wants.
         assertTrue(g, g.contains("[tv1][sv2]concat=n=2:v=1:a=0,settb=1/60[tv2]"))
         // 2.5 + 1 + 2 seconds joined so far, less the overlap.
-        assertTrue(g, g.contains("[tv2][sv3]xfade=transition=radial:duration=0.500:offset=5.000[vcat]"))
+        assertTrue(g, g.contains("[tv2][sv3]xfade=transition=radial:duration=0.500:offset=5.000,format=yuv420p[vcat]"))
         assertTrue(g, g.contains("[ta2][sa3]acrossfade=d=0.500:c1=tri:c2=tri[acat]"))
         assertTrue(g, g.contains("[sa0][sa1]acrossfade=d=0.500:c1=tri:c2=tri[ta1]"))
         assertTrue(g, g.contains("anullsrc=r=48000:cl=stereo,atrim=duration=1.000,aformat=sample_fmts=fltp:channel_layouts=stereo[sa1]"))

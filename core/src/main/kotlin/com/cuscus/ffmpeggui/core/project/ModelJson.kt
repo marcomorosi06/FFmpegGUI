@@ -13,6 +13,9 @@ import com.cuscus.ffmpeggui.core.model.CoverShape
 import com.cuscus.ffmpeggui.core.model.CoverStyle
 import com.cuscus.ffmpeggui.core.model.FaceCover
 import com.cuscus.ffmpeggui.core.model.FaceKey
+import com.cuscus.ffmpeggui.core.model.EyeKey
+import com.cuscus.ffmpeggui.core.model.EyeLight
+import com.cuscus.ffmpeggui.core.model.EyeTrack
 import com.cuscus.ffmpeggui.core.model.FaceTrack
 import com.cuscus.ffmpeggui.core.model.VideoFaces
 import com.cuscus.ffmpeggui.core.model.CropRect
@@ -131,6 +134,7 @@ object ModelJson {
                 }
             }
         }
+        put("eyes", e.eyes, ::write)
         put("placement", e.placement) { p ->
             jsonObject {
                 put("centerX", p.centerX)
@@ -255,6 +259,7 @@ object ModelJson {
                     searchedToMs = f.long("searchedToMs", 0L),
                 )
             },
+            eyes = o.objOrNull("eyes", d.eyes, ::eyeLight),
             placement = o.objOrNull("placement", d.placement) { p ->
                 val n = VideoPlacement()
                 VideoPlacement(
@@ -265,6 +270,98 @@ object ModelJson {
                 )
             },
         )
+    }
+
+    /** The light from the eyes; each place of a pair of eyes in one line, for there are many. */
+    private fun write(l: EyeLight): Json.Obj = jsonObject {
+        put("kind", l.kind)
+        put("color", l.color)
+        put("core", l.core)
+        put("angle", l.angle)
+        put("spread", l.spread)
+        put("length", l.length)
+        put("width", l.width)
+        put("widen", l.widen)
+        put("glow", l.glow)
+        put("strength", l.strength)
+        put("flicker", l.flicker)
+        put("speed", l.speed)
+        put("chaos", l.chaos)
+        put("eyeSize", l.eyeSize)
+        put("particles", l.particles)
+        put("particleAmount", l.particleAmount)
+        put("followHead", l.followHead)
+        put("smoothing", l.smoothing)
+        put("offsetX", l.offsetX)
+        put("offsetY", l.offsetY)
+        put("eyes", l.eyes)
+        put("solid", l.solid)
+        put("fromMs", l.fromMs)
+        put("toMs", l.toMs)
+        put("riseMs", l.riseMs)
+        put("searchedFromMs", l.searchedFromMs)
+        put("searchedToMs", l.searchedToMs)
+        putList("tracks", l.tracks) { t ->
+            jsonObject {
+                put("on", t.on)
+                put("fixed", t.fixed)
+                putList("keys", t.keys) { k ->
+                    Json.of("${k.ms} " + listOf(k.lx, k.ly, k.rx, k.ry, k.nx, k.ny, k.size).joinToString(" ") { String.format(java.util.Locale.ROOT, "%.5f", it) })
+                }
+            }
+        }
+    }
+
+    private fun eyeLight(o: Json.Obj): EyeLight {
+        val d = EyeLight()
+        // What is not a number would draw nothing, or stop the export.
+        fun number(key: String, default: Float) = o.float(key, default).takeIf { it.isFinite() } ?: default
+        return EyeLight(
+            tracks = o.list("tracks", emptyList()) { item ->
+                (item as? Json.Obj)?.let { t ->
+                    EyeTrack(
+                        keys = t.list("keys", emptyList()) { eyeKey((it as? Json.Str)?.value) },
+                        on = t.bool("on", true),
+                        fixed = t.bool("fixed", false),
+                    )
+                }
+            },
+            searchedFromMs = o.long("searchedFromMs", 0L),
+            searchedToMs = o.long("searchedToMs", 0L),
+            kind = o.enum("kind", d.kind),
+            color = o.long("color", d.color),
+            core = o.long("core", d.core),
+            angle = number("angle", d.angle),
+            spread = number("spread", d.spread),
+            length = number("length", d.length),
+            width = number("width", d.width),
+            widen = number("widen", d.widen),
+            glow = number("glow", d.glow),
+            strength = number("strength", d.strength),
+            flicker = number("flicker", d.flicker),
+            speed = number("speed", d.speed),
+            chaos = number("chaos", d.chaos),
+            eyeSize = number("eyeSize", d.eyeSize),
+            particles = o.enum("particles", d.particles),
+            particleAmount = number("particleAmount", d.particleAmount),
+            followHead = o.bool("followHead", d.followHead),
+            smoothing = number("smoothing", d.smoothing),
+            offsetX = number("offsetX", d.offsetX),
+            offsetY = number("offsetY", d.offsetY),
+            eyes = o.enum("eyes", d.eyes),
+            solid = o.bool("solid", d.solid),
+            fromMs = o.longOrNull("fromMs"),
+            toMs = o.longOrNull("toMs"),
+            riseMs = o.long("riseMs", d.riseMs),
+        )
+    }
+
+    /** A place as [write] writes it; null when it is not one. */
+    private fun eyeKey(text: String?): EyeKey? {
+        val parts = text?.trim()?.split(' ') ?: return null
+        val ms = parts.firstOrNull()?.toLongOrNull() ?: return null
+        val v = parts.drop(1).mapNotNull { p -> p.toFloatOrNull()?.takeIf { it.isFinite() } }
+        return if (v.size == 7) EyeKey(ms, v[0], v[1], v[2], v[3], v[4], v[5], v[6]) else null
     }
 
     fun write(c: CropRect): Json.Obj = jsonObject {

@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Piano
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Schedule
@@ -223,6 +224,8 @@ enum class EditorTool(@StringRes val labelRes: Int, val icon: ImageVector, val f
     KEY(R.string.tool_key, Icons.Rounded.ContentCut, ToolFamily.PICTURE),
     // A clip's faces found and covered, all along it, in every file made of it.
     FACES(R.string.image_tool_faces, Icons.Rounded.FaceRetouchingOff, ToolFamily.PICTURE),
+    // Light from the eyes of the people in a clip: lasers, lightning, flames, a glow.
+    EYES(R.string.tool_eyes, Icons.Rounded.RemoveRedEye, ToolFamily.PICTURE),
     // The HDR look of the whole video.
     HDR(R.string.tool_hdr, Icons.Rounded.HdrOn, ToolFamily.PICTURE),
     // The whole video steadied (vid.stab, two passes of the export).

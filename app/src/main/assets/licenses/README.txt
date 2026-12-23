@@ -193,7 +193,8 @@ IPTC Digital Source Type, two identifiers (the AI marks of exported files)
                                                    parakeet/CC-BY-4.0.txt
 YuNet 2023mar, by Wei Wu, Hanyang Peng and Shiqi Yu (OpenCV Zoo,
   face_detection_yunet_2023mar.onnx, unchanged): finds the faces to cover
-  in the photo editor; the only AI model inside the app
+  in photos and videos, and the eyes to light in videos; the only AI model
+  inside the app
                                  MIT               yunet/LICENSE.txt
 
 

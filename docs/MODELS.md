@@ -46,7 +46,7 @@ drift apart.
 
 | Feature | Model | Made by | Licence of the model | ONNX file by | Served from |
 |---|---|---|---|---|---|
-| Faces covered (photos and videos) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
+| Faces covered (photos and videos), eyes lit (videos) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
 | Subtitles from speech | Parakeet TDT 0.6B v3 | NVIDIA | CC BY 4.0 | sherpa-onnx (int8) | **this repository's releases** (sherpa-onnx's files, unchanged) |
 | Cut-out, Fast | U2-NetP | Xuebin Qin et al. | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
 | Cut-out, Precise | IS-Net (general use) | Xuebin Qin et al. (DIS) | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
@@ -478,7 +478,7 @@ the speed test that listened to the archive's recordings, are gone: a
 SmoothQuant model still on a phone is deleted at the next start
 (`RetiredModels`), and so are the recordings.
 
-## YuNet (faces covered): inside the app
+## YuNet (faces covered, eyes lit): inside the app
 
 By Wei Wu, Hanyang Peng and Shiqi Yu ("YuNet: A Tiny Millisecond-level Face
 Detector", Machine Intelligence Research, 2023), published in OpenCV Zoo
