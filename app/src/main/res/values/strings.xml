@@ -437,7 +437,7 @@
     <string name="audio_clip_row_at_playhead">Here now</string>
     <string name="audio_clip_row_whole_off">Silent with the original track</string>
     <string name="audio_normalize">Normalize levels</string>
-    <string name="audio_normalize_hint">Evens out loudness for a uniform sound</string>
+    <string name="audio_normalize_hint">Brings every clip to a standard loudness, however loud or quiet it was recorded</string>
     <string name="sound_add">Add a sound</string>
     <string name="sound_none">Music, a voice-over or the sound of a video: it is placed at the playhead and can overlap other sounds.</string>
     <string name="sound_list_hint">Tap a sound to move, trim or fade it on the timeline.</string>
@@ -703,15 +703,15 @@
     <string name="audio_dynamics_hint">A compressor brings loud and quiet parts closer together.</string>
     <string name="audio_name_compressor">Compressor</string>
     <string name="audio_name_levelled">Levelled</string>
-    <!-- Audio editor: what is done to the sound, under the waveform. "Equalizer: Warm"; "Noise reduction, export only" -->
+    <!-- Audio editor: what is done to the sound, under the waveform. "Equalizer: Warm" -->
     <string name="audio_effect_named">%1$s: %2$s</string>
-    <string name="audio_effect_export_only">%1$s, export only</string>
     <string name="audio_compare_original">Original</string>
     <string name="audio_effects_clear">Remove all</string>
     <string name="audio_muffled_hint">This tone takes away much of the treble: voices can sound muffled.</string>
-    <string name="audio_denoise_not_live">Not heard while the editor plays: only with Listen, and in the export.</string>
+    <string name="audio_denoise_live">Heard as the editor plays, exactly as it will be exported.</string>
+    <string name="audio_denoise_too_heavy">This phone cannot keep up with it while playing, so the editor plays without it. Press Listen to hear it: it is in the export.</string>
     <string name="export_sound_title">Applied to the sound</string>
-    <string name="export_sound_denoise">The noise reduction is heard only in the exported file.</string>
+    <string name="export_group_format">Format</string>
     <string name="audio_echo">Echo</string>
     <string name="audio_echo_hint">The sound comes back after a moment, fainter each time.</string>
     <string name="audio_delay">Delay</string>

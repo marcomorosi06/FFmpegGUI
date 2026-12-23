@@ -1,5 +1,7 @@
 package com.cuscus.ffmpeggui.core.command
 
+import com.cuscus.ffmpeggui.core.audio.NoiseReductionFilter
+import com.cuscus.ffmpeggui.core.audio.num
 import com.cuscus.ffmpeggui.core.audio.pitchFactor
 import com.cuscus.ffmpeggui.core.audio.ringsOn
 import com.cuscus.ffmpeggui.core.audio.soundEqualizerStages
@@ -9,9 +11,10 @@ import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Keyframes
-import com.cuscus.ffmpeggui.core.model.Limiter
 import com.cuscus.ffmpeggui.core.model.PlacedSound
+import com.cuscus.ffmpeggui.core.model.Segment
 import com.cuscus.ffmpeggui.core.model.SpeedCurve
+import com.cuscus.ffmpeggui.core.preview.decibelsToVolume
 import com.cuscus.ffmpeggui.core.preview.fadeLength
 import kotlin.math.abs
 
@@ -30,6 +33,7 @@ internal class AudioFilters {
      * @param playedSeconds   length of the clip once its speed is applied, or null.
      * @param footageSeconds  length of the clip's footage, or null; a speed curve needs it.
      * @param label           makes the links and filter names of its graph unique.
+     * @param first           what comes before everything else (see [rawChain]).
      */
     fun clipChain(
         effects: Effects,
@@ -37,6 +41,7 @@ internal class AudioFilters {
         fileTime: String = "t",
         footageSeconds: Double? = null,
         label: String = "ac",
+        first: List<String> = emptyList(),
     ): List<String> {
         val curve = effects.curve
         if (effects.muted) {
@@ -45,22 +50,33 @@ internal class AudioFilters {
             }
             return atempo(effects.effectiveSpeed) + "volume=0"
         }
-        val filters = mutableListOf<String>()
+        val filters = first.toMutableList()
         filters += shaping(effects, fileTime, footageSeconds, playedSeconds, label)
         filters += fades(effects, playedSeconds)
         return filters
     }
 
-    /** Filters applied to the joined source sound. */
+    /**
+     * What is done to a clip's sound as it comes from its file: the noise reduction, the clip's
+     * and the whole sound's, then the level that brings its file to the standard loudness.
+     * They come first, before any speed, volume or join, because that is where the editor's
+     * player can do the very same (see com.cuscus.ffmpeggui.core.audio.LiveSound).
+     */
+    fun rawChain(request: ConversionRequest, segment: Segment, clipEffects: Boolean): List<String> =
+        NoiseReductionFilter.filters(listOf(if (clipEffects) segment.effects.audioDenoise else 0f, request.effects.audioDenoise)) +
+            (if (request.normalizeAudio) levelling(segment.levelDb) else emptyList())
+
+    /** The sound [db] louder (or quieter): a fixed gain, the one the editor plays. */
+    private fun levelling(db: Float): List<String> {
+        val gain = num(decibelsToVolume(db))
+        return if (gain == "1") emptyList() else listOf("volume=$gain")
+    }
+
+    /** Filters applied to the joined source sound (its noise reduction and level: see [rawChain]). */
     fun wholeChain(request: ConversionRequest, outputDurationSeconds: Double?): List<String> {
         val filters = mutableListOf<String>()
-        filters += shaping(request.effects)
-        if (request.normalizeAudio) {
-            // Single-pass loudnorm upsamples to 192 kHz internally; bring it back to a
-            // rate every player and encoder accepts.
-            filters += LEVELLING
-            filters += "aresample=$NORMALIZED_SAMPLE_RATE"
-        }
+        // Levelled, the sound has the standard loudness whatever the volume of the whole.
+        filters += shaping(if (request.normalizeAudio) request.effects.copy(volume = 1f, keyframes = Keyframes.NONE) else request.effects)
         filters += fades(request.effects, outputDurationSeconds)
         return filters
     }
@@ -133,8 +149,7 @@ internal class AudioFilters {
             if (length != null && ownStages.any { it.ringsOn }) filters += fmt("atrim=end=%.3f", length / 1000.0)
         }
         if (sound.normalize) {
-            filters += LEVELLING
-            filters += "aresample=$NORMALIZED_SAMPLE_RATE"
+            filters += levelling(sound.levelDb)
         }
         // Its volume, on its own clock (from its start on the video).
         filters += volume(sound.volume, sound.keyframes, "t")
@@ -165,13 +180,6 @@ internal class AudioFilters {
         }
         return filters
     }
-
-    /**
-     * [effects], with a limiter when a levelled sound is changed further ([mixed] with others,
-     * or by the effects): levelled, it leaves little room above it, and the sum would clip.
-     */
-    fun guarded(effects: AudioEffects, levelled: Boolean, mixed: Boolean): AudioEffects =
-        if (levelled && effects.limiter == null && (mixed || !effects.isNeutral)) effects.copy(limiter = Limiter(MIX_CEILING_DB)) else effects
 
     /**
      * What is done to the final sound ([AudioEffects]), after everything is mixed:
@@ -213,7 +221,7 @@ internal class AudioFilters {
     }
 
     /**
-     * Denoise, direction, speed and volume (its keyframes following [time],
+     * Direction, speed and volume (its keyframes following [time],
      * seconds in the clip's file). A speed curve is followed when the lengths
      * of the footage and of what it plays are known, else its average speed.
      */
@@ -225,7 +233,6 @@ internal class AudioFilters {
         label: String = "aw",
     ): List<String> {
         val filters = mutableListOf<String>()
-        audioDenoiseFilter(effects.audioDenoise)?.let { filters += it }
         if (effects.reversed) {
             // areverse hands the samples back with their old timestamps, which are out of
             // order once the footage has been joined from several segments: renumber them.
@@ -349,28 +356,5 @@ internal class AudioFilters {
 
         /** Most steps a speed curve with the pitch following it is cut into. */
         private const val MAX_TAPE_STEPS = 120
-
-        /**
-         * Levelling. Left to itself loudnorm aims at a broadcaster's -24 LUFS, which sounds
-         * faint beside anything else on a phone; this is about where spoken word is published.
-         * Its peaks stay under -1.5 dBTP.
-         */
-        val LEVELLING = fmt("loudnorm=I=%.0f:TP=-1.5:LRA=11", com.cuscus.ffmpeggui.core.preview.LOUDNORM_TARGET_LUFS)
-
-        /** Where the peaks of a mix with a levelled sound in it are held (see [guarded]). */
-        private const val MIX_CEILING_DB = -1f
-
-        /** anlmdn strength reached when the request asks for full denoising. */
-        const val ANLMDN_MAX_STRENGTH = 10f
-        const val NORMALIZED_SAMPLE_RATE = 48000
     }
 }
-
-/**
- * The sound's denoise at [strength] (0..1; see Effects.audioDenoise): FFmpeg's
- * anlmdn (non-local means), or null for none. Shared by the export and the
- * editor's listening comparison (see core/preview/AudioDenoiseSample.kt), so
- * both run the very same filter.
- */
-internal fun audioDenoiseFilter(strength: Float): String? =
-    if (strength > 0f) fmt("anlmdn=s=%.2f", strength.coerceIn(0f, 1f) * AudioFilters.ANLMDN_MAX_STRENGTH) else null

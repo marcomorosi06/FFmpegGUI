@@ -28,11 +28,6 @@ class SoundStepsTest {
     }
 
     @Test
-    fun `only the noise reduction is not heard while editing`() {
-        assertEquals(listOf(SoundStep.DENOISE), SoundStep.entries.filter { !it.heardLive })
-    }
-
-    @Test
     fun `mono stands for the whole stereo image`() {
         val steps = soundSteps(AudioEffects(stereo = StereoImage(width = 0.5f, mono = true)), normalize = false, denoised = false)
         assertEquals(listOf(SoundStep.MONO), steps)

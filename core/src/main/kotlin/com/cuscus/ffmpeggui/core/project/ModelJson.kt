@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.project
 
+import com.cuscus.ffmpeggui.core.audio.NoiseReductionFilter
 import com.cuscus.ffmpeggui.core.subtitles.SpokenWord
 import com.cuscus.ffmpeggui.core.subtitles.SubtitleStyle
 import com.cuscus.ffmpeggui.core.model.AudioEffects
@@ -98,7 +99,7 @@ object ModelJson {
         put("fadeOutSeconds", e.fadeOutSeconds)
         put("volume", e.volume)
         put("muted", e.muted)
-        put("audioDenoise", e.audioDenoise)
+        put("noiseReduction", e.audioDenoise)
         put("voiceLevel", e.voiceLevel)
         put("backgroundLevel", e.backgroundLevel)
         put("motion", e.motion, ::write)
@@ -215,7 +216,8 @@ object ModelJson {
             fadeOutSeconds = o.float("fadeOutSeconds", d.fadeOutSeconds),
             volume = o.float("volume", d.volume),
             muted = o.bool("muted", d.muted),
-            audioDenoise = o.float("audioDenoise", d.audioDenoise),
+            // Version 0.3 kept anlmdn's own strength as "audioDenoise": the level that does the same.
+            audioDenoise = if (o["noiseReduction"] != null) o.float("noiseReduction", d.audioDenoise) else NoiseReductionFilter.fromOld(o.float("audioDenoise", 0f)),
             voiceLevel = o.float("voiceLevel", d.voiceLevel),
             backgroundLevel = o.float("backgroundLevel", d.backgroundLevel),
             motion = o.objOrNull("motion", d.motion, ::stillMotion),

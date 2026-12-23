@@ -6,6 +6,7 @@ import com.cuscus.ffmpeggui.core.provenance.aiDisclosure
 import com.cuscus.ffmpeggui.core.voice.VoiceStem
 
 import com.cuscus.ffmpeggui.core.audio.STEREO_UPMIX
+import com.cuscus.ffmpeggui.core.audio.guarded
 import com.cuscus.ffmpeggui.core.faces.EyeLightScript
 import com.cuscus.ffmpeggui.core.faces.EyePath
 import com.cuscus.ffmpeggui.core.faces.FaceMasks
@@ -462,14 +463,12 @@ class CommandBuilder(fonts: FontProvider) {
             else -> null
         }
         // The final sound's own effects run on the mix, or on the footage's sound alone.
-        val masterEffects = audioFilters.guarded(
-            request.audioEffects,
-            levelled = (keepSourceAudio && request.normalizeAudio) || sounds.any { it.normalize },
-            mixed = sounds.size + (if (keepSourceAudio) 1 else 0) > 1,
-        )
+        val masterEffects = request.audioEffects.guarded(levelled = (keepSourceAudio && request.normalizeAudio) || sounds.any { it.normalize })
         val master = if (format.hasAudio) audioFilters.masterChain(masterEffects, outputSeconds) else emptyList()
         val sourceAudioChain = if (keepSourceAudio) {
-            audioFilters.wholeChain(request, outputSeconds) + (if (sounds.isEmpty()) master else emptyList())
+            // A single clip left as it is has no chain of its own for what comes first.
+            (if (footage.isSingleFile) audioFilters.rawChain(request, request.segments.single(), clipEffects = true) else emptyList()) +
+                audioFilters.wholeChain(request, outputSeconds) + (if (sounds.isEmpty()) master else emptyList())
         } else {
             emptyList()
         }
@@ -1051,7 +1050,10 @@ class CommandBuilder(fonts: FontProvider) {
                 val input = if (stemInput != null) "$stemInput:a" else "$index:a"
                 val stemMix = if (stemInput != null) listOf(VoiceStem.panFilter(segment.effects.voiceLevel, segment.effects.backgroundLevel)) else emptyList()
                 val chain = stemMix + if (clipEffects) {
-                    audioFilters.clipChain(segment.effects, playedSeconds, times.sound, footageSeconds, label = "ac$index")
+                    audioFilters.clipChain(
+                        segment.effects, playedSeconds, times.sound, footageSeconds, label = "ac$index",
+                        first = audioFilters.rawChain(request, segment, clipEffects = true),
+                    )
                 } else {
                     emptyList()
                 }

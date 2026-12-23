@@ -20,6 +20,8 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
+import com.cuscus.ffmpeggui.core.audio.LiveClip
+import com.cuscus.ffmpeggui.core.audio.SoundQueue
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline
 import com.cuscus.ffmpeggui.core.preview.ReversedSound
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
@@ -67,7 +69,12 @@ data class ClipLevels(
     val curve: SpeedCurve? = null,
     /** False when the pitch rises and falls with the speed. */
     val keepPitch: Boolean = true,
+    /** Its level, that of its file to the standard loudness included when the sound is levelled. */
     val gain: Float = 1f,
+    /** The noise reductions on its sound: its own, then the whole sound's (0 = off). */
+    val noise: List<Float> = emptyList(),
+    /** False for a clip with no sound at all (a picture). */
+    val hasSound: Boolean = true,
     val fadeInSeconds: Float = 0f,
     val fadeOutSeconds: Float = 0f,
     /** The clip's keyframes: its volume may change over its file (0 gain stays silent). */
@@ -162,11 +169,15 @@ class EditorPreviewPlayer(context: Context) {
     private val incomingTap = liveAudio.spectrum.tap()
     private val reverseTap = liveAudio.spectrum.tap()
 
+    /** Which clip the sound being made for the main player belongs to. */
+    private val videoQueue = SoundQueue()
+
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
-        AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap),
+        AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap, liveAudio.noiseLoad) { videoQueue.current() },
         prewarm = true,
         tap = videoTap,
+        queue = videoQueue,
     ).apply {
         // It does not repeat on its own: the output clock starts the video over (see drive).
         // On repeat, the prewarmed second decoder got the first clip ready as the "next" one
@@ -176,7 +187,21 @@ class EditorPreviewPlayer(context: Context) {
     }
 
     /** Plays the clip coming in through a transition; bind it to a second surface. */
-    val incomingPlayer: ExoPlayer = processingPlayer(context, AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, incomingTap), tap = incomingTap)
+    val incomingPlayer: ExoPlayer = processingPlayer(
+        context,
+        AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, incomingTap, liveAudio.noiseLoad) { liveClips.getOrNull(incomingSound) ?: LiveClip.NONE },
+        tap = incomingTap,
+    )
+
+    /** What is done first to the sound of each clip, and the clip the two players above and below hold (read from their threads). */
+    @Volatile
+    private var liveClips: List<LiveClip?> = emptyList()
+
+    @Volatile
+    private var incomingSound = -1
+
+    @Volatile
+    private var reverseSound = -1
 
     private val voices = SoundVoices(context, liveAudio)
 
@@ -186,7 +211,11 @@ class EditorPreviewPlayer(context: Context) {
      * clip's place. Bind it to a surface over the clip's own (shown while
      * [PreviewSnapshot.reversedPicture]). Still and silent when there is none.
      */
-    val reversePlayer: ExoPlayer = processingPlayer(context, AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, reverseTap), tap = reverseTap).apply {
+    val reversePlayer: ExoPlayer = processingPlayer(
+        context,
+        AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, reverseTap, liveAudio.noiseLoad) { liveClips.getOrNull(reverseSound) ?: LiveClip.NONE },
+        tap = reverseTap,
+    ).apply {
         repeatMode = Player.REPEAT_MODE_OFF
     }
 
@@ -436,6 +465,7 @@ class EditorPreviewPlayer(context: Context) {
             return
         }
         appliedHeads = heads
+        setLiveClips()
         videoPlayer.setMediaItems(newClips.mapIndexed { index, clip -> mediaItem(clip, heads.getOrElse(index) { 0L }) })
         videoPlayer.prepare()
         seekToMedia(timeline.mediaMsForOutput(previousOutputMs))
@@ -664,7 +694,8 @@ class EditorPreviewPlayer(context: Context) {
         // Sound played backwards cannot be produced on the fly, so it is muted meanwhile.
         val backwards = timeline.playsBackwards(point.segment)
         val fileMs = (clips.getOrNull(point.segment)?.startMs ?: 0L) + point.offsetMs
-        val clipGain = sourceGain * clipLevels.gainAt(fileMs) * fade * clipFade * outgoingShare
+        setLiveClips()
+        val clipGain = sourceGain * clipLevels.gainAt(fileMs) / levelBefore(point.segment) * fade * clipFade * outgoingShare
         sourceBooster.apply(videoPlayer, if (backwards) 0f else clipGain)
         // Backwards, its sound reversed by FFmpeg instead, when it has been made.
         driveReversed(
@@ -682,7 +713,7 @@ class EditorPreviewPlayer(context: Context) {
             if (incoming == null || transition == null || timeline.playsBackwards(transition.incoming)) {
                 0f
             } else {
-                sourceGain * (levels.getOrNull(transition.incoming) ?: ClipLevels()).gainAt(incoming.fileMs) * fade * incoming.fadeLevel * transition.incomingShare
+                sourceGain * (levels.getOrNull(transition.incoming) ?: ClipLevels()).gainAt(incoming.fileMs) / levelBefore(transition.incoming) * fade * incoming.fadeLevel * transition.incomingShare
             },
         )
         // While the footage loads the clock stands still: the placed sounds wait with it, rather
@@ -775,6 +806,7 @@ class EditorPreviewPlayer(context: Context) {
         val (request, uri) = sound
         if (uri != reverseLoaded) {
             reverseLoaded = uri
+            reverseSound = segment
             reversePlayer.setMediaItem(MediaItem.fromUri(uri))
             reversePlayer.prepare()
             reverseSeekNanos = 0L
@@ -812,6 +844,33 @@ class EditorPreviewPlayer(context: Context) {
     // ---------------------------------------------------------------------
     // Internals
     // ---------------------------------------------------------------------
+
+    /**
+     * The part of clip [index]'s level its sound gets before the final sound's steps, as in the
+     * export: all of it where a step depends on how loud the sound is (a compressor, the
+     * limiter), else 1 and the player's volume does it, which is heard at once. A level that
+     * changes along the clip stays with the player.
+     */
+    private fun levelBefore(index: Int): Float {
+        if (!liveAudio.levelFirst) return 1f
+        val clip = levels.getOrNull(index) ?: return 1f
+        if (clip.keyframes.animates(KeyProperty.VOLUME)) return 1f
+        return (sourceGain * clip.gain).takeIf { it > 0f } ?: 1f
+    }
+
+    /** Hands the players' sound paths what is done first to each clip's sound, and the clip the main player is on. */
+    private fun setLiveClips() {
+        val quiet = liveAudio.noiseLoad.tooHeavy.value
+        val wanted = levels.mapIndexed { index, clip ->
+            if (clip.hasSound) LiveClip(index, if (quiet) emptyList() else clip.noise, levelBefore(index)) else null
+        }
+        if (wanted != liveClips) {
+            liveClips = wanted
+            videoQueue.clips = wanted
+        }
+        videoQueue.target = videoPlayer.currentMediaItemIndex
+        liveAudio.noiseLoad.speed = maxOf(appliedRate, incomingRate)
+    }
 
     /**
      * Moves the output clock on by [elapsedMs] and brings the player there.
@@ -952,6 +1011,7 @@ class EditorPreviewPlayer(context: Context) {
         val clip = clips.getOrNull(wanted) ?: return null
         if (wanted != incomingIndex) {
             incomingIndex = wanted
+            incomingSound = wanted
             incomingPlayer.setMediaItem(mediaItem(clip, 0L))
             incomingPlayer.prepare()
             // Ready on the frame the transition opens with.
@@ -1116,6 +1176,7 @@ class EditorPreviewPlayer(context: Context) {
 
     /** Puts the main player on [point] (its item starts after the clip's head: the head shows its first frame). */
     private fun seekPlayer(point: MediaPoint) {
+        videoQueue.target = point.segment
         videoPlayer.seekTo(point.segment, (point.offsetMs - appliedHeads.getOrElse(point.segment) { 0L }).coerceAtLeast(0L))
     }
 

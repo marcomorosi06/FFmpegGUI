@@ -33,7 +33,7 @@ data class ConversionRequest(
     val canvas: CanvasRatio = CanvasRatio.FIT,
     /** How the picture meets a [canvas] of another shape: black around it, cut, or stretched. */
     val canvasFit: CanvasFit = CanvasFit.FIT,
-    /** Evens out the loudness of the final mix (loudnorm). */
+    /** Brings the footage's sound to a standard loudness: each segment by its own [Segment.levelDb]. */
     val normalizeAudio: Boolean = false,
     /** What is done to the final sound once everything is mixed (see [AudioEffects]). */
     val audioEffects: AudioEffects = AudioEffects.NONE,
@@ -253,6 +253,12 @@ data class Segment(
     val endMs: Long? = null,
     val effects: Effects = Effects.NONE,
     val clipId: String? = null,
+    /**
+     * With [ConversionRequest.normalizeAudio], how much louder (dB) its file has to be to
+     * have the standard loudness (see normalizationGainDb): measured before, so
+     * that the editor plays what the export writes.
+     */
+    val levelDb: Float = 0f,
 ) {
     /** Length of the range, or null when it is open-ended. */
     val durationMs: Long?
@@ -350,7 +356,9 @@ data class PlacedSound(
     val bassDb: Float = 0f,
     val midDb: Float = 0f,
     val trebleDb: Float = 0f,
+    /** Brings it to a standard loudness: [levelDb] louder, by its file's measured loudness. */
     val normalize: Boolean = false,
+    val levelDb: Float = 0f,
     val effects: AudioEffects = AudioEffects.NONE,
     /** How [volume] changes while it plays (see [Keyframes]; times from [startMs] on the video). */
     val keyframes: Keyframes = Keyframes.NONE,

@@ -169,7 +169,7 @@ a muted sound is left out. The export gives each one an input of its own:
 the speed (pitch factor = 2^(semitones/12), times the speed when the pitch
 follows it); `bass` / `equalizer` / `treble`; its own effects (the same steps
 as the final sound's, see "Audio files", cut at its end when they ring on);
-`loudnorm`; its volume and fades;
+the gain that brings its file to -16 LUFS when levelled; its volume and fades;
 `adelay=delays=<start>:all=1` to put it in place (timestamps renumbered after
 it); the whole video's fades; then padded / cut to the output length. Every
 input of the mix is made stereo with `pan=stereo|FL=FL+FC|FR=FR+FC`, which
@@ -1650,8 +1650,8 @@ captions and pictures *over* the subtitles, the looks and the fades. What follow
   stopped. `subtitles` gets the opacity wrong on a see-through frame, so
   the script is drawn on black and on white, and the difference is what shows through.
 
-What a live preview cannot be: loudness normalisation is a constant gain rather than
-loudnorm's dynamic processing; the denoise and the stabilization are not shown live (see
+What a live preview cannot be:
+the picture's denoise and the stabilization are not shown live (see
 "Denoise"); the grain is of the same strength, not the same grains; an emoji in a
 .srt file is not drawn by libass (as a caption it is); before Android 13 sharpness, grain and
 the transitions drawn by shaders, and before Android 12 the blur, are in the export only, and the app says so.
@@ -1659,20 +1659,58 @@ The final sound's effects run on each player apart, so where sounds overlap the
 gate, compressor, limiter and lo-fi (which are not linear) act on each sound
 rather than on their mix; with the speed changed, echoes and modulation run at
 the footage's own pace. The audio encoding (bitrate, bit depth, sample rate) is
-not heard, like the picture's encoder settings. Neither is the sound's noise
-reduction (anlmdn), but in its own panel.
+not heard, like the picture's encoder settings.
+
+### The sound heard is the sound exported
+
+A sound effect that only the exported file has is a bug (issue #64: a noise
+reduction the editor did not play, found out after the export). So:
+
+- **One engine.** `core/audio/LiveSound` does to a player's sound what the export's
+  filters do: the noise reductions of the clip and of the whole, the clip's
+  level, the steps of the final sound (`AudioStage`). `AudioEffectsProcessor` runs it
+  in every player of the preview. The export does them in the same order: what
+  comes first is done to each clip as it leaves its file (`AudioFilters.rawChain`),
+  before speed, volume and join.
+- **The noise reduction** (`NoiseReduction`) is FFmpeg's `anlmdn` worked out again to
+  be light: each pair of samples is compared once for both, the second channel
+  on another thread, two channels that are one sound cleaned once. `anlmdn` gives the sound
+  8 ms late and loses as much at the end, which left a gap at every cut: the
+  export pads the end and cuts the beginning (`NoiseReductionFilter.filters`).
+  A phone that does not keep up (`NoiseLoad`: over 80 % of the time) plays without it
+  and the tool says so.
+- **Levelling is a fixed gain**, `EditorSource.loudnessLufs` (ebur128, each file once) to -16
+  LUFS, with a limiter at -1 dB (`guarded`), on both sides. `loudnorm` in one pass turns the
+  level up and down as it goes, which no preview can play. An export started before the
+  files are measured waits for it (`ConversionViewModel.withLevels`).
+- **The level comes before the steps that depend on it** (gate, compressor, limiter, bits) in
+  the preview too (`levelBefore`); without such a step the player's volume does it,
+  heard at once.
+- **Equalisers run in 64 bits** (`r=f64`): in 32, FFmpeg's rounding feeds back, and
+  differs from one processor to another.
+- **Whose sound it is.** A player makes its sound up to two seconds ahead: `SoundQueue`
+  tells the clip it belongs to from what the sound path goes through (`QueuedSink`), not from the
+  playhead.
+
+`SoundParityTest` holds all this. `core/src/test/resources/sound-parity.txt` has what
+FFmpeg wrote for twenty projects: the engine must play the same samples (2 steps of
+65536 at most; 1 when measured), and the builder must still ask for the same filters. A
+setting added to `AudioEffects`, `Effects`, `ColorSettings`, `PlacedSound` or `Segment`, or a filter on
+a sound, that is not listed there with what plays or shows it fails the build. To
+compare every sample again, or write the file anew after a change:
+
+    SOUND_PARITY_FFMPEG=ffmpeg [SOUND_PARITY_WRITE=1] ./gradlew :core:test --tests '*SoundParityTest'
 
 **What is done to the sound is said** (issue #64: a "Warm" tone left on, taken
 for a bad export). `core/audio/SoundSteps.kt` lists it (`soundSteps`) and tells
 a tone that muffles voices (`muffles`: 2 to 8 kHz at least 3 dB under 250 Hz to
 1 kHz). The audio editor names each step under the waveform: a tap opens its
-tool, one the preview does not play says "export only", "Original" plays the
+tool, "Original" plays the
 sound without them (the gain and the effects; the players are sought in place,
 as two seconds of sound already wait for the speaker), "Remove all" takes them
 away in one undo step. The export sheet lists them too, for a video as well.
-Levelling aims at -16 LUFS with peaks under -1.5 dBTP; a levelled sound mixed
-with others or changed by effects gets a limiter at -1 dB in the export
-(`AudioFilters.guarded`), or the sum would clip.
+The export sheet also changes the format, among those of its kind (`FormatChoice`): the
+project and what each format was last given stay.
 Resolution, frame rate and compression are encoder settings chosen in the
 export dialog; they do not change the picture shown in the editor.
 
@@ -2128,12 +2166,15 @@ denoise's), which opens the tool.
 
 ### The sound's denoise
 
-`Effects.audioDenoise` (0..1, FFmpeg's `anlmdn` at up to strength 10,
-`audioDenoiseFilter` in `AudioFilters.kt`) has a tool of its own, Noise
+`Effects.audioDenoise` (0..1, FFmpeg's `anlmdn`, `core/audio/NoiseReductionFilter`) has a tool of its own, Noise
 (`EditorTool.AUDIO_DENOISE`, `AudioDenoisePanels.kt`), in both editors, for
 a clip or for the whole video: levels and a slider, and a listening card.
-The live sound cannot run `anlmdn` (it compares every short patch of the
-sound with those around it), so "Listen" makes a comparison where asked:
+The slider goes by the loudness of the noise taken away, evenly from -72 to -42 dB:
+two patches of a noise differ by the square of its level, and `anlmdn`'s strength
+goes by the square of that. Going straight by the strength, as in 0.3, "Light" already
+took a noise of -46 dB and up to 2.4 dB of a voice's treble with it; now 0.3 dB at
+most (projects of 0.3 keep the strength they had: `fromOld`, read by `ModelJson`).
+It is heard as the editor plays; "Listen" makes a comparison to judge it closely:
 eight seconds of the sound under the playhead (moved back to fit in the
 clip), decoded once with a quarter-second lead-in, split, one half as it is
 and the other through the export's filters (the clip's, then the whole

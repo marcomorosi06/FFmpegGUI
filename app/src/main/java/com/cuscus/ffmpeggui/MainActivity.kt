@@ -60,7 +60,6 @@ import com.cuscus.ffmpeggui.conversion.CutoutStatus
 import com.cuscus.ffmpeggui.preview.soundWordsKey
 import com.cuscus.ffmpeggui.speech.SpeechModelStore
 import com.cuscus.ffmpeggui.onboarding.WelcomeScreen
-import com.cuscus.ffmpeggui.core.preview.normalizationGainDb
 import com.cuscus.ffmpeggui.translate.SubtitleTranslationUi
 import com.cuscus.ffmpeggui.translate.TranslationFeatureUi
 import com.cuscus.ffmpeggui.settings.AboutScreen
@@ -337,7 +336,6 @@ class MainActivity : ComponentActivity() {
                         onDismiss = vm::dismissErase,
                         onOpenSmartFeatures = { com.cuscus.ffmpeggui.settings.SmartPageRequest.next = com.cuscus.ffmpeggui.settings.SmartPage.ERASE; navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
                     )
-                    val sourceLoudness by vm.sourceLoudnessLufs.collectAsState()
                     // The voice set apart from the rest of the sound: its model, the run, the files done.
                     val voiceModel by container.smartFeatures.voiceState.collectAsState()
                     val voiceStatus by vm.voice.collectAsState()
@@ -1257,7 +1255,11 @@ class MainActivity : ComponentActivity() {
                                     onFrameExtractionTimecode = vm::setFrameExtractionTimecode,
                                     onBack = { if (stackSteps.isNotEmpty()) stackBack() else navController.popBackStack() },
                                     stack = stackEditing,
-                                    normalizationGainDb = sourceLoudness?.let(::normalizationGainDb) ?: 0f,
+                                    onFormat = { chosen ->
+                                        // As the format screen does it (see FormatPickerScreen).
+                                        vm.selectFormat(chosen, FormatMemory.bitrateFor(chosen, appSettings.soundBitrates))
+                                        settingsRepository.update { it.copy(recentFormats = FormatMemory.used(it.recentFormats, chosen)) }
+                                    },
                                     canUndo = canUndo,
                                     canRedo = canRedo,
                                     onUndo = vm::undo,

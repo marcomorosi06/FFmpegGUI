@@ -146,15 +146,15 @@ fun decibelsToVolume(decibels: Float): Float =
     if (decibels <= SILENCE_DB) 0f else Math.pow(10.0, decibels / 20.0).toFloat()
 
 /**
- * Gain that brings audio measured at [integratedLufs] to the level `loudnorm`
- * targets. The real filter also evens out the dynamics over time; a constant
- * gain reproduces how loud the result will be, not that reshaping.
+ * Gain that brings audio measured at [integratedLufs] to the standard loudness,
+ * in the export and in the preview alike. A fixed gain, not `loudnorm`: working in one
+ * pass that turns the level up and down as it goes, which no preview can play.
  */
 fun normalizationGainDb(integratedLufs: Double): Float =
-    (LOUDNORM_TARGET_LUFS - integratedLufs).toFloat().coerceIn(-MAX_NORMALIZATION_GAIN_DB, MAX_NORMALIZATION_GAIN_DB)
+    (LEVELLED_LUFS - integratedLufs).toFloat().coerceIn(-MAX_NORMALIZATION_GAIN_DB, MAX_NORMALIZATION_GAIN_DB)
 
-/** The loudness levelled sounds are brought to, in the export (loudnorm) and in the preview. */
-const val LOUDNORM_TARGET_LUFS = -16.0
+/** The loudness levelled sounds are brought to: about where spoken word is published. */
+const val LEVELLED_LUFS = -16.0
 
 private const val MAX_NORMALIZATION_GAIN_DB = 30f
 private const val SILENCE_DB = -120f

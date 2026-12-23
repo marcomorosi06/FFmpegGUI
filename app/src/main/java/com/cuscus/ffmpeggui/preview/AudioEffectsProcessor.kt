@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.preview
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.compose.runtime.mutableStateOf
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -10,15 +11,22 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.cuscus.ffmpeggui.core.audio.AudioStage
-import com.cuscus.ffmpeggui.core.audio.EffectsChain
+import com.cuscus.ffmpeggui.core.audio.LiveClip
+import com.cuscus.ffmpeggui.core.audio.LiveSound
+import com.cuscus.ffmpeggui.core.audio.SoundQueue
+import com.cuscus.ffmpeggui.core.audio.levelDependent
 import com.cuscus.ffmpeggui.core.voice.VoiceStem
 import com.cuscus.ffmpeggui.debug.DebugBench
 import com.cuscus.ffmpeggui.debug.SoundTrial
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * The loudest sample the preview's players have handed to the speaker since it
@@ -41,10 +49,10 @@ class LevelMeter {
 }
 
 /**
- * Runs the editor's sound effects (see `core.audio`) on what a player is about
- * to play, so that every change is heard at once. [stages] is read for every
- * buffer: a change reaches the speaker after the few hundred milliseconds the
- * player keeps buffered.
+ * Does to what a player is about to play what the export does to it (see [LiveSound]): the noise
+ * reduction and the level of its [clip], then the editor's sound effects ([stages]), so
+ * that every change is heard at once. Both are read for every buffer: a change reaches the
+ * speaker after the few hundred milliseconds the player keeps buffered.
  *
  * Mono sound comes out on two channels, so that the stereo tools can act on
  * it as the export does (FFmpeg makes it stereo for them).
@@ -55,15 +63,15 @@ internal class AudioEffectsProcessor(
     private val meter: LevelMeter?,
     /** Keeps what comes out, for the audio editor's spectrum (see SpectrumTap); null: nothing kept. */
     private val tap: SpectrumTap? = null,
+    /** Told how much of the time the noise reduction takes (see NoiseLoad); null: nobody asks. */
+    private val load: NoiseLoad? = null,
+    /** The clip whose sound comes now. */
+    private val clip: () -> LiveClip = { LiveClip.NONE },
 ) : BaseAudioProcessor() {
 
-    private var chain: EffectsChain? = null
+    private var sound: LiveSound? = null
     private var work = FloatArray(0)
     private var shorts = ShortArray(0)
-    private var floats = FloatArray(0)
-
-    /** The stages the chain was last given: the same list is not compared again for every buffer. */
-    private var lastStages: List<AudioStage>? = null
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val encoding = inputAudioFormat.encoding
@@ -75,17 +83,14 @@ internal class AudioEffectsProcessor(
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
-        chain = EffectsChain(outputAudioFormat.sampleRate, outputAudioFormat.channelCount)
-        lastStages = null
+        sound = LiveSound(outputAudioFormat.sampleRate, outputAudioFormat.channelCount, SoundHelpers)
         tap?.flush()
     }
 
     override fun onReset() {
-        chain = null
-        lastStages = null
+        sound = null
         work = FloatArray(0)
         shorts = ShortArray(0)
-        floats = FloatArray(0)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -99,19 +104,16 @@ internal class AudioEffectsProcessor(
             input.position(input.limit())
             return
         }
-        val running = chain ?: EffectsChain(outputAudioFormat.sampleRate, outChannels).also { chain = it }
+        val running = sound ?: LiveSound(outputAudioFormat.sampleRate, outChannels, SoundHelpers).also { sound = it }
         val wanted = stages()
-        if (wanted !== lastStages) {
-            running.update(wanted)
-            lastStages = wanted
-        }
+        val playing = clip()
         val inSamples = frames * inChannels
         val outSamples = frames * outChannels
+        if (work.size < outSamples) work = FloatArray(outSamples)
         // Read in bulk: one sample at a time through the buffer cost the most of the sound's
         // time, and sped up four times it is four times as much sound (issue #35).
         if (float) {
-            if (floats.size < inSamples) floats = FloatArray(inSamples)
-            input.asFloatBuffer().get(floats, 0, inSamples)
+            input.asFloatBuffer().get(work, 0, inSamples)
         } else {
             if (shorts.size < inSamples) shorts = ShortArray(inSamples)
             input.asShortBuffer().get(shorts, 0, inSamples)
@@ -119,12 +121,12 @@ internal class AudioEffectsProcessor(
         input.position(input.limit())
 
         // Nothing to do to the sound: it goes through as it came, measured on the way.
-        if (running.isEmpty && inChannels == outChannels) {
+        if (inChannels == outChannels && running.idle(playing, wanted)) {
             val output = replaceOutputBuffer(outSamples * bytesPerSample)
             var peak = 0f
             if (float) {
-                for (i in 0 until outSamples) peak = maxOf(peak, abs(floats[i]))
-                output.asFloatBuffer().put(floats, 0, outSamples)
+                for (i in 0 until outSamples) peak = maxOf(peak, abs(work[i]))
+                output.asFloatBuffer().put(work, 0, outSamples)
             } else {
                 var loudest = 0
                 for (i in 0 until outSamples) loudest = maxOf(loudest, abs(shorts[i].toInt()))
@@ -136,44 +138,104 @@ internal class AudioEffectsProcessor(
             meter?.report(peak)
             if (tap != null && tap.wanted) {
                 val rate = outputAudioFormat.sampleRate
-                if (float) tap.writeFloats(floats, frames, outChannels, rate) else tap.writeShorts(shorts, frames, outChannels, rate)
+                if (float) tap.writeFloats(work, frames, outChannels, rate) else tap.writeShorts(shorts, frames, outChannels, rate)
             }
             return
         }
 
-        if (work.size < outSamples) work = FloatArray(outSamples)
-        val samples = work
-        // As FFmpeg reads 16-bit samples (divided by 32768); mono goes on both channels.
-        var at = 0
-        var from = 0
-        for (n in 0 until frames) {
-            for (c in 0 until inChannels) {
-                samples[at + c] = if (float) floats[from + c] else shorts[from + c] / 32768f
+        // As FFmpeg reads 16-bit samples (divided by 32768); mono goes on both channels (from the
+        // end, for it grows in place).
+        if (!float) for (i in 0 until inSamples) work[i] = shorts[i] / 32768f
+        if (inChannels == 1) {
+            for (n in frames - 1 downTo 0) {
+                val value = work[n]
+                work[2 * n] = value
+                work[2 * n + 1] = value
             }
-            if (inChannels == 1) samples[at + 1] = samples[at]
-            at += outChannels
-            from += inChannels
         }
-        if (!running.isEmpty) running.process(samples, frames)
+        val started = System.nanoTime()
+        val made = running.process(work, frames, playing, wanted)
+        if (playing.reductions.isNotEmpty()) load?.report(System.nanoTime() - started, frames, outputAudioFormat.sampleRate)
+        hand(running.output, made)
+    }
 
+    /** The sound is over, or its format changes: what still waits in the noise reduction is heard too. */
+    override fun onQueueEndOfStream() {
+        val running = sound ?: return
+        val made = running.finish()
+        hand(running.output, made)
+    }
+
+    /** Hands [frames] of [samples] on to the speaker. */
+    private fun hand(samples: FloatArray, frames: Int) {
+        if (frames <= 0) return
+        val channels = outputAudioFormat.channelCount
+        val float = outputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        val bytesPerSample = if (float) 4 else 2
+        val count = frames * channels
         var peak = 0f
-        val output = replaceOutputBuffer(outSamples * bytesPerSample)
+        val output = replaceOutputBuffer(count * bytesPerSample)
         if (float) {
-            for (i in 0 until outSamples) peak = maxOf(peak, abs(samples[i]))
-            output.asFloatBuffer().put(samples, 0, outSamples)
+            for (i in 0 until count) peak = maxOf(peak, abs(samples[i]))
+            output.asFloatBuffer().put(samples, 0, count)
         } else {
-            if (shorts.size < outSamples) shorts = ShortArray(outSamples)
-            for (i in 0 until outSamples) {
+            if (shorts.size < count) shorts = ShortArray(count)
+            for (i in 0 until count) {
                 val value = samples[i]
                 peak = maxOf(peak, abs(value))
-                shorts[i] = (value * 32768f).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                shorts[i] = (value * 32768f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             }
-            output.asShortBuffer().put(shorts, 0, outSamples)
+            output.asShortBuffer().put(shorts, 0, count)
         }
-        output.position(outSamples * bytesPerSample)
+        output.position(count * bytesPerSample)
         output.flip()
         meter?.report(peak)
-        if (tap != null && tap.wanted) tap.writeFloats(samples, frames, outChannels, outputAudioFormat.sampleRate)
+        if (tap != null && tap.wanted) tap.writeFloats(samples, frames, channels, outputAudioFormat.sampleRate)
+    }
+}
+
+/** A thread beside the players' own, for the second channel of a noise reduction. */
+private val SoundHelpers: Executor = Executors.newFixedThreadPool(1) { work ->
+    Thread({
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+        work.run()
+    }, "SoundHelper").apply { isDaemon = true }
+}
+
+/**
+ * Whether the phone keeps up with the noise reduction while it plays. One that does not would
+ * break the sound up: the editor then plays without it and says so, rather than let it be
+ * found out in the exported file.
+ */
+class NoiseLoad {
+    /** Set by the editor: how fast the preview plays. */
+    @Volatile
+    var speed: Float = 1f
+
+    /** It took too long for too long: shown and obeyed until the preview is made again. */
+    val tooHeavy = mutableStateOf(false)
+
+    private var spentNanos = 0L
+    private var playedNanos = 0L
+
+    /** [frames] of sound at [rate] took [nanos] to clean. From the players' threads. */
+    @Synchronized
+    fun report(nanos: Long, frames: Int, rate: Int) {
+        if (rate <= 0) return
+        spentNanos += nanos
+        playedNanos += (frames * 1_000_000_000.0 / rate / speed.coerceAtLeast(0.1f)).toLong()
+        if (playedNanos < WINDOW_NANOS) return
+        if (spentNanos > playedNanos * MOST) tooHeavy.value = true
+        spentNanos = 0L
+        playedNanos = 0L
+    }
+
+    private companion object {
+        /** Judged over this much sound at a time: a phone busy for a moment is not a slow one. */
+        const val WINDOW_NANOS = 4_000_000_000L
+
+        /** The share of the time it may take: the rest is decoding, the picture and the system. */
+        const val MOST = 0.8
     }
 }
 
@@ -230,9 +292,11 @@ internal class StemMixProcessor(private val levels: () -> Pair<Float, Float>) : 
  * from the key frame before the clip's start) on the same decoder.
  *
  * A VBR MP3 plays from the exact time asked for, where FFmpeg would cut it (see exactSources).
+ *
+ * [queue] is told which clip of the playlist the sound being made belongs to.
  */
 @OptIn(UnstableApi::class)
-internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null): ExoPlayer {
+internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null, queue: SoundQueue? = null): ExoPlayer {
     // A debug build may take Media3's own speed change instead, to compare (see DebugBench).
     val trial = DebugBench.trialFor(context)
     val renderers = object : DefaultRenderersFactory(context) {
@@ -254,10 +318,26 @@ internal fun processingPlayer(context: Context, vararg processors: AudioProcesso
             .build())
 
         /** With a [tap], the sink tells it when each sample is heard (see SpectrumTap). */
-        private fun timed(sink: AudioSink): AudioSink = if (tap == null) sink else TimedSink(sink, tap)
+        private fun timed(sink: AudioSink): AudioSink =
+            (if (tap == null) sink else TimedSink(sink, tap)).let { if (queue == null) it else QueuedSink(it, queue) }
     }
     renderers.experimentalSetEnableMediaCodecVideoRendererPrewarming(prewarm)
     return ExoPlayer.Builder(context, renderers).setMediaSourceFactory(exactSources(context)).build()
+}
+
+/** An audio sink that tells [queue] when one clip's sound gives way to the next one's, and when it is emptied. */
+@OptIn(UnstableApi::class)
+private class QueuedSink(sink: AudioSink, private val queue: SoundQueue) : ForwardingAudioSink(sink) {
+
+    override fun handleDiscontinuity() {
+        queue.next()
+        super.handleDiscontinuity()
+    }
+
+    override fun flush() {
+        queue.emptied()
+        super.flush()
+    }
 }
 
 /**
@@ -282,6 +362,12 @@ class LiveAudio {
 
     @Volatile
     var pitch: Float = 1f
+
+    /** Whether some step depends on how loud the sound is: its level then comes before the steps, as in the export. */
+    val levelFirst: Boolean get() = stages.any { it.levelDependent }
+
+    /** Whether the phone keeps up with the noise reduction. */
+    val noiseLoad = NoiseLoad()
 
     val meter = LevelMeter()
 

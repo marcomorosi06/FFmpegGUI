@@ -114,6 +114,8 @@ import com.cuscus.ffmpeggui.preview.outputEnvelope
 import com.cuscus.ffmpeggui.preview.outputClock
 import com.cuscus.ffmpeggui.preview.Waveform
 import com.cuscus.ffmpeggui.core.model.AudioEffects
+import com.cuscus.ffmpeggui.core.audio.guarded
+import com.cuscus.ffmpeggui.core.audio.levelDependent
 import com.cuscus.ffmpeggui.core.audio.stages
 import com.cuscus.ffmpeggui.core.audio.pitchFactor
 import com.cuscus.ffmpeggui.core.model.CanvasFit
@@ -144,7 +146,6 @@ import com.cuscus.ffmpeggui.subtitles.SubtitleFonts
 import com.cuscus.ffmpeggui.core.preview.applyColorMatrix
 import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
 import com.cuscus.ffmpeggui.core.preview.croppedRatio
-import com.cuscus.ffmpeggui.core.preview.decibelsToVolume
 import com.cuscus.ffmpeggui.core.preview.eqMatrix
 import com.cuscus.ffmpeggui.core.preview.frameRatio
 import com.cuscus.ffmpeggui.core.preview.textAt
@@ -251,6 +252,8 @@ class PreviewPlayback {
     val playheadMs = mutableLongStateOf(0L)
     /** The last position played on from (its token), so that a preview made again does not start by itself. */
     internal var playedToken = 0
+    /** The phone does not keep up with the noise reduction: the preview plays without it, and its tool says so. */
+    val noiseTooHeavy = mutableStateOf(false)
 }
 
 @Composable
@@ -269,7 +272,6 @@ fun PreviewContainer(
     /** How the video meets a [canvas] of another shape: black around it, cut, or stretched. */
     canvasFit: CanvasFit = CanvasFit.FIT,
     normalizeAudio: Boolean,
-    normalizationGainDb: Float,
     /** Clip being edited (its crop, captions and pictures can be adjusted); null = the whole video. */
     editClipId: String?,
     /** Shows the frame being edited uncropped, with the crop rectangle on top. */
@@ -378,7 +380,9 @@ fun PreviewContainer(
 
     // An audio file heard without what is done to its sound, to compare (AudioPreview's "Original").
     var original by remember { mutableStateOf(false) }
-    val bypassed = original && format.isAudioOnly && audioCard?.activeEffects?.any { it.live } == true
+    val bypassed = original && format.isAudioOnly && audioCard?.activeEffects?.isNotEmpty() == true
+    // Each file of the footage at the standard loudness, by a fixed gain, as the export does it.
+    val levelled = normalizeAudio && filtersApply && !bypassed
     // An effect changed is meant to be heard.
     LaunchedEffect(audioEffects, normalizeAudio) { original = false }
     val sourceGain = when {
@@ -386,8 +390,8 @@ fun PreviewContainer(
         useStreamCopy -> 1f
         // Audio-only formats always keep the sound, as the export does.
         whole.muted && format.category != FormatCategory.AUDIO -> 0f
-        // loudnorm sets the final level by itself, whatever the volume before it.
-        normalizeAudio && !bypassed -> decibelsToVolume(normalizationGainDb)
+        // The sound then has its level whatever the volume of the whole; each clip's comes with it.
+        levelled -> 1f
         else -> whole.volume
     }
     val soundGain = if (soundsHeard) 1f else 0f
@@ -396,11 +400,14 @@ fun PreviewContainer(
     val frameTimecodeMs = remember(frameExtractionTimecode) { parseTimecodeMs(frameExtractionTimecode) }
     val playlist = remember(clips, sources) { previewClips(clips, sources) }
     // A clip with its voice and rest set apart is heard from its stems, on a player of its own.
-    val stemSounds = remember(shownClips, sources, voiceStems, whole, sourceGain, soundsHeard) {
-        if (soundsHeard) previewStemSounds(shownClips, sources, voiceStems, whole, sourceGain) else emptyList()
+    val stemSounds = remember(shownClips, sources, voiceStems, whole, sourceGain, soundsHeard, levelled) {
+        if (soundsHeard) previewStemSounds(shownClips, sources, voiceStems, whole, sourceGain, levelled) else emptyList()
     }
     val stemClips = remember(stemSounds) { stemSounds.map { it.id.removePrefix("stem:") }.toSet() }
-    val clipLevels = remember(shownClips, sources, stemClips) { previewClipLevels(shownClips, sources, stemClips) }
+    val clipLevels = remember(shownClips, sources, stemClips, whole.audioDenoise, levelled, bypassed) {
+        previewClipLevels(shownClips, sources, stemClips, whole.audioDenoise, levelled)
+            .map { if (bypassed) it.copy(noise = emptyList()) else it }
+    }
     // The subtitle lines follow their footage through every cut, as in the export.
     val timelineCues = remember(shownCues, shownClips, whole.reversed) { shownCues.followingClips(shownClips, whole.reversed) }
     val timelineScript = remember(subtitleScript, shownClips, whole.reversed, filtersApply) {
@@ -453,6 +460,7 @@ fun PreviewContainer(
         }
         // A call, another app or unplugged headphones paused it.
         player.onInterrupted = { isPlaying = false }
+        playback.noiseTooHeavy.value = false
         onDispose { player.release() }
     }
 
@@ -505,17 +513,22 @@ fun PreviewContainer(
     }
     LaunchedEffect(isPlaying) { if (isPlaying) player.play() else player.pause() }
     // The final sound's effects, heard on every player; none where the export applies no filter.
-    val finalSound = if (filtersApply && outputHasAudio && !bypassed) audioEffects else AudioEffects.NONE
+    // With the limiter a levelled sound gets (see guarded).
+    val someLevelled = (levelled && sourceGain > 0f) || audioClips.any { it.normalize && !it.muted }
+    val finalSound = if (filtersApply && outputHasAudio && !bypassed) audioEffects.guarded(someLevelled) else AudioEffects.NONE
     LaunchedEffect(finalSound) {
         player.setAudioEffects(finalSound.stages(), pitchFactor(finalSound.pitchSemitones.coerceIn(-12f, 12f)).toFloat())
     }
     // Up to two seconds already wait for the speaker with the effects in them: switched to the
     // original or back, they are made again from here, or the change would be heard that late.
     // (A seek to the very same place would be ignored, so it goes a hair aside.)
-    var heardBypassed by remember { mutableStateOf(false) }
-    LaunchedEffect(bypassed) {
-        if (heardBypassed == bypassed) return@LaunchedEffect
-        heardBypassed = bypassed
+    // So too when the level moves before the effects or back (see EditorPreviewPlayer.levelBefore):
+    // meanwhile it would be there twice, or not at all.
+    val levelFirst = remember(finalSound) { finalSound.stages().any { it.levelDependent } }
+    var heardWay by remember { mutableStateOf(bypassed to levelFirst) }
+    LaunchedEffect(bypassed, levelFirst) {
+        if (heardWay == bypassed to levelFirst) return@LaunchedEffect
+        heardWay = bypassed to levelFirst
         val at = snapshot.value.outputMs
         player.seekToOutput(if (at >= COMPARE_STEP_MS) at - COMPARE_STEP_MS else at + COMPARE_STEP_MS)
     }
@@ -523,6 +536,8 @@ fun PreviewContainer(
     // Only a preview that can be heard takes the audio focus from other apps.
     val audible = gif == null && (sourceGain > 0f || soundGain > 0f)
     LaunchedEffect(audible) { player.setAudible(audible) }
+    val tooHeavy by player.liveAudio.noiseLoad.tooHeavy
+    LaunchedEffect(tooHeavy) { playback.noiseTooHeavy.value = tooHeavy }
     LaunchedEffect(player) {
         var lastTick = 0L
         while (true) {
@@ -560,7 +575,6 @@ fun PreviewContainer(
             val origin: (Uri) -> Uri? = { sound -> com.cuscus.ffmpeggui.voice.VoiceSeparator.stemOriginOf(sound)?.let(byName::get) }
             origin
         }
-        val levelled = normalizeAudio && !bypassed
         val envelope by remember(shownClips, sources, clock, whole, sourceGain, sounds, soundGain, stemClips, stemOrigin, levelled) {
             derivedStateOf {
                 // The clips heard from their stems count once, as the preview plays them.
@@ -568,6 +582,7 @@ fun PreviewContainer(
                     shownClips, sources, clock, trimStartMs, whole, sourceGain, sounds, soundGain, currentWaveformOf,
                     silenced = stemClips,
                     stemOrigin = stemOrigin,
+                    levelled = levelled,
                 ).let { outline ->
                     // Levelled, the export holds the peaks under full scale: none is shown as clipping.
                     if (levelled) FloatArray(outline.size) { outline[it].coerceAtMost(1f) } else outline

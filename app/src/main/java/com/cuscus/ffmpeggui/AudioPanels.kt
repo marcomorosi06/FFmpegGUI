@@ -1597,9 +1597,9 @@ const val DEFAULT_SILENCE_DB = -50f
 /**
  * Something done to the final sound, as the audio preview and the export sheet
  * show it: its [label], the [tool] that changes it and, when it belongs to one
- * clip, its [clipId]. [live]: the preview plays it.
+ * clip, its [clipId].
  */
-data class ActiveSoundEffect(val label: String, val tool: EditorTool, val live: Boolean, val clipId: String? = null)
+data class ActiveSoundEffect(val label: String, val tool: EditorTool, val clipId: String? = null)
 
 /** What is done to the final sound; [denoisedClip]: the clip whose own noise reduction is on, when the whole has none. */
 @Composable
@@ -1644,5 +1644,5 @@ internal fun activeSoundEffects(effects: AudioEffects, normalize: Boolean, denoi
             SoundStep.MONO, SoundStep.STEREO -> EditorTool.AUDIO_STEREO
             SoundStep.PITCH -> EditorTool.AUDIO_PITCH
         }
-        ActiveSoundEffect(label, tool, live = step.heardLive, clipId = if (step == SoundStep.DENOISE && !denoised) denoisedClip else null)
+        ActiveSoundEffect(label, tool, clipId = if (step == SoundStep.DENOISE && !denoised) denoisedClip else null)
     }

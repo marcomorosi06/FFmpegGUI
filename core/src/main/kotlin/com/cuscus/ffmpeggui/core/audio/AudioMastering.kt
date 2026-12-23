@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui.core.audio
 
 import com.cuscus.ffmpeggui.core.model.AudioEffects
+import com.cuscus.ffmpeggui.core.model.Limiter
 import com.cuscus.ffmpeggui.core.model.ModulationKind
 import com.cuscus.ffmpeggui.core.model.RoomSize
 import kotlin.math.exp
@@ -167,6 +168,17 @@ fun soundEqualizerStages(bassDb: Float, midDb: Float, trebleDb: Float): List<Aud
     if (midDb != 0f) add(AudioStage.Biquad(BiquadType.EQUALIZER, SOUND_EQ_MID_HZ, SOUND_EQ_MID_WIDTH, WidthType.OCTAVE, written(midDb.toDouble())))
     if (trebleDb != 0f) add(AudioStage.Biquad(BiquadType.TREBLE, SOUND_EQ_TREBLE_HZ, 0.5, WidthType.Q, written(trebleDb.toDouble())))
 }
+
+/**
+ * These effects as they run on a sound that is [levelled] (or has levelled sounds in it): with a
+ * limiter when none is set, for a sound made louder may pass full scale. The export and the
+ * preview both ask here.
+ */
+fun AudioEffects.guarded(levelled: Boolean): AudioEffects =
+    if (levelled && limiter == null) copy(limiter = Limiter(LEVELLED_CEILING_DB)) else this
+
+/** Where the peaks of a levelled sound are held. */
+private const val LEVELLED_CEILING_DB = -1f
 
 /** Pitch factor of a shift of [semitones]. */
 fun pitchFactor(semitones: Float): Double = 2.0.pow(semitones / 12.0)

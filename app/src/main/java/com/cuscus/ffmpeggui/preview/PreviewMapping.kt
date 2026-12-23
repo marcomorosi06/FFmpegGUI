@@ -5,6 +5,7 @@ import com.cuscus.ffmpeggui.AudioClip
 import com.cuscus.ffmpeggui.EditorSource
 import com.cuscus.ffmpeggui.ImageOverlay
 import com.cuscus.ffmpeggui.conversion.toPlacedSound
+import com.cuscus.ffmpeggui.core.audio.levelFactor
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Segment
 import com.cuscus.ffmpeggui.core.preview.OutputClock
@@ -16,8 +17,6 @@ import com.cuscus.ffmpeggui.core.preview.StemBundle
 import com.cuscus.ffmpeggui.core.preview.StemPremix
 import com.cuscus.ffmpeggui.core.preview.SubtitleCue
 import com.cuscus.ffmpeggui.core.preview.SubtitleRetimer
-import com.cuscus.ffmpeggui.core.preview.decibelsToVolume
-import com.cuscus.ffmpeggui.core.preview.normalizationGainDb
 import com.cuscus.ffmpeggui.core.preview.onTimeline
 import com.cuscus.ffmpeggui.core.subtitles.SourceWords
 import com.cuscus.ffmpeggui.core.subtitles.SpokenWord
@@ -70,16 +69,26 @@ fun previewClips(clips: List<Clip>, sources: List<EditorSource>): List<PreviewCl
  * How each loadable clip plays: the clip effects the player reproduces. Lines
  * up with [previewClips]. The clips of [silenced] (ids) are heard from their
  * separated voice instead (see [previewStemSounds]): their own sound is off.
+ * [noise] is the whole sound's noise reduction; [levelled], each file is brought to the
+ * standard loudness, as the export does.
  */
-fun previewClipLevels(clips: List<Clip>, sources: List<EditorSource>, silenced: Set<String> = emptySet()): List<ClipLevels> =
-    clips.filter { clip -> sources.any { it.id == clip.sourceId } }.map { clip ->
+fun previewClipLevels(
+    clips: List<Clip>,
+    sources: List<EditorSource>,
+    silenced: Set<String> = emptySet(),
+    noise: Float = 0f,
+    levelled: Boolean = false,
+): List<ClipLevels> =
+    clips.mapNotNull { clip -> sources.firstOrNull { it.id == clip.sourceId }?.let { clip to it } }.map { (clip, source) ->
         val effects = clip.effects
         ClipLevels(
             speed = effects.effectiveSpeed,
             reversed = effects.reversed,
             curve = effects.curve,
             keepPitch = effects.keepPitch,
-            gain = if (effects.muted || clip.id in silenced) 0f else effects.volume,
+            gain = if (effects.muted || clip.id in silenced) 0f else effects.volume * (if (levelled) levelFactor(source.levelDb) else 1f),
+            noise = if (effects.muted || clip.id in silenced) emptyList() else listOf(effects.audioDenoise, noise),
+            hasSound = !source.isStill && source.info?.hasAudio != false,
             fadeInSeconds = effects.fadeInSeconds,
             fadeOutSeconds = effects.fadeOutSeconds,
             keyframes = effects.keyframes,
@@ -150,7 +159,7 @@ fun outputClock(clips: List<Clip>, whole: Effects, trimStartMs: Long): OutputClo
  * the whole video); a muted one plays at zero.
  */
 fun previewSounds(clips: List<AudioClip>, overlays: List<ImageOverlay>): List<PreviewSound> = clips.map { clip ->
-    val levelling = clip.loudnessLufs?.takeIf { clip.normalize }?.let { decibelsToVolume(normalizationGainDb(it)) } ?: 1f
+    val levelling = if (clip.normalize) levelFactor(clip.levelDb) else 1f
     PreviewSound(
         id = clip.id,
         uri = clip.uri,
@@ -248,9 +257,9 @@ fun Map<String, List<SpokenWord>>.ofSounds(sounds: List<AudioClip>, wholeSpeed: 
  * clip's speed (a speed curve at its average) and volume ([gain] is the level
  * of the footage's sound), the voice and the rest at the clip's levels. The
  * clip's own sound is meanwhile off (see [previewClipLevels]). A clip played
- * backwards is left out: the preview mutes backwards sound anyway.
+ * backwards is left out: the preview mutes backwards sound anyway. [levelled]: see [previewClipLevels].
  */
-fun previewStemSounds(clips: List<Clip>, sources: List<EditorSource>, stems: Map<String, Uri>, whole: Effects, gain: Float): List<PreviewSound> {
+fun previewStemSounds(clips: List<Clip>, sources: List<EditorSource>, stems: Map<String, Uri>, whole: Effects, gain: Float, levelled: Boolean = false): List<PreviewSound> {
     if (stems.isEmpty() || whole.reversed) return emptyList()
     val known = clips.filter { clip -> sources.any { it.id == clip.sourceId } }
     val speed = whole.effectiveSpeed.takeIf { it > 0f } ?: 1f
@@ -271,13 +280,14 @@ fun previewStemSounds(clips: List<Clip>, sources: List<EditorSource>, stems: Map
             startMs = Math.round(timeline.joinedStartMs(index) / speed.toDouble()),
             trimStartMs = clip.startMs,
             trimEndMs = end,
-            volume = if (effects.muted) 0f else gain * effects.volume,
+            volume = if (effects.muted) 0f else gain * effects.volume * (if (levelled) levelFactor(source.levelDb) else 1f),
             // The clip's fades are on its own clock; the sound's on the output's.
             fadeInSeconds = effects.fadeInSeconds / speed,
             fadeOutSeconds = effects.fadeOutSeconds / speed,
             speed = rate,
             pitch = if (effects.keepPitch) 1f else effects.effectiveSpeed,
             stemLevels = effects.voiceLevel to effects.backgroundLevel,
+            noise = listOf(effects.audioDenoise, whole.audioDenoise),
         )
     }
 }

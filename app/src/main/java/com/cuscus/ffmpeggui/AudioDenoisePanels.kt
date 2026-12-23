@@ -83,8 +83,8 @@ import kotlin.math.roundToInt
  * The sound's denoise (Effects.audioDenoise, FFmpeg's anlmdn), for a clip or
  * for the whole video, in both editors: the Noise tool.
  *
- * The preview's live sound cannot run anlmdn (see core's AudioDenoiseSample),
- * so the panel lets you hear it where you ask: a few seconds of the sound
+ * The preview plays it like the export (see core's LiveSound). To judge it closely
+ * there is a comparison too: a few seconds of the sound
  * under the playhead, made by FFmpeg as it is and through the export's own
  * filter, played together in a loop, one heard and the other silent, a
  * connected button group switching between them at the same instant. In
@@ -111,11 +111,14 @@ internal data class SoundSpot(
     val hasSound: Boolean,
 )
 
-/** The levels offered in one tap; the slider gives the values in between. */
+/**
+ * The levels offered in one tap; the slider gives the values in between. By the noise they take
+ * away (see NoiseReductionFilter.noiseDb): hiss around -61, -55 and -48 dB.
+ */
 private enum class NoiseLevel(@StringRes val labelRes: Int, val strength: Float) {
     OFF(R.string.details_level_off, 0f),
-    LIGHT(R.string.details_level_light, 0.25f),
-    MEDIUM(R.string.details_level_medium, 0.5f),
+    LIGHT(R.string.details_level_light, 0.35f),
+    MEDIUM(R.string.details_level_medium, 0.55f),
     STRONG(R.string.details_level_strong, 0.8f),
 }
 
@@ -146,6 +149,8 @@ internal fun AudioDenoisePanel(
     spotNow: () -> SoundSpot?,
     strengthsAt: (String) -> List<Float>,
     onPausePreview: () -> Unit,
+    /** The phone does not keep up with it while the editor plays (see NoiseLoad). */
+    tooHeavy: Boolean,
     enabled: Boolean,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -179,7 +184,7 @@ internal fun AudioDenoisePanel(
             }
         }
         ListenCard(spotNow = spotNow, strengthsAt = strengthsAt, onPausePreview = onPausePreview)
-        PanelHint(stringResource(R.string.audio_denoise_not_live))
+        PanelHint(stringResource(if (tooHeavy) R.string.audio_denoise_too_heavy else R.string.audio_denoise_live))
         PanelHint(stringResource(if (clipScope) R.string.audio_denoise_hint_clip else R.string.audio_denoise_hint_whole))
         if (other > 0f) {
             PanelHint(

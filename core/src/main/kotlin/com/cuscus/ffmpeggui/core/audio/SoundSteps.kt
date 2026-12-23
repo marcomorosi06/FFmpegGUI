@@ -6,13 +6,11 @@ import com.cuscus.ffmpeggui.core.model.AudioEffects
  * One thing the export does to the final sound, as the editor names it.
  * Shown while editing and before exporting, so that a sound that comes out
  * different is never a surprise (issue #64: a "Warm" tone left on, taken for
- * a bad export).
+ * a bad export). The editor plays every one of them: what the export does to a sound and the
+ * editor does not play does not get in (see SoundParityTest).
  */
 enum class SoundStep {
-    LEVELLED, DENOISE, EQUALIZER, LOW_CUT, HIGH_CUT, GATE, COMPRESSOR, LOFI, MODULATION, ECHO, REVERB, MONO, STEREO, LIMITER, PITCH;
-
-    /** Whether the editor's preview plays it; the others are heard only in the exported file. */
-    val heardLive: Boolean get() = this != DENOISE
+    LEVELLED, DENOISE, EQUALIZER, LOW_CUT, HIGH_CUT, GATE, COMPRESSOR, LOFI, MODULATION, ECHO, REVERB, MONO, STEREO, LIMITER, PITCH
 }
 
 /**

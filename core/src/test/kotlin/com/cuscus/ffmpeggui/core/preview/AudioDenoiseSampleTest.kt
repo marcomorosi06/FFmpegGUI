@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.preview
 
+import com.cuscus.ffmpeggui.core.audio.NoiseReductionFilter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,7 +32,7 @@ class AudioDenoiseSampleTest {
         assertEquals("8.250", args[args.indexOf("-t") + 1])
         val graph = args[args.indexOf("-filter_complex") + 1]
         assertTrue(graph.startsWith("[0:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asplit=2[raw][dirty];"))
-        assertTrue(graph.contains("[dirty]anlmdn=s=5.00,anlmdn=s=10.00,atrim=start=0.250,asetpts=PTS-STARTPTS[after]"))
+        assertTrue(graph.contains("[dirty]${NoiseReductionFilter.filters(listOf(0.5f, 1f)).joinToString(",")},atrim=start=0.250,asetpts=PTS-STARTPTS[after]"))
         assertTrue(graph.contains("[raw]atrim=start=0.250,asetpts=PTS-STARTPTS[before]"))
         assertTrue(args.containsAll(listOf("b.wav", "a.wav")))
     }
@@ -40,7 +41,7 @@ class AudioDenoiseSampleTest {
     fun `at the clip's start there is no lead-in`() {
         val graph = AudioDenoiseSample.command(request(0L, end = 20_000L), "in", "b", "a").arguments.let { it[it.indexOf("-filter_complex") + 1] }
         assertTrue(graph.contains("[raw]anull[before]"))
-        assertFalse(graph.contains("atrim"))
+        assertFalse(graph.contains("atrim=start=0.250"))
     }
 
     @Test

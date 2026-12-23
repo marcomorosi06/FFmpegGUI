@@ -326,6 +326,8 @@ internal fun AudioSectionContent(
     removeAudio: Boolean,
     volumeLevel: Float,
     normalizeAudio: Boolean,
+    /** Its files are being measured: the preview has their level in a moment. */
+    measuringLevel: Boolean = false,
     /** Sounds placed on the video. */
     sounds: List<AudioClip>,
     onRemoveAudio: (Boolean) -> Unit,
@@ -445,7 +447,7 @@ internal fun AudioSectionContent(
                                 SwitchCard(
                                     icon = Icons.Rounded.GraphicEq,
                                     title = stringResource(R.string.audio_normalize),
-                                    subtitle = stringResource(R.string.audio_normalize_hint),
+                                    subtitle = stringResource(if (measuringLevel) R.string.sound_level_measuring else R.string.audio_normalize_hint),
                                     checked = normalizeAudio,
                                     onCheckedChange = onNormalizeAudio,
                                 )
@@ -2455,8 +2457,8 @@ private fun OpenStudioButton(onClick: () -> Unit) {
 
 /**
  * In the export sheet: what is done to the sound, by name, so that one left on
- * is noticed before the file is made (issue #64); what the preview did not play
- * and a tone that muffles voices are said too. Shown only when there is some.
+ * is noticed before the file is made (issue #64); a tone that muffles voices is
+ * said too. Shown only when there is some.
  */
 @Composable
 private fun SoundEffectsCard(effects: List<ActiveSoundEffect>, muffled: Boolean) {
@@ -2479,10 +2481,33 @@ private fun SoundEffectsCard(effects: List<ActiveSoundEffect>, muffled: Boolean)
         if (muffled) {
             Text(stringResource(R.string.audio_muffled_hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
-        if (effects.any { !it.live }) {
-            Text(stringResource(R.string.export_sound_denoise), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
     }
+}
+
+/**
+ * In the export sheet: the formats of the same kind as [format], each its badge, to change one's mind
+ * without going back to the format screen (issue #64). All of the project stays, and
+ * so does what each one was last given (its bitrate). Nothing where there is no other.
+ */
+@Composable
+private fun FormatChoice(format: OutputFormat, onFormat: ((OutputFormat) -> Unit)?) {
+    val formats = OutputFormat.entries.filter { it.category == format.category }
+    if (onFormat == null || formats.size < 2) return
+    ExportGroup(
+        title = stringResource(R.string.export_group_format),
+        rows = listOf<@Composable (Shape) -> Unit>(
+            { shape ->
+                OptionTileRow(
+                    options = formats.map { option ->
+                        TileOption(value = option, label = formatShortName(option), preview = { FormatBadge(format = option, size = 52.dp, morphed = option == format) })
+                    },
+                    selected = format,
+                    onSelect = { if (it != format) onFormat(it) },
+                    modifier = Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 12.dp, horizontal = 8.dp),
+                )
+            },
+        ),
+    )
 }
 
 /**
@@ -2493,6 +2518,8 @@ private fun SoundEffectsCard(effects: List<ActiveSoundEffect>, muffled: Boolean)
 @Composable
 internal fun ExportDialog(
     format: OutputFormat,
+    /** Another format of the same kind chosen here (see [FormatChoice]); null: it stays. */
+    onFormat: ((OutputFormat) -> Unit)? = null,
     /** Length of what is exported (0 when not known): a fact of the sheet, and the size an audio file will have. */
     durationMs: Long = 0L,
     /** A GIF's own settings, shown instead of resolution, frame rate and quality. */
@@ -2578,6 +2605,7 @@ internal fun ExportDialog(
             )
         },
     ) {
+        FormatChoice(format, onFormat)
         UnappliedEditorsCard(unappliedEditors)
         SoundEffectsCard(soundEffects, soundMuffled)
         if (gifMode) {

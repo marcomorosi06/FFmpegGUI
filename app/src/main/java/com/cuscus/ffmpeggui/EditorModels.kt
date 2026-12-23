@@ -9,6 +9,7 @@ import com.cuscus.ffmpeggui.core.model.OverlayLook
 import com.cuscus.ffmpeggui.core.model.AudioEffects
 import com.cuscus.ffmpeggui.core.model.MediaInfo
 import com.cuscus.ffmpeggui.core.model.TextOverlay
+import com.cuscus.ffmpeggui.core.preview.normalizationGainDb
 import com.cuscus.ffmpeggui.core.timeline.LaneSpan
 import com.cuscus.ffmpeggui.core.timeline.TimeSpan
 import com.cuscus.ffmpeggui.core.timeline.SoundSpan
@@ -47,7 +48,15 @@ data class EditorSource(
      * it was made of, the edits still there. Null for a file as it came.
      */
     val nested: NestedEdit? = null,
+    /** The measured loudness of its sound, once the project's sound is levelled; null until then, or when it cannot be. */
+    val loudnessLufs: Double? = null,
 ) {
+    /** How much louder it has to be to have the standard loudness, in dB (0 while not measured). */
+    val levelDb: Float get() = loudnessLufs?.let(::normalizationGainDb) ?: 0f
+
+    /** Whether its sound could be measured and has not been. */
+    val awaitsLoudness: Boolean get() = loudnessLufs == null && !isStill && info?.hasAudio != false
+
     /** Full length of the file, 0 while unknown. */
     val durationMs: Long get() = info?.durationMs ?: 0L
 
@@ -292,7 +301,10 @@ data class AudioClip(
      * it (see StemRejoin); null for any other sound.
      */
     val stemOf: String? = null,
-)
+) {
+    /** How much louder its file has to be to have the standard loudness, in dB (0 while not measured). */
+    val levelDb: Float get() = loudnessLufs?.let(::normalizationGainDb) ?: 0f
+}
 
 /**
  * Aspect ratio the crop rectangle is locked to while editing.

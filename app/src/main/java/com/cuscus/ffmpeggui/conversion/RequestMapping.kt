@@ -67,6 +67,7 @@ internal fun ConversionSettings.footage(): EditFootage {
             endMs = clip.endMs,
             effects = clip.effects,
             clipId = clip.id,
+            levelDb = source(clip.sourceId)?.levelDb ?: 0f,
         )
     }
     val clipIds = clips.map { it.id }.toSet()
@@ -278,6 +279,7 @@ internal fun AudioClip.toPlacedSound(): PlacedSound = PlacedSound(
     midDb = midDb,
     trebleDb = trebleDb,
     normalize = normalize,
+    levelDb = levelDb,
     effects = effects,
     keyframes = keyframes,
     aiVoice = aiVoice,

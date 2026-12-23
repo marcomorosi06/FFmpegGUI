@@ -28,7 +28,7 @@ data class Effects(
     val fadeOutSeconds: Float = 0f,
     val volume: Float = 1f,
     val muted: Boolean = false,
-    /** 0..1, 0 = off. */
+    /** The sound's noise reduction, 0..1, 0 = off (see NoiseReductionFilter for what each level takes away). */
     val audioDenoise: Float = 0f,
     /**
      * The voice and the rest of the clip's sound at their own levels (linear,

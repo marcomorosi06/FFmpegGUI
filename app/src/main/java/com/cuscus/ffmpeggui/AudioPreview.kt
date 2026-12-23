@@ -217,26 +217,24 @@ internal fun AudioPreview(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             ) {
                 // First, the sound as it was: what the effects do is told by switching to it and back.
-                if (activeEffects.any { it.live }) {
-                    ActionPill(
-                        text = stringResource(R.string.audio_compare_original),
-                        icon = Icons.Rounded.Hearing,
-                        container = if (original) colors.primary else colors.surfaceContainerHighest,
-                        content = if (original) colors.onPrimary else colors.onSurface,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onOriginal(!original)
-                        },
-                        toggled = original,
-                    )
-                }
+                ActionPill(
+                    text = stringResource(R.string.audio_compare_original),
+                    icon = Icons.Rounded.Hearing,
+                    container = if (original) colors.primary else colors.surfaceContainerHighest,
+                    content = if (original) colors.onPrimary else colors.onSurface,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onOriginal(!original)
+                    },
+                    toggled = original,
+                )
                 activeEffects.forEach { effect ->
                     ActionPill(
-                        text = if (effect.live) effect.label else stringResource(R.string.audio_effect_export_only, effect.label),
+                        text = effect.label,
                         icon = null,
-                        // Not heard now: only in the export, or switched off to compare.
-                        container = if (effect.live && !original) colors.tertiaryContainer else colors.surfaceContainerHighest,
-                        content = if (effect.live && !original) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                        // Not heard now: switched off to compare.
+                        container = if (!original) colors.tertiaryContainer else colors.surfaceContainerHighest,
+                        content = if (!original) colors.onTertiaryContainer else colors.onSurfaceVariant,
                         onClick = onOpenEffect?.let { open -> { open(effect) } },
                     )
                 }

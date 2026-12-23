@@ -284,13 +284,14 @@ class CommandBuilderTest {
                     imageOverlays = listOf(ImagePlacement()),
                     textOverlays = listOf(TextOverlay(text = "hi")),
                     effects = Effects(volume = 1.5f),
+                    segments = listOf(Segment(source = 0, levelDb = 6f)),
                     normalizeAudio = true,
                 )
             },
         )
         assertEquals(
             listOf(
-                "-y", "-i", "input.mov", "-af", "volume=1.50,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000",
+                "-y", "-i", "input.mov", "-af", "volume=1.995262,aformat=sample_fmts=fltp,$LEVELLED_LIMITER",
                 "-vn", "-acodec", "libmp3lame", "-b:a", "192k", "-f", "mp3", "output.mp3",
             ),
             result,
@@ -572,7 +573,7 @@ class CommandBuilderTest {
             },
         )
         assertEquals("hqdn3d=4.0,unsharp=5:5:1.50:5:5:0.00,gblur=sigma=2.5,vignette=angle=0.6283,noise=alls=12:allf=t+u", result.valueOf("-vf"))
-        assertEquals("anlmdn=s=5.00", result.valueOf("-af"))
+        assertEquals("apad=pad_dur=0.008,anlmdn=s=0.017099,atrim=start=0.008,asetpts=PTS-STARTPTS", result.valueOf("-af"))
     }
 
     @Test
@@ -692,10 +693,10 @@ class CommandBuilderTest {
 
     @Test
     fun `equaliser, levelling and volume come in that order`() {
-        val chain = soundGraph(PlacedSound(trimEndMs = 2_000, bassDb = 6f, midDb = -3f, trebleDb = 2.5f, normalize = true, volume = 0.8f))
+        val chain = soundGraph(PlacedSound(trimEndMs = 2_000, bassDb = 6f, midDb = -3f, trebleDb = 2.5f, normalize = true, levelDb = -6f, volume = 0.8f))
         assertTrue(
             chain,
-            chain.contains("bass=f=100:t=q:w=0.5:g=6,equalizer=f=1000:t=o:w=1.5:g=-3,treble=f=4000:t=q:w=0.5:g=2.5,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,volume=0.80"),
+            chain.contains("bass=f=100:t=q:w=0.5:g=6:r=f64,equalizer=f=1000:t=o:w=1.5:g=-3:r=f64,treble=f=4000:t=q:w=0.5:g=2.5:r=f64,volume=0.501187,volume=0.80"),
         )
     }
 
@@ -836,7 +837,7 @@ class CommandBuilderTest {
             },
         )
         val chain = result.valueOf("-af")
-        assertTrue(chain, chain.startsWith("volume=0.50,aformat=sample_fmts=fltp,highpass=f=80:t=q:w=0.707,aecho=1:0.8:250|500|750|1000|1250:0.5|0.25|0.125|0.0625|0.03125,"))
+        assertTrue(chain, chain.startsWith("volume=0.50,aformat=sample_fmts=fltp,highpass=f=80:t=q:w=0.707:r=f64,aecho=1:0.8:250|500|750|1000|1250:0.5|0.25|0.125|0.0625|0.03125,"))
         assertTrue(chain, chain.contains("aresample=48000,asetrate=96000,aresample=48000,atempo=0.5000,atrim=end=20.000"))
         assertEquals(listOf("-vn", "-acodec", "pcm_s24le", "-ar", "44100", "-f", "wav", "output.wav"), result.takeLast(8))
     }
@@ -879,7 +880,7 @@ class CommandBuilderTest {
         ).valueOf("-filter_complex")
         assertTrue(
             graph,
-            graph.contains("asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp,highpass=f=100:t=q:w=0.707,aecho=1:0.8:200|400|600|800|1000:0.5|0.25|0.125|0.0625|0.03125,atrim=end=3.000,adelay=delays=1000:all=1"),
+            graph.contains("asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp,highpass=f=100:t=q:w=0.707:r=f64,aecho=1:0.8:200|400|600|800|1000:0.5|0.25|0.125|0.0625|0.03125,atrim=end=3.000,adelay=delays=1000:all=1"),
         )
     }
 
@@ -1094,5 +1095,9 @@ class CommandBuilderTest {
         assertTrue(tags.startsWith(";FFMETADATA1\nMETADATA_BLOCK_PICTURE="))
         val value = tags.lines()[1].substringAfter('=').replace("\\=", "=")
         assertTrue(java.util.Base64.getDecoder().decode(value).contentEquals(block))
+    }
+
+    private companion object {
+        const val LEVELLED_LIMITER = "acompressor=threshold=0.891251:ratio=20:attack=0.1:release=50:makeup=1:knee=1:detection=peak:link=maximum"
     }
 }

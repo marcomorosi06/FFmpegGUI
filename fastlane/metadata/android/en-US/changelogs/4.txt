@@ -2,11 +2,12 @@
 * Simple shapes: round icons, compact lists, plain export
 * Editor: All tools, pins
 * Nested editors with a map
-* Waveforms of long recordings whole
+* Whole waveforms
 * Export: up to 8K, any frame rate
 * Codecs: H.264, HEVC, AV1, VP9; AAC, Opus, ALAC; WebM, AVIF
 * Texts wrap, exported as previewed
 * Recent formats
 * Cover faces; lasers from eyes
 * No encoder version in tags
-* Fixes: screen recording exports, unreadable colours
+* Noise reduction heard live; format in Export
+* Fixes: screen recordings, colours

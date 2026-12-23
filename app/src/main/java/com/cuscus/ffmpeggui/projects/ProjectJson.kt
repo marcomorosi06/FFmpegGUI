@@ -313,6 +313,7 @@ object ProjectJson {
         put("info", s.info, ModelJson::write)
         put("originalUri", s.originalUri?.toString())
         put("nested", s.nested, ::writeNested)
+        put("loudnessLufs", s.loudnessLufs)
     }
 
     /** A nested edit (see NestedEdit): its project written as a project's settings are, nested ones in it too. */
@@ -348,6 +349,7 @@ object ProjectJson {
             info = o.objOrNull("info", null, ModelJson::mediaInfo),
             originalUri = o.stringOrNull("originalUri")?.let(Uri::parse),
             nested = o.obj("nested")?.let(::nested),
+            loudnessLufs = o.doubleOrNull("loudnessLufs"),
         )
     }
 

@@ -33,7 +33,9 @@ sealed class AudioStage {
                 }
                 val t = if (widthType == WidthType.Q) "q" else "o"
                 val gain = if (type == BiquadType.HIGHPASS || type == BiquadType.LOWPASS) "" else ":g=${num(gainDb)}"
-                return "$name=f=${num(frequency)}:t=$t:w=${num(width)}$gain"
+                // In 64 bits: in 32, FFmpeg's own choice, its rounding feeds back and grows on the low
+                // bands, and differs from one processor to another.
+                return "$name=f=${num(frequency)}:t=$t:w=${num(width)}$gain:r=f64"
             }
 
         /** The coefficients at [sampleRate], or null when FFmpeg leaves the sound alone. */
@@ -163,6 +165,17 @@ sealed class AudioStage {
         override val filter: String get() = STEREO_UPMIX
 
         override fun processor(sampleRate: Int, channels: Int): StageProcessor = PassThrough
+    }
+
+    /** The level alone. */
+    data class Gain(val factor: Float) : AudioStage() {
+        override val filter: String get() = "volume=${num(factor)}"
+
+        override fun processor(sampleRate: Int, channels: Int): StageProcessor = object : StageProcessor {
+            override fun process(buffer: FloatArray, frames: Int) {
+                for (i in 0 until frames * channels) buffer[i] *= factor
+            }
+        }
     }
 
     /** extrastereo without clipping. */

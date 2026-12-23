@@ -56,6 +56,7 @@ import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.CoverArtist
 import com.cuscus.ffmpeggui.export.ExportNotifier
 import com.cuscus.ffmpeggui.export.ExportResult
+import com.cuscus.ffmpeggui.core.preview.LEVELLED_LUFS
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
 import com.cuscus.ffmpeggui.core.preview.StemBundle
 import com.cuscus.ffmpeggui.core.project.IntoProject
@@ -535,11 +536,7 @@ class ConversionViewModel(
         }
     }
 
-    private val _sourceLoudnessLufs = MutableStateFlow<Double?>(null)
-
-    /** Integrated loudness of the input; measured the first time normalisation is switched on. */
-    val sourceLoudnessLufs: StateFlow<Double?> = _sourceLoudnessLufs.asStateFlow()
-
+    /** Measuring how loud the footage's files are (see [measureSourceLoudness]). */
     private var loudnessMeasurement: Job? = null
     private var conversion: Job? = null
 
@@ -620,7 +617,6 @@ class ConversionViewModel(
         _mediaInfo.value = null
         _subtitleCues.value = emptyList()
         _subtitleScript.value = null
-        _sourceLoudnessLufs.value = null
         loudnessMeasurement?.cancel()
         loudnessMeasurement = null
         _selectedFormat.value = null
@@ -803,7 +799,6 @@ class ConversionViewModel(
         _inputUri.value = main?.uri
         _inputFileName.value = project.name.ifBlank { main?.fileName ?: DEFAULT_INPUT_NAME }
         _mediaInfo.value = main?.info
-        _sourceLoudnessLufs.value = null
         loudnessMeasurement?.cancel()
         loudnessMeasurement = null
         _selectedFormat.value = project.format
@@ -815,6 +810,7 @@ class ConversionViewModel(
         knownLoudness.clear()
         settings.sources.filter { it.info != null }.forEach { knownSourceInfo[it.id] = it.info }
         settings.audioClips.forEach { clip -> clip.loudnessLufs?.let { knownLoudness[clip.uri] = it } }
+        settings.sources.forEach { source -> source.loudnessLufs?.let { knownLoudness[source.uri] = it } }
         refreshHistory()
         _settings.value = settings
         // A kept shape's picture is the one drawn for it.
@@ -2076,7 +2072,7 @@ class ConversionViewModel(
         mutate { settings ->
             // The first file is kept: compare still shows the picture as it was opened.
             // Changed by hand here: opened in its editor again, it starts from this picture.
-            settings.copy(sources = settings.sources.map { if (it.id == sourceId) it.copy(uri = uri, originalUri = it.originalUri ?: it.uri, nested = null) else it })
+            settings.copy(sources = settings.sources.map { if (it.id == sourceId) it.copy(uri = uri, loudnessLufs = null, originalUri = it.originalUri ?: it.uri, nested = null) else it })
         }
         // The new picture is looked at anew: one cut through (a see-through hole) has transparency
         // the first did not, which decides whether a PNG keeps it.
@@ -3295,7 +3291,7 @@ class ConversionViewModel(
         }.let { ready ->
             val drawn = captionPictures?.draw(ready, format, inputName)
             captions = drawn?.pictures.orEmpty()
-            drawn?.settings ?: ready
+            withLevels(drawn?.settings ?: ready)
         }
         val footage = settings.footage()
         val job = ConversionJob(
@@ -3427,7 +3423,6 @@ class ConversionViewModel(
         val redo: List<ConversionSettings>,
         val knownSourceInfo: Map<String, MediaInfo?>,
         val knownLoudness: Map<Uri, Double?>,
-        val sourceLoudness: Double?,
         val subtitleCues: List<SubtitleCue>,
         val subtitleFileStyled: Boolean,
         val subtitleScript: String?,
@@ -3685,7 +3680,6 @@ class ConversionViewModel(
             redo = redoStack.toList(),
             knownSourceInfo = HashMap(knownSourceInfo),
             knownLoudness = HashMap(knownLoudness),
-            sourceLoudness = _sourceLoudnessLufs.value,
             subtitleCues = _subtitleCues.value,
             subtitleFileStyled = _subtitleFileStyled.value,
             subtitleScript = _subtitleScript.value,
@@ -3770,7 +3764,7 @@ class ConversionViewModel(
                 return@launch
             }
             val drawn = captionPictures?.draw(marked, format, childName)
-            val settings = drawn?.settings ?: marked
+            val settings = withLevels(drawn?.settings ?: marked)
             val result = try {
                 val footage = settings.footage()
                 val job = ConversionJob(
@@ -4194,7 +4188,6 @@ class ConversionViewModel(
         _inputUri.value = uri
         _inputFileName.value = name
         _mediaInfo.value = info
-        _sourceLoudnessLufs.value = null
         loudnessMeasurement?.cancel()
         loudnessMeasurement = null
         _selectedFormat.value = format
@@ -4207,6 +4200,7 @@ class ConversionViewModel(
         knownLoudness.clear()
         settings.sources.filter { it.info != null }.forEach { knownSourceInfo[it.id] = it.info }
         settings.audioClips.forEach { clip -> clip.loudnessLufs?.let { knownLoudness[clip.uri] = it } }
+        settings.sources.forEach { source -> source.loudnessLufs?.let { knownLoudness[source.uri] = it } }
         refreshHistory()
         _settings.value = settings
         settings.imageOverlays.forEach { overlay ->
@@ -4256,7 +4250,6 @@ class ConversionViewModel(
         knownLoudness.putAll(frame.knownLoudness)
         loudnessMeasurement?.cancel()
         loudnessMeasurement = null
-        _sourceLoudnessLufs.value = frame.sourceLoudness
         _subtitleCues.value = frame.subtitleCues
         _subtitleFileStyled.value = frame.subtitleFileStyled
         _subtitleScript.value = frame.subtitleScript
@@ -4592,13 +4585,50 @@ class ConversionViewModel(
         draftsTouched || if (frames.isEmpty()) projectTouched else frames.any { it.projectTouched } || projectTouched || stackChanged()
 
     /** Measures the input once per file; the preview uses it to audition loudness normalisation. */
+    /**
+     * Measures the files of the footage whose loudness is not known yet, one after the other, and
+     * keeps it with each: levelled, the preview and the export both bring a file to the
+     * standard loudness by that. A file that cannot be measured is left as it is by both.
+     */
     private fun measureSourceLoudness() {
-        val uri = _inputUri.value ?: return
-        if (_sourceLoudnessLufs.value != null || loudnessMeasurement?.isActive == true) return
-        loudnessMeasurement = viewModelScope.launch(ioDispatcher) {
-            val lufs = loudnessMeter.integratedLufs(uri.toString())
-            if (_inputUri.value == uri) _sourceLoudnessLufs.value = lufs
+        val project = _inputUri.value ?: return
+        fillSourceLoudness()
+        if (loudnessMeasurement?.isActive == true) return
+        loudnessMeasurement = viewModelScope.launch {
+            while (true) {
+                val uri = _settings.value.sources.firstOrNull { it.awaitsLoudness && it.uri !in knownLoudness }?.uri ?: break
+                val lufs = withContext(ioDispatcher) { loudnessMeter.integratedLufs(uri.toString()) }
+                if (_inputUri.value != project) break
+                // One that cannot be measured counts as being at the standard loudness: nothing is done to it.
+                knownLoudness[uri] = lufs ?: LEVELLED_LUFS
+                fillSourceLoudness()
+            }
         }
+    }
+
+    /** Gives the footage's files the loudness measured for them. */
+    private fun fillSourceLoudness() {
+        val filled = _settings.value.sources.withKnownLoudness()
+        if (filled != _settings.value.sources) mutate(record = false) { settings -> settings.copy(sources = settings.sources.withKnownLoudness()) }
+    }
+
+    private fun List<EditorSource>.withKnownLoudness(): List<EditorSource> =
+        map { if (it.loudnessLufs == null) knownLoudness[it.uri]?.let { lufs -> it.copy(loudnessLufs = lufs) } ?: it else it }
+
+    /**
+     * [settings] with the loudness of every file that is to be levelled: those not measured yet
+     * are now. An export started right after a sound was levelled waits for it here, rather
+     * than write another level than the one the editor is about to play.
+     */
+    private suspend fun withLevels(settings: ConversionSettings): ConversionSettings {
+        val files = settings.sources.filter { settings.normalizeAudio && it.awaitsLoudness }.map { it.uri } +
+            settings.audioClips.filter { it.normalize && !it.muted && it.loudnessLufs == null }.map { it.uri }
+        if (files.isEmpty()) return settings
+        val measured = files.distinct().associateWith { loudnessMeter.integratedLufs(it.toString()) }
+        return settings.copy(
+            sources = settings.sources.map { if (it.loudnessLufs == null) it.copy(loudnessLufs = if (it.uri in measured) measured[it.uri] ?: LEVELLED_LUFS else null) else it },
+            audioClips = settings.audioClips.map { if (it.loudnessLufs == null) it.copy(loudnessLufs = measured[it.uri]) else it },
+        )
     }
 
     private fun publishLog(logs: LogBuffer, line: String?, progress: Float?, stage: ConversionStage? = null) {
@@ -4624,12 +4654,16 @@ class ConversionViewModel(
     )
 
     /** Stores what was learnt about a file and closes the clips that were waiting for its length. */
-    private fun describeSource(sourceId: String, info: MediaInfo?) = mutate(record = false) { settings ->
-        knownSourceInfo[sourceId] = info
-        settings.copy(
-            sources = settings.sources.map { if (it.id == sourceId) it.copy(info = info) else it },
-            timeline = settings.timeline.closeOpenClips(sourceId, info?.durationMs ?: 0L),
-        )
+    private fun describeSource(sourceId: String, info: MediaInfo?) {
+        mutate(record = false) { settings ->
+            knownSourceInfo[sourceId] = info
+            settings.copy(
+                sources = settings.sources.map { if (it.id == sourceId) it.copy(info = info) else it },
+                timeline = settings.timeline.closeOpenClips(sourceId, info?.durationMs ?: 0L),
+            )
+        }
+        // A file added to a project whose sound is levelled is levelled too.
+        if (_settings.value.normalizeAudio) measureSourceLoudness()
     }
 
     /** Width / height of the picture as shown, or 0 when unknown. */
@@ -4800,7 +4834,7 @@ class ConversionViewModel(
             val info = if (learnt) knownSourceInfo[source.id] else latest.source(source.id)?.info
             if (learnt || info != null) timeline = timeline.closeOpenClips(source.id, info?.durationMs ?: 0L)
             source.copy(info = info)
-        }
+        }.withKnownLoudness()
         // Loudness measured while this state was undone.
         val sounds = audioClips.map { clip ->
             if (clip.loudnessLufs == null) knownLoudness[clip.uri]?.let { clip.copy(loudnessLufs = it) } ?: clip else clip

@@ -1,19 +1,15 @@
 package com.cuscus.ffmpeggui.core.preview
 
-import com.cuscus.ffmpeggui.core.command.audioDenoiseFilter
+import com.cuscus.ffmpeggui.core.audio.NoiseReductionFilter
 import com.cuscus.ffmpeggui.core.command.FfmpegCommand
 import java.util.Locale
 
 /*
  * The sound's denoise heard before and after (the editor's Noise tool): a few
  * seconds of the clip's sound around the playhead, written twice by FFmpeg,
- * as it is and through the export's own filter (audioDenoiseFilter, anlmdn),
- * so that the panel can play one or the other at the same instant.
- *
- * The preview's live sound cannot run anlmdn: it compares every short patch
- * of the sound with those around it, too much work for every buffer of the
- * player. So the panel makes the comparison where it is asked for, as the
- * video's denoise does with a square of the frame (see DenoiseSample).
+ * as it is and through the export's own filters (NoiseReductionFilter),
+ * so that the panel can play one or the other at the same instant. (While the
+ * editor plays, the noise reduction is heard too: see LiveSound.)
  *
  * anlmdn looks a few milliseconds around each sample: a short lead-in before
  * the part heard ([AudioDenoiseSample.LEAD_IN_MS], or from the clip's start if
@@ -92,7 +88,7 @@ object AudioDenoiseSample {
     /** The filtergraph of [command]; what it reads starts [leadInMs] before what is heard. */
     internal fun graph(request: AudioDenoiseSampleRequest, leadInMs: Long): String {
         val head = "aformat=sample_fmts=fltp:sample_rates=$SAMPLE_RATE:channel_layouts=stereo,asplit=2"
-        val denoise = request.strengths.mapNotNull { audioDenoiseFilter(it) }.ifEmpty { listOf("anull") }
+        val denoise = NoiseReductionFilter.filters(request.strengths).ifEmpty { listOf("anull") }
         val cut = if (leadInMs > 0L) listOf("atrim=start=${seconds(leadInMs)}", "asetpts=PTS-STARTPTS") else emptyList()
         return "[0:a:0]$head[raw][dirty];" +
             "[raw]${(cut.ifEmpty { listOf("anull") }).joinToString(",")}[before];" +

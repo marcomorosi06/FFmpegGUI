@@ -124,15 +124,14 @@ internal fun biquadCoefficients(
         BiquadType.LOWPASS -> doubleArrayOf(1 + alpha, -2 * c, 1 - alpha, (1 - c) / 2, 1 - c, (1 - c) / 2)
         BiquadType.HIGHPASS -> doubleArrayOf(1 + alpha, -2 * c, 1 - alpha, (1 + c) / 2, -(1 + c), (1 + c) / 2)
     }
-    // a0 a1 a2 b0 b1 b2 -> b0 b1 b2 a1 a2, divided by a0; FFmpeg filters float audio with
-    // float coefficients.
+    // a0 a1 a2 b0 b1 b2 -> b0 b1 b2 a1 a2, divided by a0; in 64 bits, as asked of FFmpeg (see AudioStage.Biquad).
     val a0 = coefficients[0]
     return doubleArrayOf(
-        (coefficients[3] / a0).toFloat().toDouble(),
-        (coefficients[4] / a0).toFloat().toDouble(),
-        (coefficients[5] / a0).toFloat().toDouble(),
-        (coefficients[1] / a0).toFloat().toDouble(),
-        (coefficients[2] / a0).toFloat().toDouble(),
+        coefficients[3] / a0,
+        coefficients[4] / a0,
+        coefficients[5] / a0,
+        coefficients[1] / a0,
+        coefficients[2] / a0,
     )
 }
 
@@ -165,8 +164,7 @@ internal class BiquadProcessor(private val c: DoubleArray, private val channels:
             var index = ch
             for (n in 0 until frames) {
                 val x = buffer[index].toDouble()
-                // Rounded to float at every step, like the float filter.
-                val y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2).toFloat().toDouble()
+                val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
                 x2 = x1; x1 = x
                 y2 = y1; y1 = y
                 buffer[index] = y.toFloat()

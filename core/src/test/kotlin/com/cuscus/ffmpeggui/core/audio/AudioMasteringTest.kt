@@ -74,8 +74,8 @@ class AudioMasteringTest {
             compressor = Compressor(thresholdDb = -20f, ratio = 4f, attackMs = 10f, releaseMs = 100f, makeupDb = 6f),
             stereo = StereoImage(balance = 0.5f, swapSides = true),
         ).stages()
-        assertEquals("equalizer=f=31:t=o:w=1:g=-2.5", stages[0].filter)
-        assertEquals("equalizer=f=16000:t=o:w=1:g=6", stages[1].filter)
+        assertEquals("equalizer=f=31:t=o:w=1:g=-2.5:r=f64", stages[0].filter)
+        assertEquals("equalizer=f=16000:t=o:w=1:g=6:r=f64", stages[1].filter)
         assertEquals(
             "acompressor=threshold=0.1:ratio=4:attack=10:release=100:makeup=1.995262:knee=2.828427:detection=rms:link=average",
             stages[2].filter,

@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.preview
 
 import android.net.Uri
 import com.cuscus.ffmpeggui.EditorSource
+import com.cuscus.ffmpeggui.core.audio.levelFactor
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.preview.OutputClock
 import com.cuscus.ffmpeggui.core.preview.fadeLevel
@@ -32,7 +33,8 @@ import kotlin.math.sqrt
  * at 0.6 make 1.34). [stemOrigin] gives the file a stem was split from (null
  * for any other sound): the stems of one file laid at one place count as
  * their sum, but never louder than that file is there at the loudest of their
- * levels; until the file's outline is read, as their powers.
+ * levels; until the file's outline is read, as their powers. [levelled]: each file of the
+ * footage is brought to the standard loudness.
  */
 fun outputEnvelope(
     clips: List<Clip>,
@@ -47,6 +49,7 @@ fun outputEnvelope(
     points: Int = ENVELOPE_POINTS,
     silenced: Set<String> = emptySet(),
     stemOrigin: (Uri) -> Uri? = { null },
+    levelled: Boolean = false,
 ): FloatArray {
     val duration = clock.outputDurationMs
     val envelope = FloatArray(points)
@@ -61,6 +64,7 @@ fun outputEnvelope(
     val outStart = LongArray(clips.size) { clock.outputMs((trimStartMs + starts[it]).toDouble()) }
     val outEnd = LongArray(clips.size) { clock.outputMs((trimStartMs + starts[it] + clips[it].lengthMs).toDouble()) }
     val waveforms = clips.map { clip -> sources.firstOrNull { it.id == clip.sourceId }?.takeIf { !it.isStill }?.uri?.let(waveformOf) }
+    val fileLevels = clips.map { clip -> if (levelled) sources.firstOrNull { it.id == clip.sourceId }?.let { levelFactor(it.levelDb) } ?: 1f else 1f }
     val soundWaves = sounds.map { waveformOf(it.uri) }
     val origins = sounds.map { stemOrigin(it.uri) }
     val originWaves = origins.map { it?.let(waveformOf) }
@@ -99,7 +103,7 @@ fun outputEnvelope(
                 val lengthOut = kotlin.math.abs(outEnd[index] - outStart[index])
                 val localOut = mid - min(outStart[index], outEnd[index])
                 val clipFade = fadeLevel(localOut, lengthOut, clip.effects.fadeInSeconds, clip.effects.fadeOutSeconds)
-                return wave.peakBetween(a, max(a, b)) * clip.effects.volume * clipFade
+                return wave.peakBetween(a, max(a, b)) * clip.effects.volume * fileLevels[index] * clipFade
             }
             source = if (i0 == i1) {
                 peakIn(i0, m0, m1)

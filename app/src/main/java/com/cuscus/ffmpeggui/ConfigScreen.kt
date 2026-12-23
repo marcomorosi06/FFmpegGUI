@@ -356,7 +356,8 @@ fun ConfigScreen(
     onFrameExtractionTimecode: (String) -> Unit = {},
     // Live preview data
     /** Gain that previews loudness normalisation; 0 while the source has not been measured. */
-    normalizationGainDb: Float = 0f,
+    /** Changes the format from the export sheet, among those of its kind; null: not here. */
+    onFormat: ((OutputFormat) -> Unit)? = null,
     // Undo / redo
     canUndo: Boolean = false,
     canRedo: Boolean = false,
@@ -1610,7 +1611,6 @@ fun ConfigScreen(
                 previewSeek = previewSeek,
                 scrubSeek = { scrubSeek.value },
                 normalizeAudio = normalizeAudio,
-                normalizationGainDb = normalizationGainDb,
                 audioClips = audioClips,
                 textOverlays = textOverlays,
                 imageOverlays = imageOverlays,
@@ -1948,6 +1948,7 @@ fun ConfigScreen(
                     removeAudio = scopeEffects.muted,
                     volumeLevel = scopeEffects.volume,
                     normalizeAudio = normalizeAudio,
+                    measuringLevel = normalizeAudio && playingClips.any { clip -> sources.any { it.id == clip.sourceId && it.awaitsLoudness } },
                     sounds = audioClips,
                     onRemoveAudio = { muted -> updateScope { it.copy(muted = muted) } },
                     onVolumeLevel = { volume -> updateScope { it.copy(volume = volume) } },
@@ -2037,6 +2038,7 @@ fun ConfigScreen(
                         listOf(playingClips.firstOrNull { it.id == clipId }?.effects?.audioDenoise ?: 0f, wholeEffects.audioDenoise)
                     },
                     onPausePreview = { playback.isPlaying.value = false },
+                    tooHeavy = playback.noiseTooHeavy.value,
                     enabled = !isManualMode,
                     )
                 }
@@ -2971,6 +2973,8 @@ fun ConfigScreen(
         if (showExportDialog) {
             ExportDialog(
                 format = format,
+                // Made for the editor under this one, the format is the one that asked for it.
+                onFormat = onFormat.takeIf { stack?.nested != true && !isManualMode },
                 durationMs = clock.outputDurationMs,
                 gif = gif,
                 gifVideoWidth = gifVideoWidth,

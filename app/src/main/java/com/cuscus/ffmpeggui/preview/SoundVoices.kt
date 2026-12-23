@@ -14,6 +14,7 @@ import com.cuscus.ffmpeggui.core.model.AudioEffects
 import com.cuscus.ffmpeggui.core.audio.stages
 import com.cuscus.ffmpeggui.core.preview.fadeLevel
 import com.cuscus.ffmpeggui.core.audio.AudioStage
+import com.cuscus.ffmpeggui.core.audio.LiveClip
 import com.cuscus.ffmpeggui.core.audio.soundEqualizerStages
 import com.cuscus.ffmpeggui.core.model.Keyframes
 import com.cuscus.ffmpeggui.core.model.KeyProperty
@@ -53,7 +54,12 @@ data class PreviewSound(
      * and the rest at the second; null for any other sound.
      */
     val stemLevels: Pair<Float, Float>? = null,
+    /** The noise reductions on it, for a clip's sound heard from its stems: the clip's, then the whole's. */
+    val noise: List<Float> = emptyList(),
 ) {
+    /** Its level when it stays the same all along, else null. */
+    val steadyLevel: Float? get() = if (keyframes.animates(KeyProperty.VOLUME)) null else volume.takeIf { it > 0f }
+
     /** Its volume at [localMs] from its start. */
     fun volumeAt(localMs: Long): Float =
         if (keyframes.animates(KeyProperty.VOLUME)) keyframes.valueAt(KeyProperty.VOLUME, localMs, 1f) * keyScale else volume
@@ -93,8 +99,21 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
         @Volatile
         var ownStages: List<AudioStage> = sound.stages
 
+        /** Its level when the final sound's steps depend on it: they then come after it, as in the export; else 1. */
+        @Volatile
+        var levelBefore: Float = 1f
+
+        @Volatile
+        var clip: LiveClip = LiveClip.NONE
+
         @Volatile
         var stemLevels: Pair<Float, Float> = sound.stemLevels ?: (1f to 1f)
+
+        /** Its own steps, its level, then those of the final sound. */
+        fun steps(final: List<AudioStage>): List<AudioStage> {
+            val level = levelBefore
+            return if (level == 1f) ownStages + final else ownStages + AudioStage.Gain(level) + final
+        }
 
         /** The speed is nudged while it is a little off its place (see [nudge]): 1 = not. */
         var nudge = 1f
@@ -174,7 +193,10 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
             }
             val inside = localMs >= 0 && localMs < sound.lengthMs
             val ownFade = fadeLevel(localMs.coerceAtLeast(0L), sound.lengthMs, sound.fadeInSeconds, sound.fadeOutSeconds)
-            voice.booster.apply(voice.player, if (inside) gain * sound.volumeAt(localMs) * fade * ownFade else 0f)
+            voice.levelBefore = if (live.levelFirst) sound.steadyLevel ?: 1f else 1f
+            val noise = if (live.noiseLoad.tooHeavy.value) emptyList() else sound.noise
+            if (voice.clip.noise != noise) voice.clip = LiveClip(sound.id, noise)
+            voice.booster.apply(voice.player, if (inside) gain * sound.volumeAt(localMs) / voice.levelBefore * fade * ownFade else 0f)
             // Speed and pitch apart: the player keeps the pitch when only the speed changes. The
             // pitch of the final sound comes on top of the sound's own.
             // A sound a little off its place is brought back by playing it a little faster or
@@ -277,7 +299,7 @@ internal class SoundVoices(private val context: Context, private val live: LiveA
             // Stems are mixed down to stereo first, at the levels set for the voice and the rest.
             *listOfNotNull(
                 if (voice.sound.stemLevels != null) StemMixProcessor { voice.stemLevels } else null,
-                AudioEffectsProcessor({ voice.ownStages + live.stages }, live.meter, tap),
+                AudioEffectsProcessor({ voice.steps(live.stages) }, live.meter, tap, live.noiseLoad) { voice.clip },
             ).toTypedArray(),
             tap = tap,
         ).also { live.spectrum.attach(it, tap) }
