@@ -716,6 +716,8 @@ fun ConfigScreen(
     var eyesSearchingClip by remember { mutableStateOf<String?>(null) }
     var eyesProgress by remember { mutableFloatStateOf(0f) }
     var eyesFailedClip by remember { mutableStateOf<String?>(null) }
+    // The clips looked at again for how the heads are turned: once each, for some have none that can be told.
+    val turnsLookedFor = remember { mutableSetOf<String>() }
     // The part of its file a clip plays; of a picture, for as long as its clip lasts.
     fun eyesRange(clip: Clip): LongRange? {
         val source = sources.firstOrNull { it.id == clip.sourceId } ?: return null
@@ -755,9 +757,11 @@ fun ConfigScreen(
         val clip = selectedClip
         if (selectedTool != EditorTool.EYES || clip == null || isManualMode) return@LaunchedEffect
         val eyes = clip.effects.eyes
-        // Found before the frames' times were kept, with the light a little behind: found again, its look stays.
+        // Found before the frames' times were kept, or how the heads are turned: found again, its look stays.
         val untimed = eyes != null && eyes.frames.isEmpty && eyes.tracks.any { !it.fixed }
-        if (eyes == null || untimed) findClipEyes(clip)
+        val unturned = eyes != null && eyes.tracks.isNotEmpty() && eyes.tracks.all { t -> t.keys.all { it.pose == null } } && clip.id !in turnsLookedFor
+        if (unturned) turnsLookedFor += clip.id
+        if (eyes == null || untimed || unturned) findClipEyes(clip)
     }
 
     /** Where clip [clipId] starts in the playing sequence, or null when the trim leaves it out. */

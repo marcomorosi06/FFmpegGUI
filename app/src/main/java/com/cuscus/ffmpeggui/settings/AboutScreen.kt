@@ -389,6 +389,13 @@ fun AboutScreen(versionName: String, onBack: () -> Unit, life: FfmpegLife? = nul
                         }
                     },
                     { shape ->
+                        // Inside the app too, converted to ONNX by this project: the notice says what was done.
+                        val name = stringResource(R.string.about_licence_facemesh)
+                        LicenceRow(shape, name, stringResource(R.string.about_licence_ours_apache), local = true) {
+                            licenceFile = LicenceFile(name, "facemesh/NOTICE.txt")
+                        }
+                    },
+                    { shape ->
                         // Also downloaded by the user: the cut-out models, and the project that converted them.
                         LicenceRow(shape, stringResource(R.string.about_licence_isnet), stringResource(R.string.about_licence_apache), link = CutoutModel.PRECISE.modelPageUrl) {
                             openLink(context, CutoutModel.PRECISE.modelPageUrl)

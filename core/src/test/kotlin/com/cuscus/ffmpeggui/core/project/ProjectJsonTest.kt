@@ -222,13 +222,18 @@ private fun Random.randomFields(type: Class<*>, depth: Int): Any {
         val light = com.cuscus.ffmpeggui.core.model.EyeLight(
             tracks = listOf(
                 com.cuscus.ffmpeggui.core.model.EyeTrack(
-                    listOf(com.cuscus.ffmpeggui.core.model.EyeKey(60, 0.25f, 0.5f, 0.375f, 0.5f, 0.3125f, 0.625f, 0.125f)), on = false, fixed = true,
+                    listOf(
+                        // One of before the head's turn was looked for, one with it.
+                        com.cuscus.ffmpeggui.core.model.EyeKey(60, 0.25f, 0.5f, 0.375f, 0.5f, 0.3125f, 0.625f, 0.125f),
+                        com.cuscus.ffmpeggui.core.model.EyeKey(120, 0.25f, 0.5f, 0.375f, 0.5f, 0.3125f, 0.625f, 0.125f, com.cuscus.ffmpeggui.core.model.HeadPose(-12.5f, 30.25f, 179.75f, 0.5f, 1.25f)),
+                    ),
+                    on = false, fixed = true,
                 ),
             ),
             searchedFromMs = 10, searchedToMs = 20, kind = com.cuscus.ffmpeggui.core.model.EyeLightKind.FLAMES,
             color = 0xFF112233, core = 0xFF445566, angle = 10f, spread = 20f, length = 0.5f, width = 2f, widen = 0.25f, glow = 1.5f,
             strength = 0.75f, flicker = 0.5f, speed = 2f, chaos = 0.25f, eyeSize = 0.5f,
-            particles = com.cuscus.ffmpeggui.core.model.EyeParticles.HEARTS, particleAmount = 0.25f, followHead = false, smoothing = 0.75f,
+            particles = com.cuscus.ffmpeggui.core.model.EyeParticles.HEARTS, particleAmount = 0.25f, followHead = false, turn = 1.5f, smoothing = 0.75f,
             offsetX = 0.125f, offsetY = -0.125f, eyes = com.cuscus.ffmpeggui.core.model.EyeSide.LEFT, solid = true, fromMs = 100, toMs = 200, riseMs = 50,
             frames = com.cuscus.ffmpeggui.core.model.FrameTimes(listOf(10, 43, 77)),
         )

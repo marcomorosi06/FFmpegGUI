@@ -3652,7 +3652,7 @@ Pure and tested in the core: the search (`core/faces/FaceFinder`) and the
 cover (`core/image/FaceCoverStage.kt`).
 
 **The model** (`faces/FaceModel`, `faces/FaceEngine`). YuNet 2023mar
-(Wei Wu, Hanyang Peng, Shiqi Yu; OpenCV Zoo, MIT), the one model inside the
+(Wei Wu, Hanyang Peng, Shiqi Yu; OpenCV Zoo, MIT), with Face Mesh (below) the only model inside the
 APK (`assets/models/yunet/`, 232,589 bytes): covering faces works at once and
 offline, with no download that would tell anyone what is about to be done.
 Its SHA-256 and size are checked before every load (`FaceEngine.Tampered`
@@ -3805,18 +3805,18 @@ and a row with a switch for each face (a tap on it goes to its first moment).
 ### Light from the eyes
 
 Lasers, lightning, flames or a glow from the eyes of the people in a clip
-(`Effects.eyes`, `EyeLight`), of footage or a picture. No model of its own:
-YuNet gives five points with each face, the eyes and the nose among them
-(`FaceFinder.Found.marks`).
+(`Effects.eyes`, `EyeLight`), of footage or a picture. YuNet finds the faces;
+MediaPipe Face Mesh (Google, Apache 2.0, `faces/FaceMeshModel`, inside the app)
+puts 468 points on each.
 
 **Finding them** (`FaceEngine.findEyes`, `EyeScan`, `media/FfmpegFrameReader`).
 A light must sit on the pupil, so the clip is looked at more often than for
 covering: a frame every 60 ms (100 or 160 for longer clips), read in a row by
 FFmpeg as raw pixels in the app's cache, a few seconds at a time, with the times of
 the frames beside them (`framecrc`), and deleted as soon as read. Each face,
-the six largest at most, is looked at once more on its own, upright and large
-(`FaceFinder.closer`): on a test clip whose true places are known the eyes come
-out within 1.3 px, against 6 px in one look. `EyeTracker` joins them into
+the six largest at most, is looked at more closely on its own, upright, by Face
+Mesh (`FaceMesh.look`, twice: by YuNet's points, then by its own), or, where it
+sees no face (a profile), by YuNet once more (`FaceFinder.closer`). `EyeTracker` joins them into
 `EyeTrack`s, only faces of about the same size following each other, and drops
 the doubtful ones seen for a moment, which would take the light off the real eyes. `EyePath`
 smooths them (a parabola fitted to the keys around, up to 220 ms each way) less
@@ -3824,6 +3824,19 @@ and less as they really move: a still head does not tremble, a shaken one is
 followed. It runs a curve through the keys, and lights nobody over more than
 500 ms without a face. The places are shares of the frame at times of the file,
 as the faces' are.
+
+**How the head is turned** (`HeadPose`, with each `EyeKey`). `FaceMesh.pose` finds the turn that
+brings MediaPipe's average face nearest to 29 of the points (Horn's closed form)
+and reads how open each eye is, seen from in front of the head. On a real face
+turned by known angles: up and down about 3 degrees off (18 with YuNet's points),
+left and right up to 10 at 45. `EyeLightShapes` then works in three
+dimensions: on a face that looks straight a light goes along the picture as it was aimed
+and also forward (25 degrees from straight at the viewer for a laser, 65 for flames),
+and turns with the head. So it swings, gets longer or shorter, thicker as it comes at the
+viewer and thinner as it goes away. The lit eyes are drawn on the turned face, as
+open as the real ones; the far eye goes out as it goes behind the nose.
+`EyeLight.turn` makes the light turn more or less than the head. Clips searched
+before this are searched again as the tool opens; until then the nose tells the turn, roughly.
 
 **Going with the picture** (`LightClock`). The light changes with every frame and is
 drawn as the eyes are at that frame, never at a step before it. The same pass
@@ -3833,7 +3846,7 @@ from here. The preview asks which frame is on screen, not what the clock says
 (`FrameOnScreen`, a `VideoFrameMetadataListener`): on a TextureView a frame shows as soon as
 ExoPlayer hands it over, up to 50 ms before its time, so what follows the
 clock is behind the picture. On exported clips of a head whose true place is
-known, 1280 x 720, the light is within about 1 px of the eye on a calm head and 3 to 5 on
+known, 1280 x 720, the light is within about 1 px of the eye on a calm head and 3 on
 one shaken twice a second.
 
 **Drawing it** (`EyeLightShapes`, pure, tested). The light at a moment is a few

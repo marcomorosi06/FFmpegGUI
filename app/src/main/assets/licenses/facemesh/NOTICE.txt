@@ -1,0 +1,22 @@
+MediaPipe Face Mesh, ONNX file of FFmpeg GUI
+https://github.com/marcomorosi06/FFmpegGUI
+
+face_mesh_192.onnx is the face landmark model of MediaPipe by Google
+(https://github.com/google-ai-edge/mediapipe, release v0.10.21, commit
+cad7f3ab99ebf175947e40c5252c642612aae927; face_landmark.tflite, SHA-256
+1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814),
+under the Apache License, Version 2.0: see LICENSE, next to it. It must go
+together with that LICENSE wherever it is copied.
+
+What was done to it (scripts/export-facemesh.py of FFmpeg GUI):
+- The TensorFlow Lite file was converted to ONNX, opset 17: each
+  operation as the one that does the same, the channels first.
+- The weights are the original's half floats, unchanged. Nothing was trained,
+  fine-tuned, pruned or quantised.
+
+FFmpeg GUI also carries the places of a few points of MediaPipe's average face
+(canonical_face_model.obj, same repository, commit and licence), in
+core/faces/FaceMesh.kt: turned upright and measured in eye distances.
+
+Google has not reviewed or endorsed this file. It comes with no warranty (see
+LICENSE).

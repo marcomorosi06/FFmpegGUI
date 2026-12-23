@@ -1,8 +1,8 @@
 package com.cuscus.ffmpeggui.faces
 
 /**
- * YuNet, the face finder: the one AI model inside the app (a quarter of a
- * megabyte), so that faces can be covered at once, offline, without a
+ * YuNet, the face finder: with [FaceMeshModel] the only AI model inside the app
+ * (a quarter of a megabyte), so that faces can be covered at once, offline, without a
  * download that would tell anyone what the user is about to do.
  *
  * By Wei Wu, Hanyang Peng and Shiqi Yu (OpenCV Zoo,

@@ -1,0 +1,29 @@
+# What scripts/export-facemesh.py makes the app's face mesh model from, and
+# with what. The ONNX file inside the app (app/.../faces/FaceMeshModel.kt)
+# is made from exactly these (see docs/MODELS.md, "Face Mesh").
+
+# MediaPipe Face Mesh, by Google. Apache 2.0 (MediaPipe's LICENSE, pinned
+# below, the code and the models that come with it). The weights are the file
+# inside Google's own Python package of that release; the repository pins the
+# same SHA-256 in third_party/external_files.bzl.
+repository          https://github.com/google-ai-edge/mediapipe
+commit              cad7f3ab99ebf175947e40c5252c642612aae927
+release             v0.10.21
+licence             LICENSE
+licence_sha256      8707eef0533987efc5b155d64761eeb6e20793f50b9bd1a68dad1cf4719d0ed8
+wheel_url           https://files.pythonhosted.org/packages/9f/99/5da7ae7f7e25847383bc2fe5a9adc7ce150dd371682f486c0666b407cad7/mediapipe-0.10.21-cp312-cp312-manylinux_2_28_x86_64.whl
+wheel_sha256        956eb1ebc275c629e61b085b2cab89c3a5b9e93bad1bb107348d98dafb5a4bb5
+weights_path        mediapipe/modules/face_landmark/face_landmark.tflite
+weights_sha256      1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814
+
+file                face_mesh_192.onnx
+opset               17
+
+# What it comes out as, byte for byte: the SHA-256 and size the app pins
+# (scripts/check-model-pins.py checks that they agree with the file bundled).
+file_sha256         5cf707b7e362936ee588e6358ca962e6ad742ef772f3401a68146d3a6fcdac46
+file_bytes          1237374
+
+# The tools that write it: the same as the other models' (Python 3.13, CPU
+# only), installed with --require-hashes from scripts/model-export-requirements.txt.
+python              3.13

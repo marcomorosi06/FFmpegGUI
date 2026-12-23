@@ -7,7 +7,7 @@
 # with CRLF endings (WiFi Audio Streaming's LICENSE.md has them) reaches this
 # repository with LF ones (git am drops the CR), and the text is the same.
 # (The AI models' licences are pinned in their own locks: scripts/*-onnx.lock; YuNet's,
-# the one model inside the app, is pinned here.)
+# which has none, is pinned here.)
 #
 # name                  repository                                                    commit                                    upstream file  sha256                                                            copy in this repository
 wifi-audio-streaming    https://github.com/marcomorosi06/WiFiAudioStreaming-Android   53eefd7c4d337b6f7b76a5df244cac35619d4edd  LICENSE.md     12c4f0c7770e82a61ebcf83e32b05462ea3835caf00c7d0b209342105ba08ca0  app/src/main/assets/licenses/wifi-audio-streaming/LICENSE.txt

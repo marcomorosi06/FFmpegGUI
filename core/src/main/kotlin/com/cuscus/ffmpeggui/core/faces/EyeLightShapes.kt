@@ -4,10 +4,13 @@ import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.EyeLightKind
 import com.cuscus.ffmpeggui.core.model.EyeParticles
 import com.cuscus.ffmpeggui.core.model.EyeSide
+import com.cuscus.ffmpeggui.core.model.HeadPose
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
@@ -59,8 +62,38 @@ class EyeLightShapes(private val light: EyeLight) {
         return min(on, off).coerceIn(0f, 1f)
     }
 
-    /** One eye's own frame: where it is, where its light goes. */
-    private class Eye(val x: Float, val y: Float, val dx: Float, val dy: Float, val seed: Int)
+    /**
+     * One eye's own frame: where it is and where its light goes on the picture ([dx], [dy], one long), how far it
+     * goes and how thick it gets there by what it does on a face that looks straight ([far], [swell]), how much of
+     * its end is seen ([end], 0 from the side, 1 head on), how [seen] the eye is, and what an eye-wide step along the
+     * eye ([ux], [uy]) and an eye-high one down it ([vx], [vy]) are on the picture.
+     */
+    private class Eye(
+        val x: Float, val y: Float, val dx: Float, val dy: Float, val seed: Int,
+        val far: Float, val swell: Float, val end: Float, val seen: Float,
+        val ux: Float, val uy: Float, val vx: Float, val vy: Float,
+    )
+
+    /**
+     * How a head is turned: where its right, its down and its front point on the picture ([x], [y]) and towards
+     * the viewer ([z]). As HeadPose: first left and right, then up and down, then tilted.
+     */
+    private class Turn(yaw: Float, pitch: Float, roll: Float) {
+        private val cy = cos(yaw)
+        private val sy = sin(yaw)
+        private val cp = cos(pitch)
+        private val sp = sin(pitch)
+        private val cr = cos(roll)
+        private val sr = sin(roll)
+
+        private fun level(a: Float, b: Float, c: Float) = a * cy + c * sy
+        private fun down(a: Float, b: Float, c: Float) = b * cp - (c * cy - a * sy) * sp
+
+        /** Where [a] to the right, [b] down and [c] in front of the head go. */
+        fun x(a: Float, b: Float, c: Float): Float = level(a, b, c) * cr - down(a, b, c) * sr
+        fun y(a: Float, b: Float, c: Float): Float = level(a, b, c) * sr + down(a, b, c) * cr
+        fun z(a: Float, b: Float, c: Float): Float = b * sp + (c * cy - a * sy) * cp
+    }
 
     private fun layers(eyes: Eyes, track: Int, ms: Long, w: Float, h: Float, power: Float): List<LightShape> {
         val unit = eyes.size * h * UNIT
@@ -77,38 +110,58 @@ class EyeLightShapes(private val light: EyeLight) {
         val shiftY = (light.offsetX * ey + light.offsetY * ex) * unit
         val midX = (ax + bx) / 2
         val midY = (ay + by) / 2
-        // How far the head is turned: the nose off the middle of the face.
+        // How the head is turned; roughly, by the nose off the middle of the face, where that is all there is.
         val noseX = eyes.nx * w - midX
         val noseY = eyes.ny * h - midY
-        val yaw = ((noseX * ex + noseY * ey) / unit).coerceIn(-1f, 1f)
-        val pitch = ((-noseX * ey + noseY * ex) / unit - NOSE_DOWN).coerceIn(-0.6f, 0.6f)
-        val base = light.angle * RAD + if (light.followHead) roll else 0f
+        val pose = eyes.pose ?: HeadPose(
+            yaw = asin(((noseX * ex + noseY * ey) / unit / NOSE_OUT).coerceIn(-0.9f, 0.9f)) / RAD,
+            pitch = asin(((NOSE_DOWN - (-noseX * ey + noseY * ex) / unit) / NOSE_OUT).coerceIn(-0.6f, 0.6f)) / RAD,
+            roll = roll / RAD,
+        )
+        val head = Turn(pose.yaw * RAD, pose.pitch * RAD, pose.roll * RAD)
+        val much = light.turn.coerceIn(0f, EyeLight.TURN_MAX)
+        val aim = if (!light.followHead) {
+            Turn(0f, 0f, 0f)
+        } else {
+            Turn((pose.yaw * much).coerceIn(-85f, 85f) * RAD, (pose.pitch * much).coerceIn(-75f, 75f) * RAD, pose.roll * RAD)
+        }
+        val base = light.angle * RAD
+        // The light goes forward too, not only along the picture: this far from straight at the viewer.
+        val out = light.kind.out * RAD
 
         fun eye(x: Float, y: Float, side: Int): Eye {
             // Each eye's direction leans away from the other eye.
-            val away = ((x - midX) * -sin(base) + (y - midY) * cos(base)) / (unit * 0.3f)
-            val angle = base + light.spread.coerceIn(0f, EyeLight.SPREAD_MAX) * RAD / 2 * away.coerceIn(-1f, 1f)
-            var dx = cos(angle)
-            var dy = sin(angle)
-            if (light.followHead) {
-                dx += TURN * yaw * ex - NOD * pitch * ey
-                dy += TURN * yaw * ey + NOD * pitch * ex
-                val n = hypot(dx, dy)
-                if (n > 0.05f) {
-                    dx /= n
-                    dy /= n
-                } else {
-                    dx = cos(angle)
-                    dy = sin(angle)
-                }
-            }
-            return Eye(x + shiftX, y + shiftY, dx, dy, track * 64 + side)
+            val at = if (side == 0) -0.5f else 0.5f
+            val angle = base + light.spread.coerceIn(0f, EyeLight.SPREAD_MAX) * RAD / 2 * (at * -sin(base) / 0.3f).coerceIn(-1f, 1f)
+            val a = cos(angle) * sin(out)
+            val b = sin(angle) * sin(out)
+            val c = cos(out)
+            val dx = aim.x(a, b, c)
+            val dy = aim.y(a, b, c)
+            val along = hypot(dx, dy)
+            val off = atan2(along, aim.z(a, b, c))
+            // The eyes are not on a flat face: each looks a little away from the other.
+            val bend = if (side == 0) -EYE_BEND else EYE_BEND
+            val open = (if (side == 0) pose.leftOpen else pose.rightOpen).coerceIn(0.12f, 1.35f)
+            return Eye(
+                x = x + shiftX, y = y + shiftY,
+                // Straight at the viewer it goes nowhere on the picture: it is as long as nothing then.
+                dx = if (along > 1e-4f) dx / along else cos(angle), dy = if (along > 1e-4f) dy / along else sin(angle),
+                seed = track * 64 + side,
+                far = along / sin(out),
+                swell = if (off < out) exp(SWELL * (1f - off / out)) else exp(-THIN * (off - out) / (PI.toFloat() / 2 - out)),
+                end = cos(off).coerceAtLeast(0.12f),
+                // The far eye of a head turned away goes behind the nose.
+                seen = smooth((head.z(sin(bend), 0f, cos(bend)) - 0.12f) / 0.25f),
+                ux = head.x(cos(bend), 0f, -sin(bend)) / cos(bend), uy = head.y(cos(bend), 0f, -sin(bend)) / cos(bend),
+                vx = head.x(0f, 1f, 0f) * open, vy = head.y(0f, 1f, 0f) * open,
+            )
         }
 
         val lit = listOfNotNull(
             if (light.eyes == EyeSide.RIGHT) null else eye(ax, ay, 0),
             if (light.eyes == EyeSide.LEFT) null else eye(bx, by, 1),
-        )
+        ).filter { it.seen > 0.01f }
         val time = ms / 1000f * light.speed.coerceIn(EyeLight.SPEED_MIN, EyeLight.SPEED_MAX)
         val steady = 1f - light.flicker.coerceIn(0f, 1f) * 0.6f * noise(time * 11f, track * 7 + 3)
         val bright = light.strength.coerceIn(0f, 1f) * steady * sqrt(power)
@@ -135,20 +188,31 @@ class EyeLightShapes(private val light: EyeLight) {
                 bodyBlur += thick * (open - 1f) * 0.07f
                 heartBlur += thick * (open - 1f) * 0.05f
                 for (e in lit) {
-                    val far = reach * diagonal * power
-                    val end = thick * (1f + (open - 1f) * min(1f, far / (diagonal * 0.6f)))
+                    // One that reaches out of the frame still does when it comes nearly at the viewer; a short one is seen shorter.
+                    val far = reach * diagonal * power * min(e.far / (1f - 0.7f * reach), max(1f, e.far))
+                    val start = thick * e.seen
+                    val end = start * (1f + (open - 1f) * min(1f, reach * power / 0.6f)) * e.swell
                     // No further than what shows: past the frame nothing is seen.
                     val length = min(far, leaves(e, w, h, end * 2f + haloBlur * 3f))
-                    val last = thick + (end - thick) * (length / far.coerceAtLeast(1f))
-                    beam(halo, e, length, thick * (1f + glow * 0.9f), last * (1f + glow * 0.6f))
-                    beam(body, e, length, thick, last)
-                    beam(heart, e, length, thick * 0.5f, last * 0.55f)
+                    val last = start + (end - start) * (length / far.coerceAtLeast(1f))
+                    beam(halo, e, length, start * (1f + glow * 0.9f), last * (1f + glow * 0.6f))
+                    beam(body, e, length, start, last)
+                    beam(heart, e, length, start * 0.5f, last * 0.55f)
+                    if (e.end > 0.2f) {
+                        // Its end, which comes at the viewer: a round seen from the side.
+                        val ex1 = e.x + e.dx * length
+                        val ey1 = e.y + e.dy * length
+                        val to = atan2(e.dy, e.dx)
+                        blob(halo, ex1, ey1, last * (1f + glow * 0.6f) * e.end, last * (1f + glow * 0.6f), to)
+                        blob(body, ex1, ey1, last * e.end, last, to)
+                        blob(heart, ex1, ey1, last * 0.55f * e.end, last * 0.55f, to)
+                    }
                     // Brighter knots running along it.
                     val knots = (light.flicker.coerceIn(0f, 1f) * 4f).roundToInt()
                     for (k in 0 until knots) {
                         val p = fraction(time * 1.6f + k / knots.toFloat() + hash(e.seed, 5, 0))
                         val at = p * length
-                        val r = (thick + (last - thick) * p) * 0.75f
+                        val r = (start + (last - start) * p) * 0.75f
                         blob(heart, e.x + e.dx * at, e.y + e.dy * at, r * 2.2f, r, atan2(e.dy, e.dx))
                     }
                 }
@@ -158,9 +222,9 @@ class EyeLightShapes(private val light: EyeLight) {
                 // A new bolt several times a second.
                 val shape = floor(time * 12f).toInt()
                 for (e in lit) {
-                    val far = reach * diagonal * power
+                    val far = reach * diagonal * power * e.far.coerceIn(0.15f, 1.5f)
                     val length = min(far, leaves(e, w, h, unit * 0.8f + haloBlur * 3f))
-                    bolt(e, length, unit, thick * 0.6f, shape, glow, halo, body, heart)
+                    bolt(e, length, unit, thick * 0.6f * e.seen, shape, glow, halo, body, heart)
                 }
             }
 
@@ -168,14 +232,15 @@ class EyeLightShapes(private val light: EyeLight) {
                 haloBlur = glow * unit * 0.2f + unit * 0.03f
                 bodyBlur = unit * 0.035f
                 heartBlur = unit * 0.03f
-                for (e in lit) flames(e, unit, time, reach, power, glow, halo, body, middle, heart)
+                for (e in lit) flames(e, unit * e.seen, time, reach, power, glow, halo, body, middle, heart)
             }
 
             EyeLightKind.GLOW -> {
                 // A thin streak across each eye, as a lens draws of a strong light.
                 haloBlur = glow * unit * 0.24f + unit * 0.02f
                 for (e in lit) {
-                    val long = unit * (0.5f + 0.5f * light.width) * steady
+                    // Widest as the eye looks into the lens.
+                    val long = unit * (0.5f + 0.5f * light.width) * steady * e.seen * (0.45f + 0.55f * max(0f, head.z(0f, 0f, 1f)))
                     val thin = unit * 0.022f * sqrt(light.width.coerceAtLeast(0.1f))
                     ray(body, e.x, e.y, long, thin * 1.6f, roll)
                     ray(heart, e.x, e.y, long * 0.75f, thin, roll)
@@ -188,10 +253,10 @@ class EyeLightShapes(private val light: EyeLight) {
         val large = light.eyeSize.coerceIn(0f, EyeLight.EYE_SIZE_MAX)
         if (large > 0f) {
             for (e in lit) {
-                val r = unit * 0.21f * large
-                if (glow > 0f) blob(halo, e.x, e.y, r * 1.35f, r * 0.9f, roll)
-                lens(body, e.x, e.y, r * 1.12f, r * 0.62f, roll)
-                lens(heart, e.x, e.y, r * 0.92f, r * 0.44f, roll)
+                val r = unit * 0.21f * large * e.seen
+                if (glow > 0f) lens(halo, e, r * 1.35f, r * 0.9f, round = true)
+                lens(body, e, r * 1.12f, r * 0.62f)
+                lens(heart, e, r * 0.92f, r * 0.44f)
             }
         }
 
@@ -199,7 +264,7 @@ class EyeLightShapes(private val light: EyeLight) {
         val sparks = Contours()
         if (light.particles != EyeParticles.NONE) {
             for (e in lit) {
-                val far = (if (light.kind == EyeLightKind.FLAMES || light.kind == EyeLightKind.GLOW) unit * (1.5f + 4f * reach) else max(reach * diagonal, unit * 1.5f)) * power
+                val far = (if (light.kind == EyeLightKind.FLAMES || light.kind == EyeLightKind.GLOW) unit * (1.5f + 4f * reach) else max(reach * diagonal, unit * 1.5f)) * power * e.far.coerceIn(0.15f, 1.5f)
                 particles(e, unit, time, min(far, leaves(e, w, h, unit)), roll, sparks, sparksHalo)
             }
         }
@@ -262,6 +327,9 @@ class EyeLightShapes(private val light: EyeLight) {
     /** A bolt from [e] and its branches, for its three layers. */
     private fun bolt(e: Eye, length: Float, unit: Float, half: Float, shape: Int, glow: Float, halo: Contours, body: Contours, heart: Contours) {
         val wild = light.chaos.coerceIn(0f, 1f)
+        // Thinner the further it goes; less so as it comes at the viewer.
+        val last = (0.4f * e.swell).coerceAtMost(1.2f)
+        fun thins(p: Float) = 1f + (last - 1f) * p
         fun draw(x: Float, y: Float, dx: Float, dy: Float, long: Float, thick: Float, seed: Int): FloatArray {
             val n = (long / (unit * 0.3f)).roundToInt().coerceIn(3, 24)
             val sway = min(unit * (0.06f + 0.5f * wild), long * 0.35f)
@@ -279,13 +347,13 @@ class EyeLightShapes(private val light: EyeLight) {
             var from = 0
             while (from < n) {
                 val to = min(from + 2, n)
-                val t = thick * (1f - 0.6f * from / n) * (1.4f + glow * 1.6f)
+                val t = thick * thins(from / n.toFloat()) * (1.4f + glow * 1.6f)
                 stroke(halo, path[2 * from], path[2 * from + 1], path[2 * to], path[2 * to + 1], t, t)
                 from = to
             }
             for (i in 0 until n) {
-                val t0 = thick * (1f - 0.6f * i / n)
-                val t1 = thick * (1f - 0.6f * (i + 1) / n)
+                val t0 = thick * thins(i / n.toFloat())
+                val t1 = thick * thins((i + 1) / n.toFloat())
                 val x0 = path[2 * i]
                 val y0 = path[2 * i + 1]
                 val x1 = path[2 * i + 2]
@@ -330,7 +398,8 @@ class EyeLightShapes(private val light: EyeLight) {
         halo: Contours, body: Contours, middle: Contours, heart: Contours,
     ) {
         val wild = light.chaos.coerceIn(0f, 1f)
-        val far = unit * (0.35f + 3.4f * reach) * power
+        // Fire keeps some height however it is looked at.
+        val far = unit * (0.35f + 3.4f * reach) * power * e.far.coerceIn(0.45f, 1.2f)
         val count = 12 + (wild * 8f).roundToInt()
         for (i in 0 until count) {
             val turn = time * (1.15f + 0.5f * hash(e.seed, i, 1)) + i / count.toFloat() + hash(e.seed, i, 2)
@@ -431,18 +500,17 @@ class EyeLightShapes(private val light: EyeLight) {
         to.add(points)
     }
 
-    /** The shape of an open eye: two arcs that meet at its corners. */
-    private fun lens(to: Contours, x: Float, y: Float, a: Float, b: Float, turn: Float) {
-        val c = cos(turn)
-        val s = sin(turn)
+    /** The shape of [e] itself, [a] by [b] on a face that looks straight: two arcs that meet at its corners, or an ellipse ([round]). */
+    private fun lens(to: Contours, e: Eye, a: Float, b: Float, round: Boolean = false) {
         val points = FloatArray(4 * LENS)
         for (i in 0 until 2 * LENS) {
             val upper = i < LENS
-            val t = if (upper) -1f + 2f * i / LENS else 1f - 2f * (i - LENS) / LENS
+            val turn = PI.toFloat() * i / LENS
+            val t = if (round) -cos(turn) else if (upper) -1f + 2f * i / LENS else 1f - 2f * (i - LENS) / LENS
             val px = a * t
-            val py = b * (1f - t * t) * if (upper) -1f else 1f
-            points[2 * i] = x + px * c - py * s
-            points[2 * i + 1] = y + px * s + py * c
+            val py = b * if (round) -sin(turn) else (1f - t * t) * if (upper) -1f else 1f
+            points[2 * i] = e.x + px * e.ux + py * e.vx
+            points[2 * i + 1] = e.y + px * e.uy + py * e.vy
         }
         to.add(points)
     }
@@ -474,9 +542,28 @@ class EyeLightShapes(private val light: EyeLight) {
         /** How far below the eyes' line the nose is on a face that looks straight, in eye units. */
         private const val NOSE_DOWN = 0.62f
 
-        /** How much the light leans as the head turns, and nods. */
-        private const val TURN = 1.5f
-        private const val NOD = 0.8f
+        /** How far its tip is in front of the eyes, in eye units. */
+        private const val NOSE_OUT = 0.605f
+
+        /** How far each eye looks away from the other, a face not being flat. */
+        private const val EYE_BEND = 0.3f
+
+        /** How much thicker the end of the light gets as it comes straight at the viewer, and thinner as it goes away (exponents). */
+        private const val SWELL = 1.15f
+        private const val THIN = 0.5f
+
+        /** How far from straight at the viewer a light goes on a face that looks straight, in degrees. */
+        private val EyeLightKind.out: Float
+            get() = when (this) {
+                // Forward, as a look does: it swings with the head.
+                EyeLightKind.LASER -> 25f
+                EyeLightKind.LIGHTNING -> 45f
+                // Fire goes up more than out.
+                EyeLightKind.FLAMES -> 65f
+                EyeLightKind.GLOW -> 45f
+            }
+
+        private fun smooth(t: Float): Float = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 
         private const val RAD = (PI / 180).toFloat()
 

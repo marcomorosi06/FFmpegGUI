@@ -193,15 +193,20 @@ IPTC Digital Source Type, two identifiers (the AI marks of exported files)
                                                    parakeet/CC-BY-4.0.txt
 YuNet 2023mar, by Wei Wu, Hanyang Peng and Shiqi Yu (OpenCV Zoo,
   face_detection_yunet_2023mar.onnx, unchanged): finds the faces to cover
-  in photos and videos, and the eyes to light in videos; the only AI model
-  inside the app
+  in photos and videos, and the eyes to light in videos; inside the app
                                  MIT               yunet/LICENSE.txt
+MediaPipe Face Mesh, by Google (face_landmark.tflite of MediaPipe v0.10.21,
+  converted to ONNX by FFmpeg GUI, its weights unchanged; and a few points of
+  MediaPipe's average face, in the code): how a head is turned and how open
+  its eyes are, for the light from the eyes; inside the app
+                                 Apache-2.0        facemesh/LICENSE.txt,
+                                                   facemesh/NOTICE.txt
 
 
 Not part of the APK
 -------------------------------------------------------------------------
-The AI models are not in the app (except YuNet, above, a quarter of a
-megabyte): the user downloads them, under their own licences. The AI marks come first (imported before the models of the
+The AI models are not in the app (except YuNet and Face Mesh, above, a
+megabyte and a half together): the user downloads them, under their own licences. The AI marks come first (imported before the models of the
 dub and of the magic eraser, which need them; the others do not):
   AudioSeal, by Meta ....................... MIT        (ONNX by FFmpeg GUI, from
                                                        Meta's weights)

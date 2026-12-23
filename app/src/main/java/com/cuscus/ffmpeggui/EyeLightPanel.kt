@@ -146,7 +146,7 @@ internal enum class EyePreset(@StringRes val labelRes: Int, val light: EyeLight)
     /** This look on [old]: its eyes, when they are lit, and what was set for this clip stay. */
     fun on(old: EyeLight): EyeLight = light.copy(
         tracks = old.tracks, searchedFromMs = old.searchedFromMs, searchedToMs = old.searchedToMs,
-        eyes = old.eyes, offsetX = old.offsetX, offsetY = old.offsetY, smoothing = old.smoothing, followHead = old.followHead,
+        eyes = old.eyes, offsetX = old.offsetX, offsetY = old.offsetY, smoothing = old.smoothing, followHead = old.followHead, turn = old.turn,
         fromMs = old.fromMs, toMs = old.toMs, riseMs = old.riseMs,
     )
 }
@@ -430,6 +430,12 @@ private fun AimPage(light: EyeLight, enabled: Boolean, onChange: ((EyeLight) -> 
         onCheckedChange = { on -> onChange { it.copy(followHead = on) } },
         enabled = enabled,
     )
+    Appearing(light.followHead) {
+        PanelCard {
+            Percent(R.string.eyes_turn, light.turn, 0f..EyeLight.TURN_MAX, DEFAULT.turn, enabled) { v -> onChange { it.copy(turn = v) } }
+            PanelHint(stringResource(R.string.eyes_turn_hint))
+        }
+    }
     PanelCard {
         ConnectedChoice(
             options = listOf(EyeSide.LEFT, EyeSide.BOTH, EyeSide.RIGHT),

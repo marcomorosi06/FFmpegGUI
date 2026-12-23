@@ -39,6 +39,10 @@ Offline (always):
      from this repository's release of its tag, with the CC BY 4.0 legal code
      bundled as the lock pins it (assets/licenses/parakeet/).
 
+  8. The two models inside the app (faces/FaceModel.kt, faces/FaceMeshModel.kt)
+     are the files pinned there, and Face Mesh's what scripts/facemesh-onnx.lock
+     pins too, with its licence and notice bundled (assets/licenses/facemesh/).
+
 With --release-dir NAME=DIR (NAME edgetam, birefnet, bandit, bandit-int8, spleeter or markers; the folder an export
 script wrote, or a release downloaded): the files there are the pinned ones,
 and LICENSE, NOTICE, PROVENANCE and SHA256SUMS are there and agree; with the
@@ -85,6 +89,7 @@ MODEL_FILES = [
     "speech/SpeechModel.kt",
     "marking/MarkerModel.kt",
     "faces/FaceModel.kt",
+    "faces/FaceMeshModel.kt",
 ]
 
 problems = []
@@ -555,19 +560,23 @@ def check_record():
     ok("%d pinned hashes, all in docs/MODELS.md" % count)
 
 
-def check_yunet():
-    """The one model inside the app: the asset is the file the Kotlin object pins."""
-    source = read(os.path.join(APP, "faces", "FaceModel.kt"))
+def check_inside(name, kotlin, lock=None):
+    """A model inside the app: the asset is the file the Kotlin object pins, and the one [lock] does."""
+    source = read(os.path.join(APP, "faces", kotlin))
     asset = os.path.join(ROOT, "app", "src", "main", "assets", const(source, "ASSET") or "-")
     if not os.path.isfile(asset):
-        problem("faces/FaceModel.kt names an asset that is not there")
+        problem("faces/%s names an asset that is not there" % kotlin)
         return
-    if sha256(asset) != const(source, "SHA256"):
-        problem("the YuNet asset is not the file faces/FaceModel.kt pins")
-    elif os.path.getsize(asset) != int((re.search(r"const val SIZE = ([0-9_]+)L", source) or [None, "0"])[1].replace("_", "")):
-        problem("the YuNet asset is not the size faces/FaceModel.kt pins")
+    digest = const(source, "SHA256")
+    size = int((re.search(r"const val SIZE = ([0-9_]+)L", source) or [None, "0"])[1].replace("_", ""))
+    if sha256(asset) != digest:
+        problem("the %s asset is not the file faces/%s pins" % (name, kotlin))
+    elif os.path.getsize(asset) != size:
+        problem("the %s asset is not the size faces/%s pins" % (name, kotlin))
+    elif lock and (os.path.basename(asset), digest, size) != (lock["file"], lock["file_sha256"], int(lock["file_bytes"])):
+        problem("faces/%s does not pin what the lock of %s does" % (kotlin, name))
     else:
-        ok("YuNet bundled, as pinned")
+        ok("%s bundled, as pinned" % name)
 
 
 # -- 4. Retired folders ----------------------------------------------------------------
@@ -742,7 +751,10 @@ def main():
         check_bundled(name, locks[name], notices[name])
     check_markers_bundled(markers, markers_text)
     check_record()
-    check_yunet()
+    check_inside("YuNet", "FaceModel.kt")
+    facemesh = read_lock(os.path.join(ROOT, "scripts", "facemesh-onnx.lock"))
+    check_inside("Face Mesh", "FaceMeshModel.kt", facemesh)
+    check_bundled("facemesh", facemesh, load_script("export-facemesh.py").notice_of(facemesh))
     check_retired()
     for item in args.release_dir:
         name, _, folder = item.partition("=")

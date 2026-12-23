@@ -12,6 +12,7 @@ import android.util.Log
 import com.cuscus.ffmpeggui.core.faces.EyeScan
 import com.cuscus.ffmpeggui.core.faces.EyeTracker
 import com.cuscus.ffmpeggui.core.faces.FaceFinder
+import com.cuscus.ffmpeggui.core.faces.FaceMesh
 import com.cuscus.ffmpeggui.core.faces.FaceTracker
 import com.cuscus.ffmpeggui.core.image.Raster
 import com.cuscus.ffmpeggui.core.model.CoverArea
@@ -39,7 +40,8 @@ import kotlin.math.max
  * the looking: whole, and closer only where the faces are small).
  *
  * The model goes through the app's ModelGate like every other: loaded for a
- * search, alone in memory, let go of as soon as the search is done. Nothing
+ * search, alone in memory (with [FaceMeshModel] when eyes are looked for, which tells how
+ * their heads are turned), let go of as soon as the search is done. Nothing
  * is kept: no file, no cache of what was found; the areas go into the
  * picture's edit, and only there.
  */
@@ -51,11 +53,17 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
     /** The model in the app is not the one pinned: it is never run. */
     class Tampered : IOException("The face model does not match its pinned hash")
 
-    private class Loaded(val environment: OrtEnvironment, val options: OrtSession.SessionOptions, val session: OrtSession)
+    private class Loaded(val environment: OrtEnvironment, val options: OrtSession.SessionOptions, val session: OrtSession) {
+        fun close() {
+            runCatching { session.close() }
+            runCatching { options.close() }
+        }
+    }
 
     private val appContext = context.applicationContext
     private val slot = ModelSlot("Face finder") { release() }
     private var loaded: Loaded? = null
+    private var loadedMesh: Loaded? = null
 
     /** Threads the model runs on: two fewer than the cores, between two and four. */
     private val threads: Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 4)
@@ -139,7 +147,8 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
     /**
      * The eyes of the faces in the part [fromMs]..[toMs] of the video at [uri] ([width] x
      * [height], as shown), as tracks: its frames read in a row by FFmpeg (EyeScan), many a second, each
-     * looked at whole, and each face once more on its own (FaceFinder.closer), for a light has to sit on
+     * looked at whole, and each face more closely on its own (FaceMesh.look: where its eyes are and how its
+     * head is turned; or FaceFinder.closer, where no mesh fits), for a light has to sit on
      * the pupil, not near it; with them, when each frame shows, for the light to change with them.
      * [progress] hears the share done, on any thread.
      */
@@ -156,6 +165,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
                 val model = loaded ?: load().also { loaded = it }
                 val started = SystemClock.elapsedRealtime()
                 val detect = { input: FloatArray -> run(model, input) }
+                val closer = closer()
                 var before = emptyList<FaceFinder.Found>()
                 var closeMs: Long? = null
                 for ((from, to) in EyeScan.parts(fromMs, toMs, step, size)) {
@@ -167,7 +177,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
                             if (close) closeMs = ms
                             before = FaceFinder.findInFrame(frame, detect, close, cancelled = { !context.isActive })
                                 .sortedByDescending { it.area }.take(MOST_EYES)
-                                .map { FaceFinder.closer(frame, it, detect) }
+                                .map { closer(frame, it, detect) }
                             samples += FaceTracker.Sample(ms, before, frame.width, frame.height)
                             progress(((ms - fromMs).toFloat() / (toMs - fromMs).coerceAtLeast(1L)).coerceIn(0f, 1f))
                         }
@@ -193,12 +203,20 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
         slot.run {
             val model = loaded ?: load().also { loaded = it }
             val detect = { input: FloatArray -> run(model, input) }
+            val closer = closer()
             val found = FaceFinder.find(raster, detect, progress, cancelled = { !context.isActive })
                 .sortedByDescending { it.area }.take(MOST_EYES)
-                .map { FaceFinder.closer(raster, it, detect) }
+                .map { closer(raster, it, detect) }
             context.ensureActive()
             EyeTracker.still(found, raster.width, raster.height)
         }
+    }
+
+    /** The closer look at a face whose eyes are lit: by the mesh, or by the finder once more where no mesh fits. */
+    private fun closer(): (Raster, FaceFinder.Found, (FloatArray) -> Map<String, FloatArray>) -> FaceFinder.Found {
+        val model = loadedMesh ?: load(FaceMeshModel.ASSET, FaceMeshModel.SHA256, FaceMeshModel.SIZE).also { loadedMesh = it }
+        val mesh = { input: FloatArray -> runMesh(model, input) }
+        return { frame, face, detect -> FaceMesh.look(frame, face, mesh) ?: FaceFinder.closer(frame, face, detect) }
     }
 
     /** [frame]'s pixels; the bitmap is let go of. */
@@ -210,7 +228,7 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
         frame.recycle()
     }
 
-    /** Frees the model's memory now (it loads again when next needed). */
+    /** Frees the models' memory now (they load again when next needed). */
     fun unload() = slot.unload()
 
     private fun run(model: Loaded, input: FloatArray): Map<String, FloatArray> {
@@ -225,11 +243,24 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
         }
     }
 
-    private fun load(): Loaded {
-        val bytes = appContext.assets.open(FaceModel.ASSET).use { it.readBytes() }
+    private fun runMesh(model: Loaded, input: FloatArray): FaceMesh.Points {
+        val side = FaceMesh.SIDE.toLong()
+        return OnnxTensor.createTensor(model.environment, FloatBuffer.wrap(input), longArrayOf(1, 3, side, side)).use { tensor ->
+            model.session.run(mapOf(FaceMeshModel.INPUT to tensor)).use { result ->
+                fun numbers(name: String): FloatArray {
+                    val buffer = (result.get(name).get() as OnnxTensor).floatBuffer
+                    return FloatArray(buffer.remaining()).also { buffer.get(it) }
+                }
+                FaceMesh.Points(numbers(FaceMeshModel.POINTS), numbers(FaceMeshModel.SCORE).first())
+            }
+        }
+    }
+
+    private fun load(asset: String = FaceModel.ASSET, sha256: String = FaceModel.SHA256, size: Long = FaceModel.SIZE): Loaded {
+        val bytes = appContext.assets.open(asset).use { it.readBytes() }
         // The very file pinned, or nothing.
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
-        if (bytes.size.toLong() != FaceModel.SIZE || digest != FaceModel.SHA256) throw Tampered()
+        if (bytes.size.toLong() != size || digest != sha256) throw Tampered()
         val environment = OrtEnvironment.getEnvironment()
         val options = AiKernels.options(threads)
         try {
@@ -241,11 +272,10 @@ class FaceEngine(context: Context, private val frames: FfmpegFrameReader? = null
     }
 
     private fun release() {
-        loaded?.let { model ->
-            runCatching { model.session.close() }
-            runCatching { model.options.close() }
-        }
+        loaded?.close()
         loaded = null
+        loadedMesh?.close()
+        loadedMesh = null
     }
 
     /** The picture at its own size, or halved until its longer side is at most [MAX_SIDE]. */

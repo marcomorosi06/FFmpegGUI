@@ -2296,6 +2296,7 @@
     <string name="key_subject_private">Found on this phone. Nothing leaves it.</string>
     <string name="about_licence_isnet">IS-Net, by Xuebin Qin et al. (the precise cut-out model, downloaded by you)</string>
     <string name="about_licence_yunet">YuNet, by Wei Wu, Hanyang Peng and Shiqi Yu (finds the faces to cover and the eyes to light; inside the app)</string>
+    <string name="about_licence_facemesh">MediaPipe Face Mesh, by Google (how a head is turned, for the light from the eyes; inside the app), converted to ONNX by FFmpeg GUI</string>
     <string name="about_licence_u2net">U2-NetP, by Xuebin Qin et al. (the fast cut-out model, downloaded by you)</string>
     <string name="about_licence_rembg">rembg, by Daniel Gatis (the cut-out model\'s ONNX file)</string>
     <string name="speech_to_texts">Make them texts</string>
@@ -3336,6 +3337,8 @@
     <string name="eyes_length">Length</string>
     <string name="eyes_follow">Turns with the head</string>
     <string name="eyes_follow_hint">Off, it keeps its direction on the picture</string>
+    <string name="eyes_turn">How much it turns</string>
+    <string name="eyes_turn_hint">Higher, a small turn or nod of the head swings the light further.</string>
     <string name="eyes_side_left">Left</string>
     <string name="eyes_side_both">Both eyes</string>
     <string name="eyes_side_right">Right</string>

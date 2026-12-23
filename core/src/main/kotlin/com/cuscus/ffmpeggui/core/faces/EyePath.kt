@@ -5,6 +5,9 @@ import com.cuscus.ffmpeggui.core.model.EyeKey
 import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.EyeTrack
 import com.cuscus.ffmpeggui.core.model.FrameTimes
+import com.cuscus.ffmpeggui.core.model.HeadPose
+import kotlin.math.IEEErem
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
@@ -26,9 +29,11 @@ object EyeTracker {
     /** ...unless it goes on seeing it for this long: a face in profile, or half hidden. */
     private const val DOUBTFUL_MS = 1_000L
 
-    /** Whether the finds of [chain] are a face: told by how sure the finder was, or for how long. */
+    /** Whether the finds of [chain] are a face: told by how sure the finder was, or for how long, and by the mesh. */
     private fun isFace(chain: List<Pair<Sample, FaceFinder.Found>>, samples: List<Sample>): Boolean {
         if (chain.sumOf { it.second.score.toDouble() } / chain.size >= SURE) return true
+        // The mesh was asked too, and never saw a face there.
+        if (samples.any { s -> s.faces.any { it.head != null } } && chain.none { it.second.head != null }) return false
         val long = samples.last().ms - samples.first().ms
         if (long < 2 * DOUBTFUL_MS) return true
         return chain.size * long / samples.size >= DOUBTFUL_MS
@@ -52,7 +57,9 @@ object EyeTracker {
         if (m.size < 6 || width <= 0 || height <= 0) return null
         fun x(i: Int) = (m[2 * i] / width).toFloat()
         fun y(i: Int) = (m[2 * i + 1] / height).toFloat()
-        return EyeKey(ms, x(0), y(0), x(1), y(1), x(2), y(2), (sqrt(face.area.coerceAtLeast(0.0)) / height).toFloat())
+        // How large the face is: by how far apart its eyes really are, when that is known. Its box changes as it turns.
+        val size = face.head?.let { it.across / EyeLightShapes.UNIT } ?: sqrt(face.area.coerceAtLeast(0.0))
+        return EyeKey(ms, x(0), y(0), x(1), y(1), x(2), y(2), (size / height).toFloat(), face.head?.pose)
     }
 
     /**
@@ -65,7 +72,7 @@ object EyeTracker {
             val first = track.keys.first()
             val wasOff = off.any { path ->
                 path.at(first.ms)?.let { e ->
-                    kotlin.math.abs(e.lx - first.lx) < first.size * SAME && kotlin.math.abs(e.ly - first.ly) < first.size * SAME
+                    abs(e.lx - first.lx) < first.size * SAME && abs(e.ly - first.ly) < first.size * SAME
                 } == true
             }
             track.copy(on = !wasOff)
@@ -77,7 +84,7 @@ object EyeTracker {
     private const val SAME = 0.4f
 }
 
-/** Where a pair of eyes is at one moment (see EyeKey), and how [visible] its light is, 0..1. */
+/** Where a pair of eyes is at one moment and how its head is turned (see EyeKey), and how [visible] its light is, 0..1. */
 class Eyes(
     val lx: Float,
     val ly: Float,
@@ -87,6 +94,7 @@ class Eyes(
     val ny: Float,
     val size: Float,
     val visible: Float,
+    val pose: HeadPose? = null,
 )
 
 /**
@@ -97,13 +105,17 @@ class Eyes(
  * when they are a tremble apart, hardly at all when the head really moved (see
  * [calmed]). Between two finds it goes along a smooth curve through both, so
  * at a frame that was not looked at the light is where the eyes are, not on the straight
- * line. Where the eyes were not found for a while the light goes out rather than guess.
+ * line. How the head is turned goes the same way, by itself: a head nods with its eyes almost
+ * still. Where the eyes were not found for a while the light goes out rather than guess.
  */
 class EyePath(track: EyeTrack, smoothing: Float) {
     private val fixed = track.fixed
 
-    /** Runs of finds with no long gap: the times, then the seven values of each and how fast each changes there, per ms. */
-    private class Run(val ms: LongArray, val values: Array<FloatArray>, val slopes: Array<FloatArray>)
+    /**
+     * Runs of finds with no long gap: the times, then the values of each and how fast each changes there, per ms.
+     * [posed]: how the head is turned is known.
+     */
+    private class Run(val ms: LongArray, val values: Array<FloatArray>, val slopes: Array<FloatArray>, val posed: Boolean)
 
     private val runs: List<Run>
 
@@ -116,9 +128,10 @@ class EyePath(track: EyeTrack, smoothing: Float) {
         val amount = smoothing.coerceIn(0f, 1f)
         runs = split.map { keys ->
             val ms = LongArray(keys.size) { keys[it].ms }
-            val raw = Array(VALUES) { v -> FloatArray(keys.size) { value(keys[it], v) } }
+            val turns = turns(ms, keys)
+            val raw = Array(VALUES) { v -> if (v < PLACES) FloatArray(keys.size) { value(keys[it], v) } else turns?.get(v - PLACES) ?: FloatArray(keys.size) }
             val values = if (amount < 0.01f || keys.size < 4) raw else calmed(ms, raw, amount.toDouble())
-            Run(ms, values, Array(VALUES) { slopes(ms, values[it]) })
+            Run(ms, values, Array(VALUES) { slopes(ms, values[it]) }, turns != null)
         }
     }
 
@@ -152,7 +165,34 @@ class EyePath(track: EyeTrack, smoothing: Float) {
             val w = 1f - u
             return (1f + 2f * u) * w * w * p[a] + u * w * w * span * m[a] + u * u * (3f - 2f * u) * p[b] - u * u * w * span * m[b]
         }
-        return Eyes(v(0), v(1), v(2), v(3), v(4), v(5), v(6), visible)
+        val pose = if (run.posed) HeadPose(v(7), v(8), v(9), v(10).coerceAtLeast(0f), v(11).coerceAtLeast(0f)) else null
+        return Eyes(v(0), v(1), v(2), v(3), v(4), v(5), v(6), visible, pose)
+    }
+
+    /**
+     * How the head is turned at each of [keys], five values, the roll going on past half a turn rather than
+     * jumping. Where it was not found, on the line between the finds around; null when it never was.
+     */
+    private fun turns(ms: LongArray, keys: List<EyeKey>): Array<FloatArray>? {
+        val known = keys.indices.filter { keys[it].pose != null }
+        if (known.isEmpty()) return null
+        val out = Array(VALUES - PLACES) { FloatArray(keys.size) }
+        var roll = 0f
+        for ((n, i) in known.withIndex()) {
+            val p = keys[i].pose!!
+            roll = if (n == 0) p.roll else roll + (p.roll - roll).IEEErem(360f)
+            floatArrayOf(p.yaw, p.pitch, roll, p.leftOpen, p.rightOpen).forEachIndexed { v, it -> out[v][i] = it }
+        }
+        var next = 0
+        for (i in keys.indices) {
+            while (next < known.size && known[next] < i) next++
+            if (next < known.size && known[next] == i) continue
+            val before = known.getOrNull(next - 1) ?: known[next]
+            val after = known.getOrNull(next) ?: before
+            val u = if (after == before) 0f else (ms[i] - ms[before]).toFloat() / (ms[after] - ms[before])
+            for (v in out) v[i] = v[before] + (v[after] - v[before]) * u
+        }
+        return out
     }
 
     private fun value(k: EyeKey, i: Int): Float = when (i) {
@@ -188,7 +228,8 @@ class EyePath(track: EyeTrack, smoothing: Float) {
      * those around it, weighted by a bell [amount] wide: the two apart by [TREMBLE] of
      * the face (more with more smoothing) or less, it is a tremble and the parabola is right;
      * further, the head moved in a way no parabola follows and the find is right; between the
-     * two, some of each. One share for the whole pair, or its parts would come apart.
+     * two, some of each. One share for the whole pair, or its parts would come apart; another for how
+     * the head is turned ([TREMBLE_TURN]) and another for how open the eyes are, which shut in no time.
      */
     private fun calmed(ms: LongArray, raw: Array<FloatArray>, amount: Double): Array<FloatArray> {
         val out = Array(VALUES) { FloatArray(ms.size) }
@@ -224,15 +265,20 @@ class EyePath(track: EyeTrack, smoothing: Float) {
             // How far apart, the eyes' middles, in face sizes (heights count as widths do: near enough for a threshold).
             val size = max(raw[6][i].toDouble(), 1e-3)
             val off = hypot((fit[0] + fit[2]) / 2 - (raw[0][i] + raw[2][i]) / 2, (fit[1] + fit[3]) / 2 - (raw[1][i] + raw[3][i]) / 2) / size
-            val tremble = TREMBLE * (0.4 + 2 * amount)
-            val share = 1.0 / (1.0 + (off / tremble).pow(4))
-            for (v in 0 until VALUES) out[v][i] = (raw[v][i] + (fit[v] - raw[v][i]) * share).toFloat()
+            fun share(off: Double, tremble: Double) = 1.0 / (1.0 + (off / tremble).pow(4))
+            val much = 0.4 + 2 * amount
+            val place = share(off, TREMBLE * much)
+            val turn = share(maxOf(abs(fit[7] - raw[7][i]), abs(fit[8] - raw[8][i]), abs(fit[9] - raw[9][i])), TREMBLE_TURN * much)
+            val open = share(max(abs(fit[10] - raw[10][i]), abs(fit[11] - raw[11][i])), TREMBLE_OPEN * much)
+            for (v in 0 until VALUES) out[v][i] = (raw[v][i] + (fit[v] - raw[v][i]) * if (v < PLACES) place else if (v < 10) turn else open).toFloat()
         }
         return out
     }
 
     companion object {
-        private const val VALUES = 7
+        /** The values of a find: seven of where it is, then how the head is turned. */
+        private const val PLACES = 7
+        private const val VALUES = PLACES + 5
 
         /** Longest time the eyes may go unfound with the light still on. */
         const val GAP_MS = 500L
@@ -245,5 +291,9 @@ class EyePath(track: EyeTrack, smoothing: Float) {
 
         /** How far the finder's points stray on a face that is still, in face sizes. */
         private const val TREMBLE = 0.012
+
+        /** How far, in degrees, the turn of a head that is still strays, and how far the opening of its eyes. */
+        private const val TREMBLE_TURN = 2.0
+        private const val TREMBLE_OPEN = 0.08
     }
 }

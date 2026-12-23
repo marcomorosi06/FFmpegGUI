@@ -15,10 +15,11 @@ drift apart.
 
 ## How the app gets a model
 
-- **One is in the app: YuNet**, the face finder, a quarter of a megabyte
-  (below). Covering faces must work at once and offline, without a download
-  that would tell anyone what the user is about to do; it is checked against
-  its pin before every load, as the others are when imported. The APK holds
+- **Two are in the app: YuNet**, the face finder, a quarter of a megabyte,
+  **and Face Mesh**, which tells how a head is turned, 1.2 MB (below). Covering
+  faces and lighting eyes must work at once and offline, without a download
+  that would tell anyone what the user is about to do; they are checked against
+  their pins before every load, as the others are when imported. The APK holds
   no other model weights (only Parakeet's token list, a small text file: see
   below). FFmpeg GUI has no internet permission at all: it cannot download
   anything.
@@ -29,7 +30,8 @@ drift apart.
   not match is refused. "Check again" in the settings re-reads every file.
 - **Two kinds of file.** Most are published by their makers or by a known
   converter (rembg, sherpa-onnx, Xenova, Carve): the app only points to them.
-  Four are converted to ONNX **by this project** and served from its own
+  Five are converted to ONNX **by this project**. Face Mesh is inside the app,
+  its licence and notice with it; four are served from its own
   releases, because their makers publish them for PyTorch or TensorFlow only,
   or in a form a phone cannot run: EdgeTAM, BiRefNet-lite, Bandit v2 and
   Spleeter's five stems. For those the project is a distributor, and keeps
@@ -47,6 +49,7 @@ drift apart.
 | Feature | Model | Made by | Licence of the model | ONNX file by | Served from |
 |---|---|---|---|---|---|
 | Faces covered (photos and videos), eyes lit (videos) | YuNet 2023mar | Wei Wu, Hanyang Peng, Shiqi Yu (OpenCV Zoo) | MIT | OpenCV Zoo | **inside the app** (OpenCV Zoo's file, unchanged) |
+| How a head is turned, for the light from the eyes | MediaPipe Face Mesh (192 x 192) | Google | Apache 2.0 | **this project** (weights unchanged) | **inside the app** |
 | Subtitles from speech | Parakeet TDT 0.6B v3 | NVIDIA | CC BY 4.0 | sherpa-onnx (int8) | **this repository's releases** (sherpa-onnx's files, unchanged) |
 | Cut-out, Fast | U2-NetP | Xuebin Qin et al. | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
 | Cut-out, Precise | IS-Net (general use) | Xuebin Qin et al. (DIS) | Apache 2.0 | rembg (MIT) | rembg's GitHub releases |
@@ -498,6 +501,40 @@ unchanged as `assets/models/yunet/face_detection_yunet_2023mar.onnx`:
   that finds small faces well. InsightFace's SCRFD and RetinaFace weights are
   for non-commercial research only, and Ultralytics' YOLO models are under
   AGPL-3.0 with all trained weights: both left out (below).
+
+## Face Mesh (how a head is turned, for the light from the eyes): inside the app
+
+By Google, part of MediaPipe under Apache 2.0
+(https://github.com/google-ai-edge/mediapipe, release v0.10.21, commit
+`cad7f3ab99ebf175947e40c5252c642612aae927`). 468 points on a face, with their
+depth, from 192 x 192 pixels; the app reads from them the head's turn, the
+middles of the eyes and how open they are (`core/faces/FaceMesh.kt`), and keeps
+only those numbers. It does not tell who anyone is. In the APK as
+`assets/models/facemesh/face_mesh_192.onnx`:
+
+- `face_mesh_192.onnx` `5cf707b7e362936ee588e6358ca962e6ad742ef772f3401a68146d3a6fcdac46` (1,237,374 bytes);
+  `app/.../faces/FaceMeshModel.kt` pins it and `FaceEngine` refuses to load a
+  file that does not match.
+- **Made from** `face_landmark.tflite`
+  `1055cb9d4a9ca8b8c688902a3a5194311138ba256bcc94e336d8373a5f30c814`, the file inside
+  Google's own Python package of that release (the wheel is pinned in
+  `scripts/facemesh-onnx.lock`), the same that MediaPipe's repository pins in
+  `third_party/external_files.bzl`.
+- **What the conversion does** (`scripts/export-facemesh.py`): it writes each of
+  the file's operations as the ONNX one that does the same, channels first, and
+  keeps the weights as the half floats they are. With `--check` the two are
+  asked the same 12 inputs: their answers differ by less than 0.001 of a pixel.
+- Its licence, byte for byte MediaPipe's, and the notice of what was done:
+  `assets/licenses/facemesh/LICENSE.txt` and `NOTICE.txt`, also inside the
+  ONNX file. The places of 29 points of MediaPipe's average face
+  (`canonical_face_model.obj`, same commit and licence) are in the code.
+- Trained by Google on its own set of photos taken with phones; the set is
+  not published.
+- Why this one: YuNet's five points say where a face is, but hardly move when it
+  looks up or down (measured: 18 degrees off on average, against 3). The
+  other small models that tell it (InsightFace's 2d106 and 1k3d68, 3DDFA's
+  data) are for non-commercial research only. MediaPipe's larger version, with
+  irises, uses operations ONNX Runtime does not have.
 - The model only says where faces are. The cover itself is plain picture
   filters (blur, blocks, fill), so the file is not marked as made with AI
   (see ARCHITECTURE.md, Parts covered, and faces).
@@ -637,6 +674,9 @@ git clone https://github.com/kwatcharasupat/bandit-v2 && git -C bandit-v2 checko
 venv/bin/python -I scripts/export-bandit.py --bandit bandit-v2 --checkpoint checkpoint-multi.ckpt --licence CC-BY-SA-4.0.txt --out out-bandit
 venv/bin/python -I scripts/export-spleeter.py --checkpoint 5stems --two-stems 2stems --sherpa sherpa-onnx-spleeter-2stems --licence spleeter/LICENSE --out out-spleeter
 python3 scripts/check-model-pins.py --release-dir bandit=out-bandit --release-dir spleeter=out-spleeter
+# Face Mesh (the wheel and MediaPipe's LICENSE as the lock says; --check needs ai-edge-litert too):
+unzip mediapipe-0.10.21-*.whl mediapipe/modules/face_landmark/face_landmark.tflite -d mediapipe-wheel
+venv/bin/python -I scripts/export-facemesh.py --weights mediapipe-wheel/mediapipe/modules/face_landmark/face_landmark.tflite --licence LICENSE --out out-facemesh
 # The AI marks (needs espeak-ng and ffmpeg; the upstream files as the lock and ai-markers.yml say):
 venv/bin/python -I scripts/export-ai-markers.py --generator generator_base.pth --detector detector_base.pth \
   --encoder encoder_Q.onnx --decoder decoder_Q.onnx --audioseal-licence LICENSE-audioseal --trustmark trustmark \

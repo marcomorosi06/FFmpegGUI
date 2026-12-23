@@ -17,6 +17,7 @@ import com.cuscus.ffmpeggui.core.model.FaceKey
 import com.cuscus.ffmpeggui.core.model.EyeKey
 import com.cuscus.ffmpeggui.core.model.EyeLight
 import com.cuscus.ffmpeggui.core.model.EyeTrack
+import com.cuscus.ffmpeggui.core.model.HeadPose
 import com.cuscus.ffmpeggui.core.model.FrameTimes
 import com.cuscus.ffmpeggui.core.model.FaceTrack
 import com.cuscus.ffmpeggui.core.model.VideoFaces
@@ -294,6 +295,7 @@ object ModelJson {
         put("particles", l.particles)
         put("particleAmount", l.particleAmount)
         put("followHead", l.followHead)
+        put("turn", l.turn)
         put("smoothing", l.smoothing)
         put("offsetX", l.offsetX)
         put("offsetY", l.offsetY)
@@ -310,7 +312,9 @@ object ModelJson {
                 put("on", t.on)
                 put("fixed", t.fixed)
                 putList("keys", t.keys) { k ->
-                    Json.of("${k.ms} " + listOf(k.lx, k.ly, k.rx, k.ry, k.nx, k.ny, k.size).joinToString(" ") { String.format(java.util.Locale.ROOT, "%.5f", it) })
+                    val place = listOf(k.lx, k.ly, k.rx, k.ry, k.nx, k.ny, k.size).joinToString(" ") { String.format(java.util.Locale.ROOT, "%.5f", it) }
+                    val turned = k.pose?.let { p -> listOf(p.yaw, p.pitch, p.roll, p.leftOpen, p.rightOpen).joinToString("") { String.format(java.util.Locale.ROOT, " %.2f", it) } }
+                    Json.of("${k.ms} $place${turned.orEmpty()}")
                 }
             }
         }
@@ -349,6 +353,7 @@ object ModelJson {
             particles = o.enum("particles", d.particles),
             particleAmount = number("particleAmount", d.particleAmount),
             followHead = o.bool("followHead", d.followHead),
+            turn = number("turn", d.turn),
             smoothing = number("smoothing", d.smoothing),
             offsetX = number("offsetX", d.offsetX),
             offsetY = number("offsetY", d.offsetY),
@@ -366,7 +371,9 @@ object ModelJson {
         val parts = text?.trim()?.split(' ') ?: return null
         val ms = parts.firstOrNull()?.toLongOrNull() ?: return null
         val v = parts.drop(1).mapNotNull { p -> p.toFloatOrNull()?.takeIf { it.isFinite() } }
-        return if (v.size == 7) EyeKey(ms, v[0], v[1], v[2], v[3], v[4], v[5], v[6]) else null
+        // Seven numbers; twelve since how the head is turned is looked for too.
+        val pose = if (v.size == 12) HeadPose(v[7], v[8], v[9], v[10], v[11]) else null
+        return if (v.size == 7 || pose != null) EyeKey(ms, v[0], v[1], v[2], v[3], v[4], v[5], v[6], pose) else null
     }
 
     fun write(c: CropRect): Json.Obj = jsonObject {

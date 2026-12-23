@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.core.faces
 
 import com.cuscus.ffmpeggui.core.image.Raster
 import com.cuscus.ffmpeggui.core.model.CoverArea
+import com.cuscus.ffmpeggui.core.model.HeadPose
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.max
@@ -78,11 +79,23 @@ object FaceFinder {
     /**
      * A face found: its box in the picture's pixels and its score. [marks]: the points YuNet
      * gives with it, x then y of each: the eye on the left of an upright face, the one on its
-     * right, the tip of the nose, the two corners of the mouth; empty when it gave none.
+     * right, the tip of the nose, the two corners of the mouth; empty when it gave none. [head]: how it is
+     * turned, once looked at for that (see FaceMesh).
      */
-    data class Found(val x: Double, val y: Double, val w: Double, val h: Double, val score: Float, val marks: List<Double> = emptyList()) {
+    data class Found(
+        val x: Double,
+        val y: Double,
+        val w: Double,
+        val h: Double,
+        val score: Float,
+        val marks: List<Double> = emptyList(),
+        val head: Head? = null,
+    ) {
         val area: Double get() = w * h
     }
+
+    /** How a face's head is turned, and how many pixels its eyes would be [across] seen from the front. */
+    data class Head(val pose: HeadPose, val across: Double)
 
     /** The looks that see a [width] x [height] picture whole at [levelLong], turned [quarterTurns] times: one, or its tiles. */
     fun looks(width: Int, height: Int, levelLong: Int, quarterTurns: Int = 0): List<Pass> {

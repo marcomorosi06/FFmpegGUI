@@ -69,6 +69,8 @@ data class EyeLight(
     val particleAmount: Float = 0.5f,
     /** The light turns with the head; else it keeps its direction on the picture. */
     val followHead: Boolean = true,
+    /** How far it turns when the head does, 1 as far, 0 not at all ([TURN_MAX] at most): with [followHead]. */
+    val turn: Float = 1f,
     /** How much the eyes' movements are smoothed, 0..1. */
     val smoothing: Float = 0.3f,
     /** The light moved from where the eyes were found, in eye units (-[OFFSET_MAX]..[OFFSET_MAX]), along and across the eyes' line. */
@@ -104,6 +106,7 @@ data class EyeLight(
         const val SPEED_MAX = 3f
         const val EYE_SIZE_MAX = 2.5f
         const val OFFSET_MAX = 0.5f
+        const val TURN_MAX = 2f
         const val RISE_MAX_MS = 2_000L
     }
 }
@@ -169,7 +172,8 @@ data class EyeTrack(
  * the left of an upright face ([lx], [ly]), the one on its right ([rx], [ry])
  * and the tip of the nose ([nx], [ny]), which tells where the head is turned.
  * [size]: the side of a square as large as the face, as a fraction of the
- * frame's height.
+ * frame's height. [pose]: how the head is turned; null when only the finder's
+ * points are known, which tell it roughly.
  */
 data class EyeKey(
     val ms: Long,
@@ -180,7 +184,15 @@ data class EyeKey(
     val nx: Float,
     val ny: Float,
     val size: Float,
+    val pose: HeadPose? = null,
 )
+
+/**
+ * How a head is turned, in degrees: [yaw] towards the right of the picture, [pitch] up, [roll]
+ * clockwise, done in this order; all 0 looking straight at the viewer. [leftOpen], [rightOpen]: how open the
+ * eyes are (as seen, like EyeKey's), 1 as eyes mostly are, 0 shut.
+ */
+data class HeadPose(val yaw: Float, val pitch: Float, val roll: Float, val leftOpen: Float = 1f, val rightOpen: Float = 1f)
 
 /**
  * What an undo step made of this change is grouped by: the one slider moved ("eyes:glow"), so that
@@ -202,6 +214,7 @@ fun eyeStepKey(before: EyeLight?, after: EyeLight?): String? {
         "chaos" to { it.copy(chaos = before.chaos) },
         "eyeSize" to { it.copy(eyeSize = before.eyeSize) },
         "particleAmount" to { it.copy(particleAmount = before.particleAmount) },
+        "turn" to { it.copy(turn = before.turn) },
         "smoothing" to { it.copy(smoothing = before.smoothing) },
         "offsetX" to { it.copy(offsetX = before.offsetX) },
         "offsetY" to { it.copy(offsetY = before.offsetY) },
