@@ -20,15 +20,12 @@ import com.cuscus.ffmpeggui.core.model.GifSettings
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +39,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import com.cuscus.ffmpeggui.core.model.ImagePlacement
@@ -51,13 +47,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MaterialShapes
-import com.cuscus.ffmpeggui.ui.expressive.badgeShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Surface
@@ -99,7 +92,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -134,6 +126,7 @@ import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
 import com.cuscus.ffmpeggui.core.model.StackSlot
 import com.cuscus.ffmpeggui.core.model.stackOrder
+import com.cuscus.ffmpeggui.core.preview.SelectionFrame
 import com.cuscus.ffmpeggui.core.preview.SnapBox
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
 import com.cuscus.ffmpeggui.core.preview.StemBundle
@@ -846,7 +839,6 @@ fun PreviewContainer(
                 val placementNow by rememberUpdatedState(shownPlacement)
                 val haptic = LocalHapticFeedback.current
                 val currentOnSelectVideo by rememberUpdatedState(onSelectVideo)
-                val outline = MaterialTheme.colorScheme.primary
                 // Where the video lies on the canvas, for what is laid over it to line up with.
                 val currentWholeRatio by rememberUpdatedState(wholeRatio)
                 DisposableEffect(wholeScene) {
@@ -884,8 +876,6 @@ fun PreviewContainer(
                             scaleY = placed.scale
                             rotationZ = placed.turn
                         }
-                        // Its outline keeps one width, whatever its size.
-                        .then(if (videoMovable) Modifier.border(2.dp / (shownPlacement?.scale ?: 1f), outline) else Modifier)
                         // A tap picks it up (moved then by the canvas around, below). Captions and
                         // pictures on it come first: they take their own touches.
                         .pointerInput(videoTappable) {
@@ -1012,6 +1002,7 @@ fun PreviewContainer(
                             },
                             modifier = Modifier.fillMaxSize(),
                             onHeldChange = { cropHeld = it },
+                            zoom = { cropZoom.scale },
                         )
                     }
                 }
@@ -1087,6 +1078,34 @@ fun PreviewContainer(
                     }
                 }
                 }
+            }
+
+            // Over the picture, where nothing done to it reaches (its looks, its fades, its round corners):
+            // the frame of what is selected on it with its grips, that of the video picked up, the guides.
+            if (!cropOverlayShown) {
+                if (videoMovable) {
+                    val picked = remember {
+                        Picked(
+                            id = VIDEO_SNAP_ID,
+                            frame = {
+                                val placed = currentMovedPlacement
+                                if (frameWidth <= 0f || frameHeight <= 0f) null else videoFrame(
+                                    frameWidth, frameHeight, currentWholeRatioForMove, currentFit, placed.centerX, placed.centerY, placed.scale, placed.turn,
+                                )
+                            },
+                        )
+                    }
+                    ShowPicked(wholeScene, picked)
+                }
+                val density = LocalDensity.current
+                SelectionGlass(
+                    scene = wholeScene,
+                    canvasWidth = { frameWidth },
+                    canvasHeight = { frameHeight },
+                    playing = { playback.isPlaying.value },
+                    corner = { with(density) { cornerRadius.coerceAtLeast(0.dp).toPx() } },
+                    modifier = frameModifier,
+                )
             }
 
             // Read from the clock only as far as the badge changes: not on every frame.
@@ -1370,8 +1389,12 @@ internal fun BoxScope.StackedOverlays(
     onSelectOverlay: (String) -> Unit,
     playing: () -> Boolean,
     fadeLevel: () -> Float,
-    /** What lies on this frame, for things moved by hand to line up with. */
-    scene: SnapScene = rememberSnapScene(),
+    /**
+     * What lies on this frame, for things moved by hand to line up with, and what is selected there. Who gives
+     * one lays the glass that shows it ([SelectionGlass]) over the frame, where nothing done to that reaches;
+     * null: one of its own, its glass over all of these.
+     */
+    scene: SnapScene? = null,
     /** Pictures drawn from these bitmaps rather than from their files, by id (the picture editor's own picture on its canvas). */
     pictures: Map<String, android.graphics.Bitmap> = emptyMap(),
     /** The selected caption was tapped again: its words are edited. */
@@ -1381,6 +1404,8 @@ internal fun BoxScope.StackedOverlays(
     /** What it fades to: black, as the colours that come after change it. */
     fadeColor: Color = Color.Black,
 ) {
+    val ownScene = rememberSnapScene()
+    val here = scene ?: ownScene
     // What the layers list hides (its eye) is not drawn, in either editor.
     val shownTexts = remember(texts) { texts.filterNot { it.hidden } }
     val shownImages = remember(images) { images.filterNot { it.hidden } }
@@ -1413,8 +1438,9 @@ internal fun BoxScope.StackedOverlays(
                     onUpdate = onUpdateText,
                     onSelect = onSelectOverlay,
                     clipMs = clipMs,
-                    scene = scene,
+                    scene = here,
                     onEdit = onEditText,
+                    playing = playing,
                 )
             } else if (indices.firstOrNull()?.let { shownImages.getOrNull(it)?.isEffect } == true) {
                 // The app's own effects: screened over what lies under them, never touched here.
@@ -1438,15 +1464,22 @@ internal fun BoxScope.StackedOverlays(
                     onSelect = onSelectOverlay,
                     playing = playing,
                     clipMs = clipMs,
-                    scene = scene,
+                    scene = here,
                     pictures = pictures,
                 )
             }
         }
     }
     FadeLayer(level = fadeLevel, color = fadeColor)
-    // The lines what is being moved sticks to, over everything.
-    SnapGuidesLayer(scene)
+    if (scene == null) {
+        SelectionGlass(
+            scene = ownScene,
+            canvasWidth = { canvasWidth },
+            canvasHeight = { canvasHeight },
+            playing = playing,
+            modifier = Modifier.matchParentSize(),
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1499,23 +1532,27 @@ private fun Cropped(
 private const val VIDEO_SNAP_ID = "video"
 
 /**
- * The box the video covers on a canvas of [width] x [height] pixels: of shape
+ * Where the video lies on a canvas of [width] x [height] pixels: of shape
  * [ratio], as large as fits, then [scale] times that around its middle at
- * ([centerX], [centerY]) of the canvas, turned [turn] degrees (the box holds it turned).
+ * ([centerX], [centerY]) of the canvas, turned [turn] degrees.
  */
-private fun videoBox(width: Float, height: Float, ratio: Float, fit: CanvasFit, centerX: Float, centerY: Float, scale: Float, turn: Float): SnapBox {
+private fun videoFrame(
+    width: Float,
+    height: Float,
+    ratio: Float,
+    fit: CanvasFit,
+    centerX: Float,
+    centerY: Float,
+    scale: Float,
+    turn: Float,
+): SelectionFrame {
     val (baseWidth, baseHeight) = fittedSize(width, height, ratio, fit)
-    val radians = Math.toRadians(turn.toDouble())
-    val cos = kotlin.math.abs(kotlin.math.cos(radians)).toFloat()
-    val sin = kotlin.math.abs(kotlin.math.sin(radians)).toFloat()
-    val w = baseWidth * scale
-    val h = baseHeight * scale
-    val boxWidth = w * cos + h * sin
-    val boxHeight = w * sin + h * cos
-    val cx = centerX * width
-    val cy = centerY * height
-    return SnapBox(cx - boxWidth / 2f, cy - boxHeight / 2f, cx + boxWidth / 2f, cy + boxHeight / 2f)
+    return SelectionFrame(centerX * width, centerY * height, baseWidth * scale, baseHeight * scale, turn)
 }
+
+/** The upright box that holds the video there (see [videoFrame]). */
+private fun videoBox(width: Float, height: Float, ratio: Float, fit: CanvasFit, centerX: Float, centerY: Float, scale: Float, turn: Float): SnapBox =
+    videoFrame(width, height, ratio, fit, centerX, centerY, scale, turn).box
 
 /**
  * Size of a picture of [ratio] (width / height) unmoved on a [width] x
@@ -1532,7 +1569,7 @@ private fun fittedSize(width: Float, height: Float, ratio: Float, fit: CanvasFit
 /**
  * Lays the picture out at its size on the canvas ([fittedSize]), centred; a
  * covering one goes past the canvas, which cuts it. What follows is measured
- * at that size (its border, its touches, the placement's scale and turn).
+ * at that size (its touches, the placement's scale and turn).
  */
 private fun Modifier.fittedOnCanvas(ratio: Float, fit: CanvasFit): Modifier = layout { measurable, constraints ->
     val (w, h) = fittedSize(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), ratio, fit)
@@ -1854,6 +1891,8 @@ internal fun BoxScope.TextOverlaysLayer(
     scene: SnapScene? = null,
     /** The caption already selected was tapped again: its words are edited; null: nothing more happens. */
     onEdit: ((String) -> Unit)? = null,
+    /** Whether the preview plays: the selected caption then shows in its own time only, as the others do. */
+    playing: () -> Boolean = { false },
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1864,10 +1903,12 @@ internal fun BoxScope.TextOverlaysLayer(
     val currentOnUpdate by rememberUpdatedState(onUpdate)
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentOnEdit by rememberUpdatedState(onEdit)
-    // Only the captions on screen now are composed; the set changes rarely, the clock often.
+    val currentPlaying by rememberUpdatedState(playing)
+    // Only the captions on screen now are composed; the set changes rarely, the clock often. While
+    // the preview is still, the selected one also shows out of its time, to be worked on.
     val shown by remember(overlays, editableId, outputMs) {
         derivedStateOf {
-            if (outputMs == null) overlays else overlays.filter { it.id == editableId || it.showsAt(outputMs()) }
+            if (outputMs == null) overlays else overlays.filter { it.showsAt(outputMs()) || it.id == editableId && !currentPlaying() }
         }
     }
 
@@ -1892,10 +1933,6 @@ internal fun BoxScope.TextOverlaysLayer(
                 val currentEditable by rememberUpdatedState(editable)
                 var textWidth by remember { mutableFloatStateOf(0f) }
                 var textHeight by remember { mutableFloatStateOf(0f) }
-                val sizeAtDragStart = remember { floatArrayOf(0f) }
-                // At the start of a pull by a side bar: its stretch, whether it was at its own shape
-                // (1), and how wide and high it was drawn.
-                val pullAtStart = remember { floatArrayOf(1f, 1f, 0f, 0f) }
                 // Its box on the frame, drawn at [size] and [stretch] with its anchor at ([x], [y]):
                 // [width] x [height] is how it is drawn at [fromSize] and [fromStretch] (as measured).
                 fun boxOf(size: Float, stretch: Float, x: Float, y: Float, width: Float, height: Float, fromSize: Float, fromStretch: Float): SnapBox {
@@ -1927,11 +1964,11 @@ internal fun BoxScope.TextOverlaysLayer(
                     exportFonts?.drawtextDraws(overlay) == false
                 }
                 val currentAsPicture by rememberUpdatedState(asPicture)
-                // A caption that is blended or a picture is drawn apart, and so cut at its layer's edges: room for its look and grips.
+                // A caption that is blended or a picture is drawn apart, and so cut at its layer's edges: room for its look.
                 val room = if (overlay.blend == LayerBlend.NORMAL && !asPicture) 0 else {
                     val look = overlay.look.sane()
                     val reach = maxOf(look.outline, if (look.box) look.boxPadding else 0f, look.shadow + look.shadowBlur * 2f)
-                    maxOf(with(density) { GRIP_ROOM.toPx() }, reach * canvasHeight * liveSize).roundToInt()
+                    maxOf(with(density) { LETTER_ROOM.toPx() }, reach * canvasHeight * liveSize).roundToInt()
                 }
                 Box(
                     modifier = Modifier
@@ -1945,7 +1982,7 @@ internal fun BoxScope.TextOverlaysLayer(
                             compositingStrategy = if (current.blend == LayerBlend.NORMAL && !currentAsPicture) CompositingStrategy.ModulateAlpha else CompositingStrategy.Offscreen
                             blendMode = current.blend.composeMode()
                             alpha = current.opacity.coerceIn(0f, 1f) *
-                                (if (outputMs != null) overlayFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, outputMs()) else 1f)
+                                (if (outputMs != null) shownFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, outputMs()) else 1f)
                             // Stretched, then turned, about its anchor, the point of it at (x, y) of its
                             // size (see TextOverlay), as the export draws it.
                             scaleX = current.laidStretch
@@ -2029,6 +2066,7 @@ internal fun BoxScope.TextOverlaysLayer(
                                 },
                                 // Its touches come stretched and turned as it is drawn: moved as the finger moves.
                                 toCanvas = { step -> turnedMove(step, current.rotationDegrees, current.laidStretch) },
+                                seen = { currentScene?.zoom?.invoke() ?: 1f },
                             )
                         },
                 ) {
@@ -2055,103 +2093,89 @@ internal fun BoxScope.TextOverlaysLayer(
                             }
                             .drawBehind { drawIntoCanvas { lines.draw(it.nativeCanvas, 0f, 0f, scale, overlay.align, look, allColours) } },
                     )
-
-                    // Selected: a frame round its letters, with its grips.
-                    if (editable) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .selectionFrame { current.laidStretch }
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(4.dp)),
-                        ) {
-                            // Locked, its corner says so instead of offering the grip.
-                            if (overlay.locked) LockedBadge()
-                            if (!overlay.locked) {
-                                ResizeHandle(
-                                    dragKey = overlay.id,
-                                    onDragStart = {
-                                        sizeAtDragStart[0] = current.size
-                                        pullAtStart[2] = textWidth * current.laidStretch
-                                        pullAtStart[3] = textHeight
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDrag = { totalX, totalY ->
-                                        if (currentCanvasHeight > 0f) {
-                                            val raw = (sizeAtDragStart[0] + (totalX + totalY) / (currentCanvasHeight * 1.5f)).coerceIn(0.02f, 0.5f)
-                                            // Its edges stick to the guides as it grows (its shape kept).
-                                            val c = current
-                                            val stuck = currentScene?.resize(
-                                                c.id,
-                                                { s -> boxOf(s, c.laidStretch, c.x, c.y, pullAtStart[2], pullAtStart[3], sizeAtDragStart[0], c.laidStretch) },
-                                                raw, currentCanvasWidth, currentCanvasHeight, threshold, haptic,
-                                            ) ?: raw
-                                            val newSize = stuck.coerceIn(0.02f, 0.5f)
-                                            currentOnUpdate(current.id, "size") { it.copy(size = newSize) }
-                                        }
-                                    },
-                                    squash = { current.laidStretch },
-                                    onDragEnd = { currentScene?.clear() },
-                                )
-                                // On its sides: pulled out of its shape (PictureStretch), wider or narrower by the
-                                // right one (its size kept), taller or shorter by the bottom one (its width kept).
-                                // Its edges stick to the guides; near its own shape it snaps back to it, with a tick.
-                                for (sideways in listOf(true, false)) {
-                                    StretchHandle(
-                                        dragKey = overlay.id,
-                                        sideways = sideways,
-                                        squash = { current.laidStretch },
-                                        onDragStart = {
-                                            sizeAtDragStart[0] = current.size
-                                            pullAtStart[0] = current.laidStretch
-                                            pullAtStart[1] = if (current.laidStretch == 1f) 1f else 0f
-                                            pullAtStart[2] = textWidth * current.laidStretch
-                                            pullAtStart[3] = textHeight
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        },
-                                        onDrag = { dx, dy ->
-                                            val c = current
-                                            val drag = PictureStretch.along(dx, dy, c.rotationDegrees, sideways)
-                                            fun pulled(d: Float) = if (sideways) {
-                                                PictureStretch.textSideways(sizeAtDragStart[0], pullAtStart[0], pullAtStart[2], d)
-                                            } else {
-                                                PictureStretch.textUpDown(sizeAtDragStart[0], pullAtStart[0], pullAtStart[3], d, 0.02f, 0.5f)
-                                            }
-                                            val raw = pulled(drag)
-                                            val done = if (raw.ownShape) {
-                                                currentScene?.clear()
-                                                raw
-                                            } else {
-                                                val stuck = currentScene?.resize(
-                                                    c.id,
-                                                    { d -> pulled(d).let { p -> boxOf(p.size, p.stretch, c.x, c.y, pullAtStart[2], pullAtStart[3], sizeAtDragStart[0], pullAtStart[0]) } },
-                                                    drag, currentCanvasWidth, currentCanvasHeight, threshold, haptic,
-                                                ) ?: drag
-                                                pulled(stuck)
-                                            }
-                                            // A tick each time it comes to its own shape.
-                                            val own = if (done.ownShape) 1f else 0f
-                                            if (own != pullAtStart[1]) {
-                                                pullAtStart[1] = own
-                                                if (done.ownShape) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            }
-                                            currentOnUpdate(c.id, "stretch") { it.copy(size = done.size, stretch = done.stretch) }
-                                        },
-                                        onDragEnd = { currentScene?.clear() },
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
-                // The knob that turns it, beyond its top, about its anchor (see TextOverlay).
-                if (editable && !overlay.locked) {
-                    RotateHandle(
-                        pivot = { Offset(currentCanvasWidth * current.x, currentCanvasHeight * current.y) },
-                        reach = { current.y.coerceIn(0f, 1f) * textHeight + with(density) { ROTATE_REACH.toPx() } },
-                        degrees = { current.rotationDegrees },
-                        scene = currentScene,
-                        onTurn = { turn -> currentOnUpdate(current.id, "rotate") { it.copy(rotationDegrees = turn) } },
-                    )
+                // Selected: its frame and its grips, on the glass over the picture (SelectionGlass).
+                if (editable) {
+                    val picked = remember(overlay.locked) {
+                        // As a grip was taken: its size, its stretch, and how wide and high it was drawn.
+                        val taken = floatArrayOf(0f, 1f, 0f, 0f)
+                        var ownShape = false
+                        Picked(
+                            id = overlay.id,
+                            frame = {
+                                val c = current
+                                if (textWidth <= 0f) null else SelectionFrame.ofText(
+                                    canvasWidth = currentCanvasWidth,
+                                    canvasHeight = currentCanvasHeight,
+                                    x = c.x,
+                                    y = c.y,
+                                    width = textWidth,
+                                    height = textHeight,
+                                    stretch = c.laidStretch,
+                                    degrees = c.rotationDegrees,
+                                )
+                            },
+                            away = CAPTION_AWAY,
+                            onTime = { currentOutputMs?.let { current.showsAt(it()) } ?: true },
+                            locked = overlay.locked,
+                            onTake = {
+                                val c = current
+                                taken[0] = c.size
+                                taken[1] = c.laidStretch
+                                taken[2] = textWidth * c.laidStretch
+                                taken[3] = textHeight
+                                ownShape = c.laidStretch == 1f
+                            },
+                            onResize = { along, down ->
+                                if (currentCanvasHeight > 0f) {
+                                    val raw = (taken[0] + (along + down) / (currentCanvasHeight * 1.5f)).coerceIn(0.02f, 0.5f)
+                                    // Its edges stick to the guides as it grows (its shape kept).
+                                    val c = current
+                                    val stuck = currentScene?.resize(
+                                        c.id, { s -> boxOf(s, c.laidStretch, c.x, c.y, taken[2], taken[3], taken[0], taken[1]) }, raw,
+                                        currentCanvasWidth, currentCanvasHeight, threshold, haptic,
+                                    ) ?: raw
+                                    val newSize = stuck.coerceIn(0.02f, 0.5f)
+                                    currentOnUpdate(c.id, "size") { it.copy(size = newSize) }
+                                }
+                            },
+                            // Pulled out of its shape (PictureStretch): wider or narrower by its right side (its
+                            // size kept), taller or shorter by its bottom (its width kept). Its edges stick to the
+                            // guides; near its own shape it snaps back to it, with a tick.
+                            onStretch = { sideways, out ->
+                                val c = current
+                                fun pulled(by: Float) = if (sideways) {
+                                    PictureStretch.textSideways(taken[0], taken[1], taken[2], by)
+                                } else {
+                                    PictureStretch.textUpDown(taken[0], taken[1], taken[3], by, 0.02f, 0.5f)
+                                }
+                                val raw = pulled(out)
+                                val done = if (raw.ownShape) {
+                                    currentScene?.clear()
+                                    raw
+                                } else {
+                                    val stuck = currentScene?.resize(
+                                        c.id,
+                                        { by -> pulled(by).let { p -> boxOf(p.size, p.stretch, c.x, c.y, taken[2], taken[3], taken[0], taken[1]) } },
+                                        out, currentCanvasWidth, currentCanvasHeight, threshold, haptic,
+                                    ) ?: out
+                                    pulled(stuck)
+                                }
+                                // A tick each time it comes to its own shape.
+                                if (done.ownShape && !ownShape) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                ownShape = done.ownShape
+                                currentOnUpdate(c.id, "stretch") { it.copy(size = done.size, stretch = done.stretch) }
+                            },
+                            // About its anchor (see TextOverlay).
+                            pivot = {
+                                val c = current
+                                SelectionFrame.textAnchor(currentCanvasWidth, currentCanvasHeight, c.x, c.y, textWidth, textHeight)
+                            },
+                            onTurn = { turn -> currentOnUpdate(current.id, "rotate") { it.copy(rotationDegrees = turn) } },
+                            onLeave = { currentScene?.clear() },
+                        )
+                    }
+                    ShowPicked(scene, picked)
                 }
             }
         }
@@ -2223,8 +2247,10 @@ internal fun BoxScope.ImageOverlaysLayer(
     val currentCanvasHeight by rememberUpdatedState(canvasHeight)
     val currentOnUpdate by rememberUpdatedState(onUpdate)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentPlaying by rememberUpdatedState(playing)
     // What is on screen now; a video also a moment before it starts, so that its player is
-    // ready (it stays invisible until then).
+    // ready (it stays invisible until then). While the preview is still, the selected one also
+    // shows out of its time, to be worked on.
     val shown by remember(overlays, editableId, outputMs) {
         derivedStateOf {
             if (outputMs == null) {
@@ -2232,7 +2258,7 @@ internal fun BoxScope.ImageOverlaysLayer(
             } else {
                 val now = outputMs()
                 overlays.filter {
-                    it.id == editableId || overlayShowsAt(it.startMs - (if (it.isVideo) VIDEO_PRELOAD_MS else 0L), it.endMs, now)
+                    overlayShowsAt(it.startMs - (if (it.isVideo) VIDEO_PRELOAD_MS else 0L), it.endMs, now) || it.id == editableId && !currentPlaying()
                 }
             }
         }
@@ -2256,9 +2282,6 @@ internal fun BoxScope.ImageOverlaysLayer(
                 val current by liveState
                 val editable = overlay.id == editableId
                 val currentEditable by rememberUpdatedState(editable)
-                val scaleAtDragStart = remember { floatArrayOf(0f) }
-                // The stretch when a side handle was taken, and whether it is at its own shape now (1).
-                val stretchAtDragStart = remember { floatArrayOf(1f, 1f) }
                 var boxWidth by remember { mutableFloatStateOf(0f) }
                 var boxHeight by remember { mutableFloatStateOf(0f) }
                 // Where it lies (the box holding it turned), for what else is moved here to line up with.
@@ -2290,7 +2313,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                 val touchable by remember(outputMs, editableId) {
                     derivedStateOf {
                         val now = outputMs?.invoke()
-                        now == null || current.id == editableId || overlayShowsAt(current.startMs, current.endMs, now)
+                        now == null || overlayShowsAt(current.startMs, current.endMs, now) || current.id == editableId && !currentPlaying()
                     }
                 }
                 val ratio = when {
@@ -2356,23 +2379,18 @@ internal fun BoxScope.ImageOverlaysLayer(
                     // Pulled out of its shape (see ImagePlacement.stretch), as wide and less high.
                     val stretchedRatio = ratio * stretch
                     val laidRatio = look.laidAspect(stretchedRatio).takeIf { it > 0f } ?: stretchedRatio
+                    // Its frame on the canvas at width [scaleW] and [stretch], placed at ([x], [y]) of the
+                    // free space, as it is laid out: what shows it selected, and by whose box a resize or a
+                    // stretch sticks. (Its shape is read through its state: this is kept past a recomposition.)
+                    val currentRatio by rememberUpdatedState(ratio)
+                    fun frameOf(scaleW: Float, stretch: Float, x: Float, y: Float): SelectionFrame {
+                        val own = current.look
+                        val shape = (currentRatio * stretch).let { own.laidAspect(it).takeIf { a -> a > 0f } ?: it }
+                        val w = scaleW.coerceIn(0.01f, ImagePlacement.MAX_WIDTH) * currentCanvasWidth * (1f + 2f * own.margin)
+                        return SelectionFrame.ofPicture(currentCanvasWidth, currentCanvasHeight, x, y, w, w / shape, current.rotationDegrees)
+                    }
                     // Its size is worked out while laying out: a size keyframe resizes it without
                     // recomposing it.
-                    // Its box on the frame (that of it turned) at width [scaleW] and [stretch], placed at
-                    // ([x], [y]) of the free space, as it is laid out: what a resize or a stretch sticks by.
-                    fun boxOf(scaleW: Float, stretch: Float, x: Float, y: Float): SnapBox {
-                        val shape = (ratio * stretch).let { look.laidAspect(it).takeIf { a -> a > 0f } ?: it }
-                        val w = scaleW.coerceIn(0.01f, ImagePlacement.MAX_WIDTH) * currentCanvasWidth * (1f + 2f * look.margin)
-                        val h = w / shape
-                        val radians = Math.toRadians(current.rotationDegrees.toDouble())
-                        val cos = kotlin.math.abs(kotlin.math.cos(radians)).toFloat()
-                        val sin = kotlin.math.abs(kotlin.math.sin(radians)).toFloat()
-                        val turnedWidth = w * cos + h * sin
-                        val turnedHeight = w * sin + h * cos
-                        val left = (currentCanvasWidth - turnedWidth) * x
-                        val top = (currentCanvasHeight - turnedHeight) * y
-                        return SnapBox(left, top, left + turnedWidth, top + turnedHeight)
-                    }
                     val laidSize = Modifier.layout { measurable, _ ->
                         val widthPx = current.scaleW.coerceIn(0.01f, ImagePlacement.MAX_WIDTH) * currentCanvasWidth * (1f + 2f * look.margin)
                         val width = widthPx.roundToInt().coerceAtLeast(1)
@@ -2393,10 +2411,10 @@ internal fun BoxScope.ImageOverlaysLayer(
                                 val now = outputMs?.invoke()
                                 alpha = if (now == null) {
                                     current.opacity
-                                } else if (current.id != editableId && !overlayShowsAt(current.startMs, current.endMs, now)) {
+                                } else if ((current.id != editableId || currentPlaying()) && !overlayShowsAt(current.startMs, current.endMs, now)) {
                                     0f
                                 } else {
-                                    current.opacity * overlayFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, now)
+                                    current.opacity * shownFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, now)
                                 }
                                 // Mixed with what lies under it as the export mixes it (see LayerBlend).
                                 blendMode = current.blend.composeMode()
@@ -2443,7 +2461,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                                         val scale = if (zoom != 1f) {
                                             val raw = (startScale * zoom).coerceIn(0.02f, ImagePlacement.MAX_WIDTH)
                                             val stretch = current.laidStretch
-                                            val stuck = currentScene?.resize(current.id, { w -> boxOf(w, stretch, x, y) }, raw, width, height, threshold, haptic)
+                                            val stuck = currentScene?.resize(current.id, { w -> frameOf(w, stretch, x, y).box }, raw, width, height, threshold, haptic)
                                             (stuck ?: raw).coerceIn(0.02f, ImagePlacement.MAX_WIDTH)
                                         } else {
                                             null
@@ -2462,21 +2480,17 @@ internal fun BoxScope.ImageOverlaysLayer(
                                     },
                                     // Its touches come turned as it is drawn (see turned): moved as the finger moves.
                                     toCanvas = { step -> turnedMove(step, current.rotationDegrees) },
+                                    seen = { currentScene?.zoom?.invoke() ?: 1f },
                                 )
                             },
                     ) {
                         // The upright picture, mirrored; the turn is the box's around it.
-                        val selectedOutline = Modifier.border(
-                            width = if (editable) 1.dp else 0.dp,
-                            color = if (editable) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else Color.Transparent,
-                            shape = RoundedCornerShape(4.dp),
-                        )
                         when {
                             overlay.isVideo && !look.isPlain -> LookFrame(
                                 look = look,
                                 flipHorizontal = overlay.flipHorizontal,
                                 flipVertical = overlay.flipVertical,
-                                modifier = laidSize.then(selectedOutline),
+                                modifier = laidSize,
                             ) {
                                 VideoOverlaySurface(
                                     overlay = overlay,
@@ -2487,7 +2501,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            decorated && exactLook != null -> Box(modifier = laidSize.then(selectedOutline)) {
+                            decorated && exactLook != null -> Box(modifier = laidSize) {
                                 Image(
                                     bitmap = exactLook.bitmap.asImageBitmap(),
                                     contentDescription = null,
@@ -2507,7 +2521,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                                     flipHorizontal = overlay.flipHorizontal,
                                     flipVertical = overlay.flipVertical,
                                     margin = look.margin,
-                                    modifier = laidSize.then(selectedOutline),
+                                    modifier = laidSize,
                                 ) {
                                     if (source != null) {
                                         Image(
@@ -2526,8 +2540,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                                     .graphicsLayer {
                                         scaleX = if (current.flipHorizontal) -1f else 1f
                                         scaleY = if (current.flipVertical) -1f else 1f
-                                    }
-                                    .then(selectedOutline),
+                                    },
                             ) {
                                 if (overlay.isVideo) {
                                     VideoOverlaySurface(
@@ -2549,104 +2562,78 @@ internal fun BoxScope.ImageOverlaysLayer(
                                 }
                             }
                         }
-                        // Locked, its corner says so instead of offering the grip.
-                        if (editable && overlay.locked) LockedBadge()
-                        if (editable && !overlay.locked) {
-                            ResizeHandle(
-                                dragKey = overlay.id,
-                                onDragStart = {
-                                    scaleAtDragStart[0] = current.scaleW
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    // Selected: its frame and its grips, on the glass over the picture (SelectionGlass).
+                    if (editable) {
+                        val picked = remember(overlay.locked) {
+                            // As a grip was taken: its width and its stretch.
+                            val taken = floatArrayOf(0f, 1f)
+                            var ownShape = false
+                            val whole = { current.let { c -> frameOf(c.scaleW, c.laidStretch, c.x, c.y) } }
+                            Picked(
+                                id = overlay.id,
+                                frame = { if (currentCanvasWidth <= 0f) null else whole() },
+                                onTime = { currentOutputMs?.let { overlayShowsAt(current.startMs, current.endMs, it()) } ?: true },
+                                locked = overlay.locked,
+                                onTake = {
+                                    val c = current
+                                    taken[0] = c.scaleW
+                                    taken[1] = c.laidStretch
+                                    ownShape = c.laidStretch == 1f
                                 },
-                                onDrag = { totalX, totalY ->
+                                onResize = { along, down ->
                                     if (currentCanvasWidth > 0f) {
-                                        val raw = (scaleAtDragStart[0] + (totalX + totalY) / (currentCanvasWidth * 2f)).coerceIn(0.02f, ImagePlacement.MAX_WIDTH)
+                                        val raw = (taken[0] + (along + down) / (currentCanvasWidth * 2f)).coerceIn(0.02f, ImagePlacement.MAX_WIDTH)
                                         // Its edges stick to the guides as it grows (its shape kept).
                                         val c = current
                                         val stuck = currentScene?.resize(
-                                            c.id, { w -> boxOf(w, c.laidStretch, c.x, c.y) }, raw,
+                                            c.id, { w -> frameOf(w, c.laidStretch, c.x, c.y).box }, raw,
                                             currentCanvasWidth, currentCanvasHeight, threshold, haptic,
                                         ) ?: raw
                                         val newScale = stuck.coerceIn(0.02f, ImagePlacement.MAX_WIDTH)
-                                        currentOnUpdate(current.id, "size") { it.copy(scaleW = newScale) }
+                                        currentOnUpdate(c.id, "size") { it.copy(scaleW = newScale) }
                                     }
                                 },
-                                onDragEnd = { currentScene?.clear() },
+                                // Pulled out of its shape (PictureStretch): wider or narrower by its right side,
+                                // taller or shorter by its bottom. Near its own shape it snaps back to it, with a tick.
+                                onStretch = { sideways, out ->
+                                    val c = current
+                                    val room = 2f * c.look.margin
+                                    fun pull(by: Float) = if (sideways) {
+                                        PictureStretch.sideways(taken[0], taken[1], room, currentCanvasWidth, by)
+                                    } else {
+                                        PictureStretch.upDown(taken[0], taken[1], c.look.shownAspect(currentRatio * taken[1]), room, currentCanvasWidth, by)
+                                    }
+                                    // Near its own shape that wins; else its edges stick to the guides.
+                                    val raw = pull(out)
+                                    val pulled = if (raw.ownShape) {
+                                        currentScene?.clear()
+                                        raw
+                                    } else {
+                                        val stuck = currentScene?.resize(
+                                            c.id, { by -> pull(by).let { p -> frameOf(p.scaleW, p.stretch, c.x, c.y).box } }, out,
+                                            currentCanvasWidth, currentCanvasHeight, threshold, haptic,
+                                        ) ?: out
+                                        pull(stuck)
+                                    }
+                                    // A tick each time it comes to its own shape.
+                                    if (pulled.ownShape && !ownShape) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    ownShape = pulled.ownShape
+                                    currentOnUpdate(c.id, "stretch") { it.copy(scaleW = pulled.scaleW, stretch = pulled.stretch) }
+                                },
+                                // About its middle.
+                                pivot = { whole().middle },
+                                onTurn = { turn -> currentOnUpdate(current.id, "rotate") { it.copy(rotationDegrees = turn) } },
+                                onLeave = { currentScene?.clear() },
                             )
-                            // On its sides: pulled out of its shape by hand (PictureStretch), wider
-                            // or narrower by the right one, taller or shorter by the bottom one.
-                            // Near its own shape it snaps back to it, with a tick.
-                            for (sideways in listOf(true, false)) {
-                                StretchHandle(
-                                    dragKey = overlay.id,
-                                    sideways = sideways,
-                                    onDragStart = {
-                                        scaleAtDragStart[0] = current.scaleW
-                                        stretchAtDragStart[0] = current.laidStretch
-                                        stretchAtDragStart[1] = if (current.laidStretch == 1f) 1f else 0f
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDrag = { dx, dy ->
-                                        val c = current
-                                        val drag = PictureStretch.along(dx, dy, c.rotationDegrees, sideways)
-                                        val room = 2f * look.margin
-                                        fun pull(d: Float) = if (sideways) {
-                                            PictureStretch.sideways(scaleAtDragStart[0], stretchAtDragStart[0], room, currentCanvasWidth, d)
-                                        } else {
-                                            val shown = look.shownAspect(ratio * stretchAtDragStart[0])
-                                            PictureStretch.upDown(scaleAtDragStart[0], stretchAtDragStart[0], shown, room, currentCanvasWidth, d)
-                                        }
-                                        // Near its own shape that wins; else its edges stick to the guides.
-                                        val raw = pull(drag)
-                                        val pulled = if (raw.ownShape) {
-                                            currentScene?.clear()
-                                            raw
-                                        } else {
-                                            val stuck = currentScene?.resize(
-                                                c.id, { d -> pull(d).let { p -> boxOf(p.scaleW, p.stretch, c.x, c.y) } }, drag,
-                                                currentCanvasWidth, currentCanvasHeight, threshold, haptic,
-                                            ) ?: drag
-                                            pull(stuck)
-                                        }
-                                        // A tick each time it comes to its own shape.
-                                        val own = if (pulled.ownShape) 1f else 0f
-                                        if (own != stretchAtDragStart[1]) {
-                                            stretchAtDragStart[1] = own
-                                            if (pulled.ownShape) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        }
-                                        currentOnUpdate(current.id, "stretch") { it.copy(scaleW = pulled.scaleW, stretch = pulled.stretch) }
-                                    },
-                                    onDragEnd = { currentScene?.clear() },
-                                )
-                            }
                         }
-                    }
-                    // The knob that turns it, beyond its top, about its middle.
-                    if (editable && !overlay.locked) {
-                        RotateHandle(
-                            pivot = {
-                                Offset(
-                                    (currentCanvasWidth - boxWidth) * current.x + boxWidth / 2f,
-                                    (currentCanvasHeight - boxHeight) * current.y + boxHeight / 2f,
-                                )
-                            },
-                            reach = {
-                                val widthPx = current.scaleW.coerceIn(0.01f, ImagePlacement.MAX_WIDTH) * currentCanvasWidth * (1f + 2f * look.margin)
-                                widthPx / laidRatio / 2f + with(density) { ROTATE_REACH.toPx() }
-                            },
-                            degrees = { current.rotationDegrees },
-                            scene = currentScene,
-                            onTurn = { turn -> currentOnUpdate(current.id, "rotate") { it.copy(rotationDegrees = turn) } },
-                        )
+                        ShowPicked(scene, picked)
                     }
                 }
             }
         }
     }
 }
-
-/** How far beyond the top of what is selected its turning knob's middle is. */
-private val ROTATE_REACH = 44.dp
 
 /**
  * Places its content at ([x], [y]) of the free space of the box it is in, like
@@ -2812,6 +2799,10 @@ internal fun overlayFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fade
     return level.coerceIn(0f, 1f)
 }
 
+/** As [overlayFade], but whole out of its time: what is selected then shows only to be worked on. */
+private fun shownFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, atMs: Long): Float =
+    if (overlayShowsAt(startMs, endMs, atMs)) overlayFade(startMs, endMs, fadeInSeconds, fadeOutSeconds, atMs) else 1f
+
 /** Longest side a picture laid over the preview is decoded at. */
 private const val OVERLAY_DECODE_PX = 1280
 
@@ -2823,146 +2814,6 @@ private const val LOOK_SETTLE_MS = 120L
 
 /** A picture made with its look on the CPU, and what it was made for (to know when it no longer fits). */
 private class MadeLook(val bitmap: android.graphics.Bitmap, val madeFor: List<Any?>)
-
-/**
- * In the corner of a selected layer that is locked (the layers list's lock), in
- * place of its grip: a small cookie with a lock, popped in on the theme's spring.
- */
-@Composable
-private fun BoxScope.LockedBadge() {
-    val scheme = MaterialTheme.colorScheme
-    val description = stringResource(R.string.layers_locked)
-    val grown = remember { Animatable(0f) }
-    val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    LaunchedEffect(Unit) { grown.animateTo(1f, spring) }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            .offset(x = 8.dp, y = 8.dp)
-            .size(22.dp)
-            .graphicsLayer {
-                scaleX = grown.value
-                scaleY = grown.value
-            }
-            .clip(badgeShape(MaterialShapes.Cookie9Sided))
-            .background(scheme.primary)
-            .semantics { contentDescription = description },
-    ) {
-        Icon(Icons.Rounded.Lock, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(12.dp))
-    }
-}
-
-/**
- * Round grip in the bottom-right corner of an overlay. [onDrag] receives the
- * distance travelled since the drag started, in pixels.
- */
-@Composable
-private fun BoxScope.ResizeHandle(
-    dragKey: String,
-    onDragStart: () -> Unit,
-    onDrag: (totalX: Float, totalY: Float) -> Unit,
-    /** How much wider than it is laid out what holds it is drawn (a stretched caption): drawn round all the same. */
-    squash: () -> Float = { 1f },
-    onDragEnd: () -> Unit = {},
-) {
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDrag by rememberUpdatedState(onDrag)
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomEnd)
-            // The dot is small, so as not to hide what it resizes; the area that takes the finger is not.
-            .offset(x = 18.dp, y = 18.dp)
-            .size(40.dp)
-            .graphicsLayer { scaleX = 1f / squash().coerceAtLeast(0.01f) }
-            .pointerInput(dragKey) {
-                var totalX = 0f
-                var totalY = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        totalX = 0f
-                        totalY = 0f
-                        currentOnDragStart()
-                    },
-                    onDragEnd = { currentOnDragEnd() },
-                    onDragCancel = { currentOnDragEnd() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        totalX += dragAmount.x
-                        totalY += dragAmount.y
-                        currentOnDrag(totalX, totalY)
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                .border(2.dp, Color.White, CircleShape),
-        )
-    }
-}
-
-/**
- * A grip in the middle of the right side ([sideways]) or of the bottom of a
- * picture, to pull it out of its shape: a short bar along that side, in a
- * larger area that takes the touch. [onDrag] receives how far the finger went
- * on the screen since the drag started, in pixels, whatever the picture's
- * turn and size do to the grip meanwhile (it is measured from the root, not
- * from the grip, which moves with the edge it pulls).
- */
-@Composable
-private fun BoxScope.StretchHandle(
-    dragKey: String,
-    sideways: Boolean,
-    onDragStart: () -> Unit,
-    onDrag: (dx: Float, dy: Float) -> Unit,
-    /** How much wider than it is laid out what holds it is drawn (a stretched caption): drawn as it is all the same. */
-    squash: () -> Float = { 1f },
-    onDragEnd: () -> Unit = {},
-) {
-    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
-    val currentOnDragStart by rememberUpdatedState(onDragStart)
-    val currentOnDrag by rememberUpdatedState(onDrag)
-    val where = remember { arrayOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
-    val label = stringResource(if (sideways) R.string.stretch_handle_sideways else R.string.stretch_handle_up_down)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .align(if (sideways) Alignment.CenterEnd else Alignment.BottomCenter)
-            .offset(x = if (sideways) 14.dp else 0.dp, y = if (sideways) 0.dp else 14.dp)
-            .size(28.dp)
-            .graphicsLayer { scaleX = 1f / squash().coerceAtLeast(0.01f) }
-            .onGloballyPositioned { where[0] = it }
-            .semantics { contentDescription = label }
-            .pointerInput(dragKey, sideways) {
-                var start = Offset.Zero
-                detectDragGestures(
-                    onDragStart = { at ->
-                        start = where[0]?.takeIf { it.isAttached }?.localToRoot(at) ?: at
-                        currentOnDragStart()
-                    },
-                    onDragEnd = { currentOnDragEnd() },
-                    onDragCancel = { currentOnDragEnd() },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        val now = where[0]?.takeIf { it.isAttached }?.localToRoot(change.position) ?: return@detectDragGestures
-                        currentOnDrag(now.x - start.x, now.y - start.y)
-                    },
-                )
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = if (sideways) 8.dp else 22.dp, height = if (sideways) 22.dp else 8.dp)
-                .background(MaterialTheme.colorScheme.primary, CircleShape)
-                .border(2.dp, Color.White, CircleShape),
-        )
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Chrome around the picture

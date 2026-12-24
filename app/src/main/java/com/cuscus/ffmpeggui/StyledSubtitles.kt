@@ -3,12 +3,6 @@ package com.cuscus.ffmpeggui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -24,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import com.cuscus.ffmpeggui.core.preview.SelectionFrame
 import com.cuscus.ffmpeggui.core.preview.SnapBox
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -265,9 +260,6 @@ internal fun StyledSubtitleLayer(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            // The corner is the resize handle's.
-                            val corner = 28.dp.toPx()
-                            if (down.position.x > size.width - corner && down.position.y > size.height - corner) return@awaitEachGesture
                             down.consume()
                             haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             val startX = currentStyle.x
@@ -307,60 +299,60 @@ internal fun StyledSubtitleLayer(
                             haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                         }
                     },
-            ) {
-                // The corner resizes them, as a caption's does.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(18.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        .border(2.dp, Color.White, CircleShape)
-                        .pointerInput(Unit) {
-                            var start = 0f
-                            var total = 0f
-                            var startBox = Rect.Zero
-                            detectDragGestures(
-                                onDragStart = {
-                                    start = currentStyle.size
-                                    total = 0f
-                                    startBox = handle
-                                    haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                },
-                                onDragEnd = {
-                                    currentScene?.clear()
-                                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                },
-                                onDragCancel = { currentScene?.clear() },
-                            ) { change, amount ->
-                                change.consume()
-                                total += amount.x + amount.y
-                                val raw = (start + total / (frame.height * 1.5f)).coerceIn(SubtitleStyle.MIN_SIZE, SubtitleStyle.MAX_SIZE)
-                                // It grows about the middle of its bottom line (where x and y put it): its
-                                // edges stick to the guides as it does.
-                                val guides = currentScene
-                                val size = if (guides != null && !startBox.isEmpty && start > 0f) {
-                                    val anchorX = currentStyle.x * frame.width
-                                    val anchorY = currentStyle.y * frame.height
-                                    val box = { s: Float ->
-                                        val k = s / start
-                                        SnapBox(
-                                            anchorX + (startBox.left - anchorX) * k,
-                                            anchorY + (startBox.top - anchorY) * k,
-                                            anchorX + (startBox.right - anchorX) * k,
-                                            anchorY + (startBox.bottom - anchorY) * k,
-                                        )
-                                    }
-                                    guides.resize(SUBTITLES_SNAP_ID, box, raw, frame.width.toFloat(), frame.height.toFloat(), threshold, haptic)
-                                        .coerceIn(SubtitleStyle.MIN_SIZE, SubtitleStyle.MAX_SIZE)
-                                } else {
-                                    raw
-                                }
-                                currentOnStyle("size") { it.copy(size = size) }
-                            }
-                        },
-                )
-            }
+            )
         }
+    }
+
+    // While they can be changed: their frame, and the grip at its corner that resizes them, on the
+    // glass over the picture (SelectionGlass), as a caption's. Dashed while nothing is said: a sample shows.
+    if (editable) {
+        val currentBlocks by rememberUpdatedState(blocks)
+        val currentTime by rememberUpdatedState(timeMs)
+        val picked = remember {
+            var size = 0f
+            var box = Rect.Zero
+            Picked(
+                id = SUBTITLES_SNAP_ID,
+                frame = { handle.takeUnless { it.isEmpty }?.let { SelectionFrame(it.center.x, it.center.y, it.width, it.height) } },
+                away = CAPTION_AWAY,
+                onTime = { SubtitleLayout.blockAt(currentBlocks, currentTime()) != null },
+                onTake = {
+                    size = currentStyle.size
+                    box = handle
+                },
+                onResize = { along, down ->
+                    if (frame.height > 0) {
+                        val raw = (size + (along + down) / (frame.height * 1.5f)).coerceIn(SubtitleStyle.MIN_SIZE, SubtitleStyle.MAX_SIZE)
+                        // They grow about the middle of their bottom line (where x and y put them): their
+                        // edges stick to the guides as they do.
+                        val guides = currentScene
+                        val stuck = if (guides != null && !box.isEmpty && size > 0f) {
+                            val anchorX = currentStyle.x * frame.width
+                            val anchorY = currentStyle.y * frame.height
+                            val grown = { s: Float ->
+                                val k = s / size
+                                SnapBox(
+                                    anchorX + (box.left - anchorX) * k,
+                                    anchorY + (box.top - anchorY) * k,
+                                    anchorX + (box.right - anchorX) * k,
+                                    anchorY + (box.bottom - anchorY) * k,
+                                )
+                            }
+                            guides.resize(SUBTITLES_SNAP_ID, grown, raw, frame.width.toFloat(), frame.height.toFloat(), threshold, haptic)
+                                .coerceIn(SubtitleStyle.MIN_SIZE, SubtitleStyle.MAX_SIZE)
+                        } else {
+                            raw
+                        }
+                        currentOnStyle("size") { it.copy(size = stuck) }
+                    }
+                },
+                onLeave = {
+                    currentScene?.clear()
+                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                },
+            )
+        }
+        ShowPicked(scene, picked)
     }
 }
 

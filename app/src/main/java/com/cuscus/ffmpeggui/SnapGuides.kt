@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,12 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.preview.Guide
 import com.cuscus.ffmpeggui.core.preview.Snap
@@ -48,6 +51,7 @@ import com.cuscus.ffmpeggui.core.preview.snapMove
 import com.cuscus.ffmpeggui.core.preview.snapResize
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /*
  * Magnetic guides on the preview, as in a slide editor: what is moved by hand
@@ -56,16 +60,34 @@ import kotlin.math.abs
  * its turn to whole steps; resized or stretched (two fingers, the corner, the
  * bars on its sides), its moving edges stick the same way; the lines
  * it sticks to show while it does, a tick of feedback each time it catches.
- * The math is core's (Snapping.kt).
+ * The math is core's (Snapping.kt). They are drawn on the glass over the
+ * picture, with the frame of what is selected (SelectionGlass).
  */
 
 /**
  * The things lying on one frame (a clip's, or the whole video's canvas), that
- * what is moved there can line up with, and the guides shown meanwhile.
+ * what is moved there can line up with, and the guides shown meanwhile; and
+ * what is selected among them.
  */
 @Stable
 internal class SnapScene {
     private val boxes = mutableMapOf<String, () -> SnapBox?>()
+
+    private val picks = mutableStateListOf<Picked>()
+
+    /** What is selected here, for the glass over it to show (see ShowPicked). */
+    val picked: List<Picked> get() = picks
+
+    /** How much larger than it is this frame is seen: things stick from as near as they look (set by the glass over it). */
+    var zoom: () -> Float = { 1f }
+
+    fun pick(one: Picked) {
+        picks += one
+    }
+
+    fun drop(one: Picked) {
+        picks -= one
+    }
 
     /** The lines what is being moved lies on now. */
     var guides by mutableStateOf<List<Guide>>(emptyList())
@@ -95,7 +117,7 @@ internal class SnapScene {
      * pixels; its guides show, and a new catch ticks.
      */
     fun snap(id: String, moving: SnapBox, width: Float, height: Float, threshold: Float, haptic: HapticFeedback): Snap {
-        val snap = snapMove(moving, width, height, others(id), threshold)
+        val snap = snapMove(moving, width, height, others(id), threshold / zoom())
         guides = snap.guides
         val key = snap.key
         if (key.isNotEmpty() && key != lastKey) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -111,7 +133,7 @@ internal class SnapScene {
      */
     fun resize(id: String, boxAt: (Float) -> SnapBox, value: Float, width: Float, height: Float, threshold: Float, haptic: HapticFeedback): Float {
         if (width <= 0f || height <= 0f) return value
-        val snap = snapResize(boxAt, value, width, height, others(id), threshold)
+        val snap = snapResize(boxAt, value, width, height, others(id), threshold / zoom())
         guides = snap.guides
         val key = snap.key
         if (key.isNotEmpty() && key != lastKey) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -142,38 +164,43 @@ internal class SnapScene {
 internal fun rememberSnapScene(): SnapScene = remember { SnapScene() }
 
 /**
- * The guides of [scene] over its frame: the frame's own lines in the tertiary
- * tone, those of another thing dashed in the primary tone with that thing
- * outlined; and the turn caught, in a small badge at the top.
+ * The guides of [scene] on the [glass] over its frame, seen on any picture
+ * (PictureMarks): the frame's own lines in one tone, those of another thing
+ * dashed in the accent's with that thing outlined; and the turn caught, in a
+ * small badge at the top, under what lies there ([top]).
  */
 @Composable
-internal fun BoxScope.SnapGuidesLayer(scene: SnapScene) {
+internal fun BoxScope.SnapGuidesLayer(scene: SnapScene, glass: Glass, ink: MarkInk, top: () -> Dp) {
     val guides = scene.guides
-    val frameLine = MaterialTheme.colorScheme.tertiary
-    val itemLine = MaterialTheme.colorScheme.primary
     if (guides.isNotEmpty()) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val width = 1.5.dp.toPx()
+            val view = glass.view()
+            val sight = glass.sight()
+            val width = GUIDE_LINE.toPx()
+            // Along an edge, a line lies whole inside it.
+            val inside = width / 2f + MARK_RIM.toPx()
             val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
-            val outlined = mutableSetOf<SnapBox>()
-            for (guide in guides) {
-                val target = guide.target
-                val color = if (target == null) frameLine else itemLine
-                val effect = if (target == null) null else dash
-                if (guide.vertical) {
-                    drawLine(color, Offset(guide.at, 0f), Offset(guide.at, size.height), strokeWidth = width, pathEffect = effect)
-                } else {
-                    drawLine(color, Offset(0f, guide.at), Offset(size.width, guide.at), strokeWidth = width, pathEffect = effect)
-                }
-                if (target != null && outlined.add(target)) {
-                    drawRect(
-                        itemLine.copy(alpha = 0.8f),
-                        topLeft = Offset(target.left, target.top),
-                        size = Size(target.right - target.left, target.bottom - target.top),
-                        style = Stroke(width = 1.dp.toPx(), pathEffect = dash),
-                    )
+            fun lines(shown: List<Guide>, color: Color, stroke: Stroke) = shown.forEach { guide ->
+                val across = if (guide.vertical) guide.at * view.scale + view.x else guide.at * view.scale + view.y
+                val low = (if (guide.vertical) sight.left else sight.top) + inside
+                val high = (if (guide.vertical) sight.right else sight.bottom) - inside
+                if (across < low - 2f * inside || across > high + 2f * inside || low > high) return@forEach
+                val at = across.coerceIn(low, high)
+                val from = if (guide.vertical) Offset(at, sight.top) else Offset(sight.left, at)
+                val to = if (guide.vertical) Offset(at, sight.bottom) else Offset(sight.right, at)
+                drawLine(color, from, to, strokeWidth = stroke.width, pathEffect = stroke.pathEffect)
+            }
+            val (own, others) = guides.partition { it.target == null }
+            if (others.isNotEmpty()) {
+                val targets = others.mapNotNull { it.target }.distinct().map { view.of(it) }
+                marked(ink.accent, width, effect = dash) { color, stroke ->
+                    for (box in targets) {
+                        drawRect(color, topLeft = Offset(box.left, box.top), size = Size(box.right - box.left, box.bottom - box.top), style = stroke)
+                    }
+                    lines(others, color, stroke)
                 }
             }
+            if (own.isNotEmpty()) marked(ink.second, width) { color, stroke -> lines(own, color, stroke) }
         }
     }
     val angle = scene.angle
@@ -182,7 +209,14 @@ internal fun BoxScope.SnapGuidesLayer(scene: SnapScene) {
         visible = angle != null,
         enter = scaleIn() + fadeIn(),
         exit = scaleOut() + fadeOut(),
-        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+        modifier = Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val under = (8.dp + top()).toPx()
+            layout(placeable.width, placeable.height) {
+                val sight = glass.sight()
+                placeable.place((sight.centerX - placeable.width / 2f).roundToInt(), (sight.top + under).roundToInt())
+            }
+        },
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -225,14 +259,16 @@ internal suspend fun PointerInputScope.detectTotalTransform(
      * whatever its turn. Null: the touches are the canvas's own already.
      */
     toCanvas: ((Offset) -> Offset)? = null,
+    /** How many times larger than it is laid out all this is seen: it starts to move after as little on the screen, whatever the zoom. */
+    seen: () -> Float = { 1f },
 ) {
     awaitEachGesture {
         var rotation = 0f
         var zoom = 1f
         var pan = Offset.Zero
         var moving = false
-        val touchSlop = viewConfiguration.touchSlop
         awaitFirstDown(requireUnconsumed = false)
+        val touchSlop = viewConfiguration.touchSlop / seen()
         do {
             val event = awaitPointerEvent()
             val canceled = event.changes.any { it.isConsumed }
@@ -281,3 +317,6 @@ internal fun turnedMove(delta: Offset, degrees: Float, stretchX: Float = 1f): Of
 internal fun snapThreshold(density: androidx.compose.ui.unit.Density): Float = with(density) { SNAP_DISTANCE.toPx() }
 
 private val SNAP_DISTANCE = 8.dp
+
+/** How wide a guide is. */
+private val GUIDE_LINE = 1.5.dp

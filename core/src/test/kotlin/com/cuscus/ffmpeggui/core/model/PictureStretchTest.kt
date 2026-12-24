@@ -108,13 +108,4 @@ class PictureStretchTest {
         // Within the sizes a caption has.
         assertEquals(0.5f, PictureStretch.textUpDown(0.3f, 4f, 40f, 1e6f, 0.02f, 0.5f).size, 0f)
     }
-
-    @Test
-    fun `a drag is measured along the turned box`() {
-        assertEquals(10f, PictureStretch.along(10f, 0f, 0f, sideways = true), 1e-4f)
-        assertEquals(0f, PictureStretch.along(10f, 0f, 0f, sideways = false), 1e-4f)
-        // Turned a quarter clockwise, its width runs down the screen.
-        assertEquals(10f, PictureStretch.along(0f, 10f, 90f, sideways = true), 1e-4f)
-        assertEquals(-10f, PictureStretch.along(10f, 0f, 90f, sideways = false), 1e-4f)
-    }
 }

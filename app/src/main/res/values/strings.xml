@@ -533,6 +533,7 @@
     <string name="settings_lift_hole_opaque">In files that hold no transparency (JPG, for one), the hole shows this colour:</string>
     <string name="settings_lift_hole_which">The hole is filled with:</string>
     <string name="rotate_handle">Turn: drag it round. Upright again: double tap</string>
+    <string name="resize_handle">Resize: drag it away from the middle or towards it</string>
     <string name="overlay_mute_hint">The video plays without its sound.</string>
     <string name="overlay_adjust_hint">Only this overlay changes, not the video under it.</string>
     <string name="motion_none">None</string>

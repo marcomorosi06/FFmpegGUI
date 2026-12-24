@@ -17,18 +17,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -47,6 +47,10 @@ import kotlin.math.min
  *    meets an edge), snaps to the picture's edges and to its middle with a
  *    tick, and grows in the theme's colour while it is held; the rule of
  *    thirds shows meanwhile.
+ *  - Its lines show on any picture (PictureMarks), and all of it keeps the size
+ *    it has on the screen, its handles' reach too, when the picture under it is
+ *    zoomed: zoomed in on, a small frame would otherwise be all handles, with
+ *    nowhere to take it whole.
  *  - With a fixed shape ([freeform] false) every handle keeps it: a corner
  *    grows the frame from the opposite corner, a side from the middle of
  *    the opposite side.
@@ -85,17 +89,20 @@ fun CropOverlay(
     modifier: Modifier = Modifier,
     /** True as a finger takes the frame, false as the last one leaves it. */
     onHeldChange: (Boolean) -> Unit = {},
+    /** How many times larger than it is laid out all of this is seen. */
+    zoom: () -> Float = { 1f },
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var held by remember { mutableStateOf<CropHandle?>(null) }
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val accent = MaterialTheme.colorScheme.primary
+    val ink = rememberMarkInk()
     val motion = MaterialTheme.motionScheme
     val currentRect by rememberUpdatedState(cropRect)
     val currentOnChange by rememberUpdatedState(onCropRectChange)
     val currentFreeform by rememberUpdatedState(freeform)
     val currentOnHeld by rememberUpdatedState(onHeldChange)
+    val currentZoom by rememberUpdatedState(zoom)
     // While a handle is held: the rule of thirds fades in, the handle grows.
     val grip by animateFloatAsState(if (held != null) 1f else 0f, motion.fastSpatialSpec(), label = "cropGrip")
 
@@ -104,7 +111,7 @@ fun CropOverlay(
         val w = canvasSize.width.toFloat()
         val h = canvasSize.height.toFloat()
         val r = Rect(currentRect.left * w, currentRect.top * h, currentRect.right * w, currentRect.bottom * h)
-        val reach = with(density) { TOUCH_REACH.toPx() }
+        val reach = with(density) { TOUCH_REACH.toPx() } / currentZoom()
         return Rect(point(handle, r), reach)
     }
 
@@ -123,7 +130,8 @@ fun CropOverlay(
                     val h = size.height.toFloat()
                     if (w <= 0f || h <= 0f) return@awaitEachGesture
                     val start = currentRect.let { Rect(it.left * w, it.top * h, it.right * w, it.bottom * h) }
-                    val reach = TOUCH_REACH.toPx()
+                    val seen = currentZoom()
+                    val reach = TOUCH_REACH.toPx() / seen
                     // The nearest handle within reach (a corner before a side), else the inside.
                     val handle = CropHandle.entries
                         .filter { it != CropHandle.MOVE }
@@ -138,7 +146,7 @@ fun CropOverlay(
                     haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     val ratio = if (start.height > 0f) start.width / start.height else 1f
                     val minSide = max(MIN_SIDE.toPx(), min(w, h) * MIN_SHARE)
-                    val snap = SNAP_DISTANCE.toPx()
+                    val snap = SNAP_DISTANCE.toPx() / seen
                     var snapped = false
                     var pinchFrom: Rect? = null
                     var pinchZoom = 1f
@@ -182,6 +190,10 @@ fun CropOverlay(
             },
     ) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
+        // A length on the screen, as it is drawn here.
+        val seen = currentZoom()
+        fun Dp.drawn(): Float = toPx() / seen
+        val rim = MARK_RIM.drawn()
         val frame = Rect(cropRect.left * size.width, cropRect.top * size.height, cropRect.right * size.width, cropRect.bottom * size.height)
 
         // What is cut away, dimmed.
@@ -194,28 +206,37 @@ fun CropOverlay(
 
         // The rule of thirds, while the frame is being changed.
         if (grip > 0.01f) {
-            val line = Color.White.copy(alpha = 0.55f * grip)
-            for (k in 1..2) {
-                val x = frame.left + frame.width * k / 3f
-                val y = frame.top + frame.height * k / 3f
-                drawLine(line, Offset(x, frame.top), Offset(x, frame.bottom), strokeWidth = 1.dp.toPx())
-                drawLine(line, Offset(frame.left, y), Offset(frame.right, y), strokeWidth = 1.dp.toPx())
+            marked(ink.line, 1.dp.drawn(), alpha = THIRDS_ALPHA * grip.coerceAtMost(1f), rim = 1.dp.drawn()) { color, stroke ->
+                for (k in 1..2) {
+                    val x = frame.left + frame.width * k / 3f
+                    val y = frame.top + frame.height * k / 3f
+                    drawLine(color, Offset(x, frame.top), Offset(x, frame.bottom), strokeWidth = stroke.width)
+                    drawLine(color, Offset(frame.left, y), Offset(frame.right, y), strokeWidth = stroke.width)
+                }
             }
         }
 
-        // The frame itself.
-        drawRect(Color.White.copy(alpha = 0.9f), topLeft = frame.topLeft, size = frame.size, style = Stroke(width = 1.5.dp.toPx()))
+        // The frame itself: along the picture's own edges, whole inside them.
+        val line = 1.5.dp.drawn()
+        val inside = line / 2f + rim
+        val left = max(frame.left, inside)
+        val top = max(frame.top, inside)
+        val framed = Size(min(frame.right, size.width - inside) - left, min(frame.bottom, size.height - inside) - top)
+        if (framed.width > 0f && framed.height > 0f) {
+            marked(ink.line, line, rim = rim) { color, stroke -> drawRect(color, topLeft = Offset(left, top), size = framed, style = stroke) }
+        }
 
         // The handles: brackets at the corners, bars in the middle of the sides, drawn inside the frame.
         val active = held
         CropHandle.entries.filter { it != CropHandle.MOVE }.forEach { handle ->
             val isHeld = active == handle || active == CropHandle.MOVE
-            val color = if (isHeld) lerp(Color.White, accent, grip) else Color.White
-            val thick = (if (isHeld) 4.dp.toPx() * (1f + 0.4f * grip) else 4.dp.toPx())
+            val color = if (isHeld) lerp(ink.line, ink.accent, grip.coerceIn(0f, 1f)) else ink.line
+            val thick = (if (isHeld) 4.dp.drawn() * (1f + 0.4f * grip) else 4.dp.drawn())
             if (handle.isCorner) {
-                drawCorner(frame, handle, color, thick, min(CORNER_LENGTH.toPx(), min(frame.width, frame.height) / 3f))
+                drawCorner(frame, handle, color, thick, min(CORNER_LENGTH.drawn(), min(frame.width, frame.height) / 3f), rim)
             } else {
-                drawSide(frame, handle, color, thick, min(SIDE_LENGTH.toPx() * (if (isHeld) 1f + 0.3f * grip else 1f), (if (handle == CropHandle.TOP || handle == CropHandle.BOTTOM) frame.width else frame.height) / 3f))
+                val room = (if (handle == CropHandle.TOP || handle == CropHandle.BOTTOM) frame.width else frame.height) / 3f
+                drawSide(frame, handle, color, thick, min(SIDE_LENGTH.drawn() * (if (isHeld) 1f + 0.3f * grip else 1f), room), rim)
             }
         }
     }
@@ -351,20 +372,21 @@ private fun snapped(rect: Rect, handle: CropHandle, w: Float, h: Float, snap: Fl
 }
 
 /** A corner bracket of [frame], inside it, [length] along each side. */
-private fun DrawScope.drawCorner(frame: Rect, handle: CropHandle, color: Color, thick: Float, length: Float) {
+private fun DrawScope.drawCorner(frame: Rect, handle: CropHandle, color: Color, thick: Float, length: Float, rim: Float) {
     val c = point(handle, frame)
     val inX = if (handle.left) 1f else -1f
     val inY = if (handle.top) 1f else -1f
     val edge = Offset(c.x + inX * thick / 2f, c.y + inY * thick / 2f)
-    val shadow = Color.Black.copy(alpha = 0.35f)
-    for ((tint, width) in listOf(shadow to thick + 2.dp.toPx(), color to thick)) {
-        drawLine(tint, edge, Offset(edge.x + inX * length, edge.y), strokeWidth = width, cap = StrokeCap.Round)
-        drawLine(tint, edge, Offset(edge.x, edge.y + inY * length), strokeWidth = width, cap = StrokeCap.Round)
+    val bracket = Path().apply {
+        moveTo(edge.x + inX * length, edge.y)
+        lineTo(edge.x, edge.y)
+        lineTo(edge.x, edge.y + inY * length)
     }
+    marked(color, thick, rim = rim, round = true) { tint, stroke -> drawPath(bracket, tint, style = stroke) }
 }
 
 /** The bar in the middle of a side of [frame], inside it, [length] long. */
-private fun DrawScope.drawSide(frame: Rect, handle: CropHandle, color: Color, thick: Float, length: Float) {
+private fun DrawScope.drawSide(frame: Rect, handle: CropHandle, color: Color, thick: Float, length: Float, rim: Float) {
     val c = point(handle, frame)
     val inward = when (handle) {
         CropHandle.TOP -> Offset(0f, thick / 2f)
@@ -374,8 +396,7 @@ private fun DrawScope.drawSide(frame: Rect, handle: CropHandle, color: Color, th
     }
     val along = if (handle == CropHandle.TOP || handle == CropHandle.BOTTOM) Offset(length / 2f, 0f) else Offset(0f, length / 2f)
     val middle = c + inward
-    drawLine(Color.Black.copy(alpha = 0.35f), middle - along, middle + along, strokeWidth = thick + 2.dp.toPx(), cap = StrokeCap.Round)
-    drawLine(color, middle - along, middle + along, strokeWidth = thick, cap = StrokeCap.Round)
+    marked(color, thick, rim = rim, round = true) { tint, stroke -> drawLine(tint, middle - along, middle + along, strokeWidth = stroke.width, cap = stroke.cap) }
 }
 
 /**
@@ -383,6 +404,9 @@ private fun DrawScope.drawSide(frame: Rect, handle: CropHandle, color: Color, th
  * of the screen's edges, where the system's gestures are.
  */
 internal val CROP_FRAME_INSET = 24.dp
+
+/** How strong the rule of thirds is, drawn while the frame is changed. */
+private const val THIRDS_ALPHA = 0.7f
 
 /** How far from a handle a finger still catches it. */
 private val TOUCH_REACH = 32.dp

@@ -16,7 +16,8 @@ object Contrast {
     /** Whether each text of [pairs] (text to background) can be read. */
     fun allReadable(pairs: List<Pair<Int, Int>>): Boolean = pairs.all { (text, background) -> ratio(text, background) >= READABLE }
 
-    private fun luminance(argb: Int): Double =
+    /** How light a colour is to the eye, 0 (black) to 1 (white). */
+    internal fun luminance(argb: Int): Double =
         0.2126 * linear(argb shr 16 and 0xFF) + 0.7152 * linear(argb shr 8 and 0xFF) + 0.0722 * linear(argb and 0xFF)
 
     private fun linear(channel: Int): Double {

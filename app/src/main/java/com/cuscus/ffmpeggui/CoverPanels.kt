@@ -42,8 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -119,11 +122,14 @@ private sealed interface CoverDrag {
  * and resizes them. A tap picks an area up, or puts it down. A drag from a
  * corner of the one picked up resizes it; from inside an area it moves it
  * (with the brush, only the one picked up: elsewhere it paints); from
- * anywhere else it draws. A second finger leaves the stage to zoom.
+ * anywhere else it draws. A second finger leaves the stage to zoom. The
+ * outlines show on any photo (PictureMarks), and with the reach of the finger
+ * keep their size on the screen however far it is zoomed ([zoom]).
  */
 @Composable
-internal fun CoverAreasLayer(layer: CoverLayer, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+internal fun CoverAreasLayer(layer: CoverLayer, modifier: Modifier = Modifier, zoom: () -> Float = { 1f }) {
+    val ink = rememberMarkInk()
+    val currentZoom by rememberUpdatedState(zoom)
     val haptic = LocalHapticFeedback.current
     val current by rememberUpdatedState(layer)
     // What the finger is drawing, until it lifts.
@@ -145,11 +151,14 @@ internal fun CoverAreasLayer(layer: CoverLayer, modifier: Modifier = Modifier) {
                         Modifier
                     } else {
                         Modifier.pointerInput(Unit) {
-                            val grab = HANDLE_GRAB.toPx()
-                            val smallest = MIN_DRAWN.toPx()
                             awaitEachGesture {
                                 val down = awaitFirstDown()
                                 down.consume()
+                                // On the screen, whatever the photo is zoomed to.
+                                val seen = currentZoom()
+                                val grab = HANDLE_GRAB.toPx() / seen
+                                val smallest = MIN_DRAWN.toPx() / seen
+                                val slop = viewConfiguration.touchSlop / seen
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val h = size.height.toFloat().coerceAtLeast(1f)
                                 val start = down.position
@@ -168,7 +177,7 @@ internal fun CoverAreasLayer(layer: CoverLayer, modifier: Modifier = Modifier) {
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) break
                                     val at = change.position
-                                    if (!dragging && (at - start).getDistance() > viewConfiguration.touchSlop) {
+                                    if (!dragging && (at - start).getDistance() > slop) {
                                         dragging = true
                                         when (drag) {
                                             is CoverDrag.Move -> current.onSelect(drag.index)
@@ -227,14 +236,13 @@ internal fun CoverAreasLayer(layer: CoverLayer, modifier: Modifier = Modifier) {
                     },
                 ),
         ) {
-            layer.areas.forEachIndexed { i, area -> drawCoverArea(area, scheme.primary, picked = i == layer.selected) }
-            drawn?.let { drawCoverArea(it, scheme.primary, picked = false) }
+            val seen = currentZoom()
+            layer.areas.forEachIndexed { i, area -> drawCoverArea(area, ink, seen, picked = i == layer.selected) }
+            drawn?.let { drawCoverArea(it, ink, seen, picked = false) }
             layer.selected?.let { layer.areas.getOrNull(it) }?.let { area ->
                 for (corner in corners(area)) {
                     val at = Offset(corner.x * size.width, corner.y * size.height)
-                    drawCircle(Color.Black.copy(alpha = COVER_HALO), HANDLE_RADIUS.toPx() + 2.dp.toPx(), at)
-                    drawCircle(scheme.primary, HANDLE_RADIUS.toPx(), at)
-                    drawCircle(scheme.onPrimary, HANDLE_RADIUS.toPx() * 0.4f, at)
+                    drawGrip(at, HANDLE_SIZE.toPx(), HANDLE_SIZE.toPx(), 0f, HANDLE_RING.toPx(), 1f / seen, ink)
                 }
             }
         }
@@ -319,23 +327,18 @@ private fun drawnArea(layer: CoverLayer, way: List<CoverPoint>, w: Float, h: Flo
     )
 }
 
-/** One area: its outline (a stroke's, its box's when picked up), dashed and white while left bare. */
-private fun DrawScope.drawCoverArea(area: CoverArea, accent: Color, picked: Boolean) {
+/** One area: its outline (a stroke's, its box's when picked up), dashed and white while left bare; on a photo seen [seen] times as large. */
+private fun DrawScope.drawCoverArea(area: CoverArea, ink: MarkInk, seen: Float, picked: Boolean) {
     val topLeft = Offset((area.cx - area.rx) * size.width, (area.cy - area.ry) * size.height)
     val box = Size(2 * area.rx * size.width, 2 * area.ry * size.height)
-    val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
-    val halo = Stroke(width = 5.dp.toPx())
-    val line = if (area.on) Stroke(width = (if (picked) 3.dp else 2.dp).toPx()) else Stroke(width = 2.dp.toPx(), pathEffect = dashes)
-    val color = if (area.on) accent else Color.White
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx() / seen, 6.dp.toPx() / seen))
+    val line = (if (area.on && picked) 3.dp else 2.dp).toPx() / seen
+    val rim = MARK_RIM.toPx() / seen
+    val color = if (area.on) ink.accent else ink.line
+    val effect = if (area.on) null else dashes
     when (area.shape) {
-        CoverShape.ELLIPSE -> {
-            drawOval(Color.Black.copy(alpha = COVER_HALO), topLeft, box, style = halo)
-            drawOval(color, topLeft, box, style = line)
-        }
-        CoverShape.RECTANGLE -> {
-            drawRect(Color.Black.copy(alpha = COVER_HALO), topLeft, box, style = halo)
-            drawRect(color, topLeft, box, style = line)
-        }
+        CoverShape.ELLIPSE -> marked(color, line, rim = rim, effect = effect) { tone, stroke -> drawOval(tone, topLeft, box, style = stroke) }
+        CoverShape.RECTANGLE -> marked(color, line, rim = rim, effect = effect) { tone, stroke -> drawRect(tone, topLeft, box, style = stroke) }
         CoverShape.BRUSH -> {
             val width = 2 * area.radius * max(size.width, size.height)
             val path = Path().apply {
@@ -344,15 +347,30 @@ private fun DrawScope.drawCoverArea(area: CoverArea, accent: Color, picked: Bool
                 }
             }
             if (area.points.size == 1) {
-                drawCircle(color.copy(alpha = COVER_TINT), width / 2, Offset(area.cx * size.width, area.cy * size.height))
+                val middle = Offset(area.cx * size.width, area.cy * size.height)
+                drawCircle(color.copy(alpha = COVER_TINT), width / 2, middle)
+                marked(color, line, rim = rim) { tone, stroke -> drawCircle(tone, width / 2, middle, style = stroke) }
             } else {
-                drawPath(path, color.copy(alpha = COVER_TINT), style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                // The stroke so much wider (or narrower: a thin one then has no inside).
+                fun lay(more: Float, tone: Color, blend: BlendMode = BlendMode.SrcOver) {
+                    if (width + more <= 0f) return
+                    drawPath(path, tone, style = Stroke(width = width + more, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = blend)
+                }
+                // Its outline, on a layer of its own: the stroke in the rim's tone, in the line's, then hollowed out.
+                val canvas = drawContext.canvas
+                canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+                lay(line + 2f * rim, RIM_COLOR)
+                lay(line, color, BlendMode.Src)
+                lay(-line, RIM_COLOR, BlendMode.Src)
+                lay(-line - 2f * rim, Color.Black, BlendMode.Clear)
+                canvas.restore()
+                lay(-line - 2f * rim, color.copy(alpha = COVER_TINT))
             }
         }
     }
     // An ellipse's or a stroke's corners hang from its box.
     if (picked && area.shape != CoverShape.RECTANGLE) {
-        drawRect(color.copy(alpha = 0.7f), topLeft, box, style = Stroke(width = 1.dp.toPx(), pathEffect = dashes))
+        marked(color, 1.dp.toPx() / seen, rim = rim, effect = dashes) { tone, stroke -> drawRect(tone, topLeft, box, style = stroke) }
     }
 }
 
@@ -500,10 +518,10 @@ private val COVER_COLORS = listOf(
 /** Half the shortest side of an area drawn or resized: less is a slip of the finger. */
 private val MIN_DRAWN = 6.dp
 
-/** A corner's handle, and how far from it a finger still takes it. */
-private val HANDLE_RADIUS = 7.dp
+/** A corner's handle with the ring in it, and how far from it a finger still takes it. */
+private val HANDLE_SIZE = 15.dp
+private val HANDLE_RING = 2.2.dp
 private val HANDLE_GRAB = 24.dp
 
-/** How dark the halo around an outline is, and how strong a stroke's tint. */
-private const val COVER_HALO = 0.35f
+/** How strong a stroke's tint is, within its outline. */
 private const val COVER_TINT = 0.3f

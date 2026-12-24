@@ -469,7 +469,8 @@ takes fingers nothing on the canvas took: once a layer consumed a move of the
 gesture (a sticker or text dragged, pinched or turned, the crop frame), the
 gesture is the layer's to the end, a second finger beside it included; and the
 zoom starts only past 1.6 times the layers' slop, so a layer under the fingers
-always claims them first (it sees every move before the stage). A stroke under way when a second finger lands is
+always claims them first (it sees every move before the stage; its slop is that
+of the screen, `detectTotalTransform`'s `seen`, whatever the zoom). A stroke under way when a second finger lands is
 dropped (`DrawingLayer`). The zoom pill springs it back to fit. Zoom is a view
 of the canvas only: nothing of it reaches the project or the export.
 
@@ -479,6 +480,9 @@ until the frame fills the stage but for a margin left for its handles, and
 centred on it (`core/image/CropFocus`, tested; `StageZoom.animateTo`, the
 theme's default spatial spring). Never while a finger holds the frame
 (`CropOverlay`'s `onHeldChange`): the picture does not move under the finger.
+Its lines, its handles and how far from them a finger takes them keep their
+size on the screen (`zoom`): six times larger with the picture, the handles
+of a small frame would leave nowhere to take it whole.
 A frame that nearly fills the picture leaves it as it fits; the crop tool
 closed, the picture fits again. In the video editor the same zoom is a layer
 of the frame (`EditorPreview`), which clips it.
@@ -1420,14 +1424,14 @@ The photo editor's canvas puts the photo back the same three ways
 (`fitPictureOnCanvas(CanvasFit)`, `stretchedPhoto`); a photo stretched to its
 canvas is stretched again to the canvas's new shape when it changes. By hand,
 a selected picture (the photo too) has a bar in the middle of its right side
-and of its bottom (`StretchHandle`): the side one makes it wider or narrower
+and of its bottom (`SelectionGlass`): the side one makes it wider or narrower
 and keeps its height (width and stretch grow by the same factor), the bottom
 one taller or shorter and keeps its width (only the stretch), both as the
 export lays them (its look's room counted, within `MIN_STRETCH`..`MAX_STRETCH`
 and the widths laid) and snapping to its own shape within 4%, with a tick
-(`core/model/PictureStretch`, tested). The finger is followed in the root's
-coordinates and projected on the turned box's axes (`PictureStretch.along`),
-since the bar moves with the edge it pulls; the corner grip and two fingers
+(`core/model/PictureStretch`, tested). The finger is followed on the glass over
+the picture, by its moves alone (the bar moves with the edge it pulls), and
+projected on the turned box's axes (`SelectionFrame.own`); the corner grip and two fingers
 keep its shape. While it is out of its shape (`laidStretch != 1`), its Arrange
 card and the photo's canvas panel say so, with "Own shape" (`StretchedNotice`:
 the stretch back to 1, where it is and as wide).
@@ -1855,10 +1859,9 @@ wider than twice the frame; narrower, it is narrowed after them; `setsar=1`
 each time), then `rotate` about that middle; laid back with the anchor at its
 place, plainly or by the same blend as a picture. The preview stretches and
 turns it about the same point (`scaleX`, `rotationZ`, `transformOrigin`: scale
-first, as the export) and mixes it with its `blendMode` (offscreen); its grips
-are drawn back round in the stretched layer (`squash`). Upright, normal and in
+first, as the export) and mixes it with its `blendMode` (offscreen). Upright, normal and in
 its own shape, a caption is drawn straight on the frame as before. By hand a
-selected caption has the bars of a picture (`StretchHandle`): the side one
+selected caption has the bars of a picture (`SelectionGlass`): the side one
 makes it wider at its size (`PictureStretch.textSideways`), the bottom one
 taller at its width (`textUpDown`: the size grows, the stretch shrinks as
 much), snapping to its own shape within 4%; its Layout panel offers "Own
@@ -1903,7 +1906,7 @@ picture's. Not for a command written by hand, which names its own files.
 
 The Edit panel has the words alone; the size, how the
 lines are lined up and whether they wrap are in Style, with the font; tapping a selected caption opens it. The grips lie on a frame
-round the letters that keeps them apart on a small text (`selectionFrame`), and
+round the letters that keeps them apart on a small text (`SelectionFrame.around`), and
 the nine places of the Position panel are laid as they lie on the frame.
 
 **Panel.** `ImageBlendPanel`: the chosen mode large, in a badge that morphs into
@@ -1918,7 +1921,8 @@ can be moved by hand registers its box in a `SnapScene`: captions (as drawn,
 stretched), pictures, stickers, shapes and videos laid over (turned, their
 look's room included), the video itself on its canvas, and the styled
 subtitles (their lines as drawn). Moved, a thing's edges and middle stick to
-the frame's and to the others' (`snapMove`, within 8 dp); resized or
+the frame's and to the others' (`snapMove`, within 8 dp of the screen, however
+far the photo editor is zoomed: `SnapScene.zoom`); resized or
 stretched (two fingers, the corner grip, the side bars, the subtitles'
 corner), its moving edges do (`snapResize`: the box is affine in the one
 number the gesture changes, a size, a scale or how far a bar was pulled, so
@@ -1928,12 +1932,46 @@ that first. The lines show while it sticks, a tick each time it catches, and
 go when the finger lifts. The subtitles once only held to the middle; with no
 scene they still do.
 
+**The glass** (`SelectionGlass.kt`; the geometry is `core/preview/SelectionFrame`,
+the colours `core/color/PictureInk`, both tested). What is selected on a picture
+shows in a frame with its grips: a corner that resizes it, two bars that stretch
+it, a knob that turns it. They were once drawn on the thing itself, in the
+theme's accent: a thin mint line, lost on a light picture (on more than half of
+an ordinary bright clip it had less than the 3:1 of contrast WCAG asks of
+anything one works with), and one that faded, blended, was covered and cut with
+what it went round. Now each thing only says where it lies and what its grips do
+(`Picked`, given to its `SnapScene` by `ShowPicked`), and one glass over the
+picture draws them all, the guides too: after the picture's looks, its fades and
+its round corners, so that none of them reaches it. Every mark is a light line in
+a dark rim (`PictureMarks.kt`: `marked`, `drawGrip`), white on black at 60 %: the rim shows on
+a light picture, the line on a dark one, and between the two there is always 3:1
+or more (white: 5.7:1), in every theme, since `PictureInk` takes the lighter of an
+accent's two tones for lines and the darker to fill the grips, and lightens or
+darkens an odd one as far as it must. The crop, the parts covered, the faces and
+the straightening grid are drawn the same way.
+
+The glass is laid as large as the stage and knows how the canvas lies under it
+(`GlassView`): in the photo editor, zoomed up to eight times, frame and grips keep
+their size and their reach. Where the thing goes past what can be seen, its
+frame closes along that edge (`Path.op` with the canvas's own round corners) and
+each grip goes to the like place of the part in sight (`corner`, `side`,
+`knob`), so that a picture over the whole canvas, or mostly off it, is still
+worked with all of them. The glass is never on the picture that is exported, and
+goes as the preview starts to play, so that the picture is seen as it comes out;
+what is picked while it plays does show. A thing selected at a time of the video
+when it is not there shows to be worked on, whole, in a dashed frame, but only
+while the preview is still: playing, it shows in its own time alone, as in the
+export.
+
 **Turning by hand.** What is selected on the picture (a caption, a picture, a
-video) has a knob beyond its top (`RotateHandle`): dragged, it turns the thing
-to face the finger, about its middle (a caption: its anchor), caught by whole
+video) has a knob beyond its top: dragged, it turns the thing as far as the finger
+goes round its middle (a caption: its anchor), caught by whole
 steps of 45 degrees with a tick (`SnapScene.turn`), the angle in a pill
-meanwhile; a double tap stands it upright. Where the knob would leave the
-frame it sits below. Two fingers turn a caption as they do a picture, and the
+meanwhile; a double tap stands it upright. The finger's way is counted about the
+middle as it was when the knob was taken (`swept`): a picture is laid by the box
+that holds it turned, so its middle moves as it turns, and worked out from
+where that is now a wide picture in a corner swung back and forth. Where the knob would leave the
+frame it sits below, and with no room there either on the thing itself. Two fingers turn a caption as they do a picture, and the
 Rotate tool has the angle on a slider (a caption has no flips). A turned (or
 stretched) thing feels its touches in its own coordinates, turned with it: a
 drag moves it by the finger's move turned and stretched back onto the canvas

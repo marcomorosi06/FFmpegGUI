@@ -165,6 +165,7 @@ import com.cuscus.ffmpeggui.preview.filterThumbnails
 import com.cuscus.ffmpeggui.preview.fitted
 import com.cuscus.ffmpeggui.preview.renderPicture
 import com.cuscus.ffmpeggui.core.model.ColorSettings
+import com.cuscus.ffmpeggui.core.preview.GlassView
 import com.cuscus.ffmpeggui.core.preview.eqMatrix
 import androidx.compose.material.icons.rounded.ContentCut
 import com.cuscus.ffmpeggui.core.model.KeyMode
@@ -1883,6 +1884,9 @@ private fun PictureStage(
     val motion = MaterialTheme.motionScheme
     // The canvas at zoom 1, in pixels: how far a zoomed one may be moved.
     val fitted = remember { FloatArray(2) }
+    // What lies on the picture and what is selected there (see the glass over it, below).
+    val scene = rememberSnapScene()
+    val ink = rememberMarkInk()
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -2046,6 +2050,7 @@ private fun PictureStage(
                                 onEditText = onEditText,
                                 playing = { false },
                                 fadeLevel = { 1f },
+                                scene = scene,
                                 exportHeight = exportHeight,
                                 pictures = if (canvas != null) mapOf(PHOTO_LAYER_ID to picture) else emptyMap(),
                             )
@@ -2053,14 +2058,16 @@ private fun PictureStage(
                         }
                     }
                     if (grid) {
-                        val lineColor = Color.White.copy(alpha = 0.55f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = 1.dp.toPx()
-                            for (k in 1 until GRID_LINES) {
-                                val x = size.width * k / GRID_LINES
-                                val y = size.height * k / GRID_LINES
-                                drawLine(lineColor, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), stroke)
-                                drawLine(lineColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke)
+                            // On any picture, and as thin however far it is zoomed.
+                            val width = 1.dp.toPx() / zoom.scale
+                            marked(ink.line, width, alpha = GRID_ALPHA, rim = width) { color, stroke ->
+                                for (k in 1 until GRID_LINES) {
+                                    val x = size.width * k / GRID_LINES
+                                    val y = size.height * k / GRID_LINES
+                                    drawLine(color, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), stroke.width)
+                                    drawLine(color, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), stroke.width)
+                                }
                             }
                         }
                     }
@@ -2068,7 +2075,7 @@ private fun PictureStage(
                         LiftEffects(lift = lift, modifier = Modifier.fillMaxSize())
                     }
                     if (cover != null) {
-                        CoverAreasLayer(layer = cover, modifier = Modifier.fillMaxSize())
+                        CoverAreasLayer(layer = cover, modifier = Modifier.fillMaxSize(), zoom = { zoom.scale })
                     }
                     if (crop != null) {
                         CropOverlay(
@@ -2077,10 +2084,34 @@ private fun PictureStage(
                             onCropRectChange = { changed -> onCrop(CropRect(changed.left, changed.top, changed.width, changed.height)) },
                             modifier = Modifier.fillMaxSize(),
                             onHeldChange = { cropHeld = it },
+                            zoom = { zoom.scale },
                         )
                     }
                 }
             }
+        }
+        // Over the stage, not on the picture: the frame and the grips of what is selected keep their
+        // size as it is zoomed, and its round corners cut none of them. Not while the finger draws.
+        if (showOverlays && !drawing) {
+            val stageWide = constraints.maxWidth
+            val stageHigh = constraints.maxHeight
+            SelectionGlass(
+                scene = scene,
+                canvasWidth = { pictureWidthPx },
+                canvasHeight = { pictureHeightPx },
+                playing = { false },
+                view = {
+                    val inset = framePx.roundToInt()
+                    GlassView(
+                        scale = zoom.scale,
+                        x = GlassView.start(stageWide, (scale * wholeW).roundToInt(), inset, zoom.scale, zoom.x),
+                        y = GlassView.start(stageHigh, (scale * wholeH).roundToInt(), inset, zoom.scale, zoom.y),
+                    )
+                },
+                // Under the pill that says how far it is zoomed.
+                top = { if (zoom.zoomed) 44.dp else 0.dp },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         ZoomPill(
             zoom = zoom,
@@ -2314,6 +2345,9 @@ private const val DEFAULT_PICTURE_SIDE = 1080
 
 /** Cells of the straightening grid along each side. */
 private const val GRID_LINES = 6
+
+/** How strong that grid is. */
+private const val GRID_ALPHA = 0.7f
 
 /** One look asked of the painters, numbered in the order asked. */
 private class RenderAsk(val seq: Int, val raster: Raster, val edit: ImageEdit, val effects: Effects)

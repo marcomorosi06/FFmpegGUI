@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,7 +73,7 @@ internal class FaceLayer(
  */
 @Composable
 internal fun FaceAreasLayer(layer: FaceLayer, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+    val ink = rememberMarkInk()
     val haptic = LocalHapticFeedback.current
     val current by rememberUpdatedState(layer)
     // The rectangle a finger is drawing, corner to corner, in pixels.
@@ -166,41 +165,35 @@ internal fun FaceAreasLayer(layer: FaceLayer, modifier: Modifier = Modifier) {
         ) {
             val grow = 0.85f + 0.15f * shown.value
             for (area in layer.areas) {
-                drawArea(area, grow, alpha = shown.value, accent = scheme.primary)
+                drawArea(area, grow, alpha = shown.value.coerceIn(0f, 1f), ink = ink)
             }
             drawn?.let { (a, b) ->
                 val topLeft = Offset(min(a.x, b.x), min(a.y, b.y))
                 val oval = Size(abs(b.x - a.x), abs(b.y - a.y))
-                drawOval(Color.Black.copy(alpha = HALO_ALPHA), topLeft, oval, style = Stroke(width = 4.dp.toPx()))
-                drawOval(Color.White, topLeft, oval, style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()))))
+                marked(ink.line, 2.dp.toPx(), effect = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 6.dp.toPx()))) { color, stroke ->
+                    drawOval(color, topLeft, oval, style = stroke)
+                }
             }
         }
     }
 }
 
-/** One area's outline: whole and in the theme's colour while covered, dashed and white while left bare. */
-private fun DrawScope.drawArea(area: CoverArea, grow: Float, alpha: Float, accent: Color) {
+/** One area's outline: whole and in the theme's colour while covered, dashed and white while left bare; seen on any picture (PictureMarks). */
+private fun DrawScope.drawArea(area: CoverArea, grow: Float, alpha: Float, ink: MarkInk) {
     val rx = area.rx * size.width * grow
     val ry = area.ry * size.height * grow
     val topLeft = Offset(area.cx * size.width - rx, area.cy * size.height - ry)
     val oval = Size(2 * rx, 2 * ry)
-    drawOval(Color.Black.copy(alpha = HALO_ALPHA * alpha), topLeft, oval, style = Stroke(width = 5.dp.toPx()))
-    if (area.on) {
-        drawOval(accent.copy(alpha = alpha), topLeft, oval, style = Stroke(width = 2.5.dp.toPx()))
-    } else {
-        drawOval(
-            Color.White.copy(alpha = alpha),
-            topLeft,
-            oval,
-            style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))),
-        )
+    val dashes = if (area.on) null else PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
+    marked(if (area.on) ink.accent else ink.line, (if (area.on) 2.5.dp else 2.dp).toPx(), alpha = alpha, effect = dashes) { color, stroke ->
+        drawOval(color, topLeft, oval, style = stroke)
     }
 }
 
 /** While the faces are looked for: a band of the theme's colour sweeping the picture, over and over. */
 @Composable
 internal fun FaceScan(modifier: Modifier = Modifier) {
-    val tint = MaterialTheme.colorScheme.primary
+    val tint = rememberMarkInk().accent
     val sweep by rememberInfiniteTransition(label = "faceScan").animateFloat(
         initialValue = -0.25f,
         targetValue = 1.25f,
@@ -217,7 +210,7 @@ internal fun FaceScan(modifier: Modifier = Modifier) {
                 endY = y + band,
             ),
         )
-        drawLine(tint.copy(alpha = 0.8f), Offset(0f, y), Offset(size.width, y), strokeWidth = 2.dp.toPx())
+        marked(tint, 2.dp.toPx(), alpha = 0.8f) { color, stroke -> drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke.width) }
     }
 }
 
@@ -251,9 +244,6 @@ internal fun CoverSample(style: CoverStyle, color: Color) {
 
 /** A drawn area smaller than this (half its shorter side, in pixels of the screen) is a slip of the finger. */
 private const val MIN_DRAWN_PX = 12f
-
-/** How dark the halo around an outline is, so that it shows on any picture. */
-private const val HALO_ALPHA = 0.35f
 
 /** How long one sweep of the search takes. */
 private const val SCAN_MS = 1_400

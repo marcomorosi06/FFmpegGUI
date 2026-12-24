@@ -1,8 +1,6 @@
 package com.cuscus.ffmpeggui.core.model
 
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * A picture laid over the video (or a photo on its canvas), or a caption,
@@ -36,18 +34,6 @@ object PictureStretch {
 
     /** The picture's width ([scaleW]) and [stretch] after a pull; [ownShape] when it snapped back to its shape. */
     data class Pulled(val scaleW: Float, val stretch: Float, val ownShape: Boolean)
-
-    /**
-     * [drag] pixels (screen) made [dx], [dy] along the box turned by
-     * [degrees] (clockwise, as the editors turn it): along its width when
-     * [sideways], else along its height.
-     */
-    fun along(dx: Float, dy: Float, degrees: Float, sideways: Boolean): Float {
-        val radians = Math.toRadians(degrees.toDouble())
-        val c = cos(radians).toFloat()
-        val s = sin(radians).toFloat()
-        return if (sideways) dx * c + dy * s else -dx * s + dy * c
-    }
 
     /**
      * Wider or narrower by the side handle, its height kept: the picture's
