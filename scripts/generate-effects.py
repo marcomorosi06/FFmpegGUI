@@ -977,6 +977,20 @@ KINDS = {
 }
 
 
+# The colour (0 to 255) that stands for an effect's own where the editor turns its colours round the
+# wheel: the light's, or the most telling of several. White light (snow, rain, smoke) has none to turn.
+TINT = {
+    "sparks": (255, 186, 84),
+    "fireworks": (255, 204, 77),
+    "flames": (255, 138, 46),
+    "confetti": (255, 51, 82),
+    "dust": (255, 233, 170),
+    "bokeh": (255, 191, 115),
+    "hearts": (255, 64, 112),
+    "math": (255, 237, 168),
+}
+
+
 # How opaque an effect that is not only light is: the share of its red, green and blue that hides
 # what is behind it (added up, at most all of it), read on its colours as drawn, whatever colours
 # they are turned to in the editor. Fire is as opaque as it is red, its brightest channel at every
@@ -1116,10 +1130,31 @@ def make_alpha_sheet(name, out_dir):
 
 # The picker's tiles: each effect as a sheet of small frames (a JPEG of
 # SHEET_COLUMNS frames a row), at SHEET_FPS, which the app flicks through at
-# the effect's own speed without decoding any video.
+# the effect's own speed without decoding any video. A transition's hold the
+# whole frame.
 SHEET_FPS = 15
 SHEET_W, SHEET_H = 160, 90
 SHEET_COLUMNS = 8
+
+# A loop's hold a part of the frame, from closer: whole, on a tile a centimetre wide, a spark, a
+# flake or a piece of paper would be a speck. In pixels of the frame, its left, top and width; its
+# height is that of the tile's shape, so that nothing in it is wasted.
+CLOSE_W, CLOSE_H = 144, 100
+CLOSE_UP = {
+    "sparks": (455, 406, 453),
+    "fireworks": (270, 8, 840),
+    "flames": (210, 123, 860),
+    "smoke": (121, 0, 1036),
+    "snow": (400, 200, 330),
+    "rain": (380, 180, 440),
+    "confetti": (768, 100, 300),
+    "dust": (330, 268, 560),
+    "bokeh": (470, 130, 760),
+    "hearts": (60, 130, 600),
+    "math": (620, 120, 560),
+}
+# Each of its pixels comes from this many times as many across and down.
+CLOSE_FINER = 4
 
 
 def frame_count(path):
@@ -1130,29 +1165,46 @@ def frame_count(path):
     return int(out.strip())
 
 
-def make_sheet(name, out_dir):
-    """The effect's sheet of small frames, from its video; returns what the index says of it."""
-    video = os.path.join(out_dir, name + ".mp4")
+def small_frames(name, out_dir, width, height, crop=""):
+    """The frames of effect [name]'s video that its sheet holds, [width] x [height], cut by the filter [crop] first."""
     limit = ["-t", f"{SHEET_SECONDS[name]:.3f}"] if name in SHEET_SECONDS else []
     raw = subprocess.run(
-        ["ffmpeg", "-v", "error", *limit, "-i", video, "-vf",
-         f"fps={SHEET_FPS},scale={SHEET_W}:{SHEET_H}:flags=area",
+        ["ffmpeg", "-v", "error", *limit, "-i", os.path.join(out_dir, name + ".mp4"), "-vf",
+         f"fps={SHEET_FPS},{crop}scale={width}:{height}:flags=area",
          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
         capture_output=True, check=True).stdout
-    frames = np.frombuffer(raw, np.uint8).reshape(-1, SHEET_H, SHEET_W, 3)
-    count = len(frames)
+    return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
+
+
+def close_up_frames(name, out_dir):
+    """
+    The same, of the part of the frame a loop's tile shows (CLOSE_UP). What is averaged is the light to
+    the fourth: a streak thinner than a pixel would otherwise fade into the black beside it.
+    """
+    left, top, width = CLOSE_UP[name]
+    height = width * CLOSE_H // CLOSE_W
+    k = CLOSE_FINER
+    fine = small_frames(name, out_dir, CLOSE_W * k, CLOSE_H * k, f"crop={width}:{height}:{left}:{min(top, H - height)}:exact=1,")
+    light = fine.reshape(-1, CLOSE_H, k, CLOSE_W, k, 3).astype(np.float32) / 255
+    return np.rint((light ** 4).mean((2, 4)) ** 0.25 * 255).astype(np.uint8)
+
+
+def make_sheet(name, out_dir):
+    """The effect's sheet of small frames, from its video; returns what the index says of it."""
+    frames = close_up_frames(name, out_dir) if name in CLOSE_UP else small_frames(name, out_dir, SHEET_W, SHEET_H)
+    count, height, width = frames.shape[:3]
     rows = (count + SHEET_COLUMNS - 1) // SHEET_COLUMNS
-    sheet = np.zeros((rows * SHEET_H, SHEET_COLUMNS * SHEET_W, 3), np.uint8)
+    sheet = np.zeros((rows * height, SHEET_COLUMNS * width, 3), np.uint8)
     for i, f in enumerate(frames):
         r, c = divmod(i, SHEET_COLUMNS)
-        sheet[r * SHEET_H:(r + 1) * SHEET_H, c * SHEET_W:(c + 1) * SHEET_W] = f
+        sheet[r * height:(r + 1) * height, c * width:(c + 1) * width] = f
     path = os.path.join(out_dir, name + ".jpg")
     proc = subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
          "-s", f"{sheet.shape[1]}x{sheet.shape[0]}", "-i", "-", "-q:v", "4", path],
         input=sheet.tobytes(), check=True)
     return {"file": name + ".jpg", "frames": count, "columns": SHEET_COLUMNS,
-            "fps": SHEET_FPS, "width": SHEET_W, "height": SHEET_H}
+            "fps": SHEET_FPS, "width": width, "height": height}
 
 
 def main():
@@ -1193,6 +1245,8 @@ def main():
             entry["body"] = list(BODY[name])
         if name in SHADE:
             entry["shade"] = SHADE[name]
+        if name in TINT:
+            entry["tint"] = list(TINT[name])
         if name in AUDIO:
             entry["audio"] = True
         if name in ALPHA:

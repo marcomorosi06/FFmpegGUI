@@ -7,40 +7,26 @@ import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocalFlorist
@@ -56,7 +42,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -68,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -85,14 +69,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -120,9 +97,11 @@ import com.cuscus.ffmpeggui.preview.layerEffect
 import com.cuscus.ffmpeggui.preview.setTransition
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
 import com.cuscus.ffmpeggui.ui.expressive.PanelCard
+import com.cuscus.ffmpeggui.ui.expressive.NonePicture
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
+import com.cuscus.ffmpeggui.ui.expressive.PictureTile
+import com.cuscus.ffmpeggui.ui.expressive.PictureTileRows
 import com.cuscus.ffmpeggui.ui.expressive.ValueSlider
-import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -602,72 +581,52 @@ internal fun TransitionContent(
                 is TransitionChoice.Kind -> transition?.isEffect != true && transition?.kind == kind
                 is TransitionChoice.Effect -> transition?.effect == effect.name
             }
-            val scroll = rememberScrollState()
-            val density = LocalDensity.current
-            // The chosen tile in sight when the family opens.
-            LaunchedEffect(shown) {
-                val index = tiles.indexOfFirst { it.chosen() }
-                val column = if (index < 0) 0 else index / TILE_ROWS
-                scroll.animateScrollTo(with(density) { ((TILE_WIDTH + 12.dp + TILE_GAP) * column).roundToPx() }, motion.defaultSpatialSpec())
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(TILE_GAP),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-                    .horizontalScroll(scroll),
-            ) {
-                tiles.chunked(TILE_ROWS).forEach { column ->
-                    Column(verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
-                        column.forEach { choice ->
-                            when (choice) {
-                                TransitionChoice.None -> TransitionTile(
-                                    kind = null,
-                                    label = stringResource(R.string.transition_none),
-                                    selected = choice.chosen(),
-                                    enabled = hasNext,
-                                    loop = loop,
-                                    onClick = { onTransition(null) },
-                                )
-                                is TransitionChoice.Kind -> TransitionTile(
-                                    kind = choice.kind,
-                                    label = stringResource(transitionLabel(choice.kind)),
-                                    selected = choice.chosen(),
-                                    enabled = hasNext,
-                                    loop = loop,
-                                    onClick = {
-                                        val kind = choice.kind
-                                        // A fist, a TV break's parts are made ready for the preview and the export.
-                                        val parts = listOfNotNull(kind.companionEffect) + (if (kind.tvBreak) listOf(TV_INTRO, TV_CARD, TV_OUTRO) else emptyList())
-                                        if (parts.isNotEmpty()) effectScope.launch(Dispatchers.IO) { parts.forEach { EffectLibrary.ensure(it) } }
-                                        // A TV break starts at its own length; going from one to another kind, the length
-                                        // keeps within the new kind's bounds.
-                                        val sameBounds = transition?.isEffect == false && transition.kind.tvBreak == kind.tvBreak
-                                        val ms = if (sameBounds) durationMs else kind.defaultMs
-                                        // The size and the sounds chosen stay as they were.
-                                        val kept = transition ?: Transition()
-                                        onTransition(
-                                            Transition(
-                                                kind, ms.coerceIn(kind.minMs, kind.maxMs), size = transition?.size ?: Transition.MAX_SIZE,
-                                                sound = kept.sound, soundVolume = kept.soundVolume, music = kept.music, musicVolume = kept.musicVolume,
-                                            ),
-                                        )
-                                    },
-                                )
-                                is TransitionChoice.Effect -> EffectTransitionTile(
-                                    effect = choice.effect,
-                                    label = effectNames[choice.effect.name] ?: choice.effect.name,
-                                    selected = choice.chosen(),
-                                    enabled = hasNext,
-                                    onClick = {
-                                        // Its file is made ready for the preview and the export.
-                                        effectScope.launch(Dispatchers.IO) { EffectLibrary.ensure(choice.effect.name) }
-                                        onTransition(Transition(durationMs = durationMs, effect = choice.effect.name))
-                                    },
-                                )
-                            }
-                        }
-                    }
+            PictureTileRows(items = tiles, chosen = tiles.indexOfFirst { it.chosen() }) { choice ->
+                when (choice) {
+                    TransitionChoice.None -> TransitionTile(
+                        kind = null,
+                        label = stringResource(R.string.transition_none),
+                        selected = choice.chosen(),
+                        enabled = hasNext,
+                        loop = loop,
+                        onClick = { onTransition(null) },
+                    )
+                    is TransitionChoice.Kind -> TransitionTile(
+                        kind = choice.kind,
+                        label = stringResource(transitionLabel(choice.kind)),
+                        selected = choice.chosen(),
+                        enabled = hasNext,
+                        loop = loop,
+                        onClick = {
+                            val kind = choice.kind
+                            // A fist, a TV break's parts are made ready for the preview and the export.
+                            val parts = listOfNotNull(kind.companionEffect) + (if (kind.tvBreak) listOf(TV_INTRO, TV_CARD, TV_OUTRO) else emptyList())
+                            if (parts.isNotEmpty()) effectScope.launch(Dispatchers.IO) { parts.forEach { EffectLibrary.ensure(it) } }
+                            // A TV break starts at its own length; going from one to another kind, the length
+                            // keeps within the new kind's bounds.
+                            val sameBounds = transition?.isEffect == false && transition.kind.tvBreak == kind.tvBreak
+                            val ms = if (sameBounds) durationMs else kind.defaultMs
+                            // The size and the sounds chosen stay as they were.
+                            val kept = transition ?: Transition()
+                            onTransition(
+                                Transition(
+                                    kind, ms.coerceIn(kind.minMs, kind.maxMs), size = transition?.size ?: Transition.MAX_SIZE,
+                                    sound = kept.sound, soundVolume = kept.soundVolume, music = kept.music, musicVolume = kept.musicVolume,
+                                ),
+                            )
+                        },
+                    )
+                    is TransitionChoice.Effect -> EffectTransitionTile(
+                        effect = choice.effect,
+                        label = effectNames[choice.effect.name] ?: choice.effect.name,
+                        selected = choice.chosen(),
+                        enabled = hasNext,
+                        onClick = {
+                            // Its file is made ready for the preview and the export.
+                            effectScope.launch(Dispatchers.IO) { EffectLibrary.ensure(choice.effect.name) }
+                            onTransition(Transition(durationMs = durationMs, effect = choice.effect.name))
+                        },
+                    )
                 }
             }
         }
@@ -788,10 +747,6 @@ private sealed interface TransitionChoice {
     data class Effect(val effect: EffectInfo) : TransitionChoice
 }
 
-/** Rows of tiles, and the space between tiles. */
-private const val TILE_ROWS = 2
-private val TILE_GAP = 4.dp
-
 /** A loop of 0..1 that a tile's transition follows: a pause on each clip around a transition of [transitionMs]. */
 @Composable
 private fun rememberTransitionLoop(transitionMs: Long): () -> Float {
@@ -811,11 +766,7 @@ private fun rememberTransitionLoop(transitionMs: Long): () -> Float {
 /** How long a tile rests on each of its two pictures. */
 private const val TILE_HOLD_MS = 450
 
-/**
- * One transition as a tile: two little pictures playing it in a loop, its name
- * below. Chosen, its frame rounds off and a ring and a check pop in; it
- * squishes under the finger.
- */
+/** One transition as a tile: two little pictures playing it in a loop; none for a plain cut. */
 @Composable
 private fun TransitionTile(
     kind: TransitionKind?,
@@ -824,88 +775,27 @@ private fun TransitionTile(
     enabled: Boolean,
     loop: () -> Float,
     onClick: () -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val motion = MaterialTheme.motionScheme
-    val scheme = MaterialTheme.colorScheme
-    val radius by animateDpAsState(if (selected) 22.dp else 12.dp, motion.defaultSpatialSpec(), label = "tileRadius")
-    val ring by animateColorAsState(if (selected) scheme.primary else Color.Transparent, motion.defaultEffectsSpec(), label = "tileRing")
-    val checkScale by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec(), label = "tileCheck")
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(TILE_WIDTH + 12.dp)
-            .springPress(interaction, pressedScale = 0.9f)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.RadioButton) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .semantics { this.selected = selected }
-            .padding(vertical = 4.dp),
-    ) {
-        Box {
-            Box(
-                modifier = Modifier
-                    .size(TILE_WIDTH, TILE_HEIGHT)
-                    .border(3.dp, ring, RoundedCornerShape(radius + 4.dp))
-                    .padding(5.dp)
-                    .clip(RoundedCornerShape(radius)),
-            ) {
-                if (kind == null) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().background(scheme.surfaceContainerHighest)) {
-                        Icon(Icons.Rounded.Block, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-                    }
-                } else {
-                    // A punch plays at the length of its blow, a TV break at its own, whatever the slider says.
-                    val fixed = kind.fixedMs ?: if (kind.tvBreak) kind.defaultMs else null
-                    val progress = if (fixed != null) rememberTransitionLoop(fixed) else loop
-                    TransitionLayers(
-                        kind = kind,
-                        progress = progress,
-                        outgoing = { TileScene(first = true) },
-                        incoming = { TileScene(first = false) },
-                    )
-                    kind.companionEffect?.let { name -> TileCompanion(kind, name, progress, fixed ?: Transition.DEFAULT_MS) }
-                    if (kind.tvBreak) TileTvBreak(progress, fixed ?: kind.defaultMs)
-                }
-            }
-            // The check pops in and out with a spring.
-            if (checkScale > 0f) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .graphicsLayer {
-                            scaleX = checkScale
-                            scaleY = checkScale
-                            alpha = checkScale.coerceIn(0f, 1f)
-                        }
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary),
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(14.dp))
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = if (selected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
-            color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+) = PictureTile(label = label, selected = selected, enabled = enabled, onClick = onClick) {
+    if (kind == null) {
+        NonePicture()
+    } else {
+        // A punch plays at the length of its blow, a TV break at its own, whatever the slider says.
+        val fixed = kind.fixedMs ?: if (kind.tvBreak) kind.defaultMs else null
+        val progress = if (fixed != null) rememberTransitionLoop(fixed) else loop
+        TransitionLayers(
+            kind = kind,
+            progress = progress,
+            outgoing = { TileScene(first = true) },
+            incoming = { TileScene(first = false) },
         )
+        kind.companionEffect?.let { name -> TileCompanion(kind, name, progress, fixed ?: Transition.DEFAULT_MS) }
+        if (kind.tvBreak) TileTvBreak(progress, fixed ?: kind.defaultMs)
     }
 }
 
 /**
  * A transition effect as a tile: the two little pictures cut from one to the
- * other under the effect, screened over them as on the video, in a loop. Chosen,
- * it rounds off and a ring and a check pop in, as the other tiles.
+ * other under the effect, screened over them as on the video, in a loop.
  */
 @Composable
 private fun EffectTransitionTile(
@@ -915,13 +805,6 @@ private fun EffectTransitionTile(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val interaction = remember { MutableInteractionSource() }
-    val motion = MaterialTheme.motionScheme
-    val scheme = MaterialTheme.colorScheme
-    val radius by animateDpAsState(if (selected) 22.dp else 12.dp, motion.defaultSpatialSpec(), label = "tileRadius")
-    val ring by animateColorAsState(if (selected) scheme.primary else Color.Transparent, motion.defaultEffectsSpec(), label = "tileRing")
-    val checkScale by animateFloatAsState(if (selected) 1f else 0f, motion.fastSpatialSpec(), label = "tileCheck")
     val sheet = rememberSheet(effect.name)
     val image = remember(sheet) { sheet?.bitmap?.asImageBitmap() }
     val count = sheet?.about?.frames ?: 1
@@ -944,64 +827,16 @@ private fun EffectTransitionTile(
             listOf(FootageShade(0L, playMs.toLong(), effect.shade, 1f, FootageShade.EASE_SECONDS, FootageShade.EASE_SECONDS))
         }
     }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .width(TILE_WIDTH + 12.dp)
-            .springPress(interaction, pressedScale = 0.9f)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.RadioButton) {
-                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                onClick()
-            }
-            .semantics { this.selected = selected }
-            .padding(vertical = 4.dp),
-    ) {
-        Box {
-            Box(
-                modifier = Modifier
-                    .size(TILE_WIDTH, TILE_HEIGHT)
-                    .border(3.dp, ring, RoundedCornerShape(radius + 4.dp))
-                    .padding(5.dp)
-                    .clip(RoundedCornerShape(radius)),
-            ) {
-                // Laid as on the video, with what is solid in it hiding the pictures.
-                Box(modifier = Modifier.matchParentSize().shaded(shades, highDefinition = true) { index() * playMs.toLong() / count }) {
-                    TileScene(first = before)
-                }
-                if (sheet != null && image != null) {
-                    Canvas(modifier = Modifier.matchParentSize().clipToBounds()) {
-                        layLight(1f, effect.body, null) { drawSheetFrame(sheet, image, index(), null) }
-                    }
-                }
-            }
-            if (checkScale > 0f) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .graphicsLayer {
-                            scaleX = checkScale
-                            scaleY = checkScale
-                            alpha = checkScale.coerceIn(0f, 1f)
-                        }
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primary),
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(14.dp))
-                }
+    PictureTile(label = label, selected = selected, enabled = enabled, onClick = onClick) {
+        // Laid as on the video, with what is solid in it hiding the pictures.
+        Box(modifier = Modifier.matchParentSize().shaded(shades, highDefinition = true) { index() * playMs.toLong() / count }) {
+            TileScene(first = before)
+        }
+        if (sheet != null && image != null) {
+            Canvas(modifier = Modifier.matchParentSize().clipToBounds()) {
+                layLight(1f, effect.body, null) { drawSheetFrame(sheet, image, index(), null) }
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = if (selected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
-            color = if (selected) scheme.onSurface else scheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1063,7 +898,7 @@ private const val EFFECT_TILE_REST_MS = 700
 
 /** One of a tile's two pictures: a landscape in the primary tones, then a flower in the tertiary ones. */
 @Composable
-private fun BoxScope.TileScene(first: Boolean) {
+internal fun BoxScope.TileScene(first: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val colors = if (first) listOf(scheme.primary, scheme.primaryContainer) else listOf(scheme.tertiaryContainer, scheme.tertiary)
     Box(
@@ -1078,9 +913,6 @@ private fun BoxScope.TileScene(first: Boolean) {
         )
     }
 }
-
-private val TILE_WIDTH = 80.dp
-private val TILE_HEIGHT = 58.dp
 
 /**
  * The sounds a transition brings: a punch's blow, or a TV break's channel

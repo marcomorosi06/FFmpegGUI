@@ -137,6 +137,7 @@ import androidx.compose.material.icons.outlined.Diamond
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -317,8 +318,11 @@ fun ConfigScreen(
     onPlaceLayer: (String, Int) -> Unit = { _, _ -> },
     /** Lays a new shape over the video from a moment of it; the callback gets its id. */
     onAddShape: (Long, (String) -> Unit) -> Unit = { _, _ -> },
-    /** Lays one of the app's effects (its name) over the video from a moment of it; the callback gets its id. */
-    onAddEffect: (String, Long, (String) -> Unit) -> Unit = { _, _, _ -> },
+    /**
+     * Lays one of the app's effects (its name) over the video from a moment of it; the
+     * first callback gets its id, the last runs when it could not be made ready.
+     */
+    onAddEffect: (String, Long, (String) -> Unit, () -> Unit) -> Unit = { _, _, _, _ -> },
     /** Makes an effect (its id) another of the app's effects (a name). */
     onChangeEffect: (String, String) -> Unit = { _, _ -> },
     /** Changes a shape layer; the key groups quick changes into one undo step. */
@@ -611,6 +615,7 @@ fun ConfigScreen(
         selectedSound != null -> selectedSound.name
         selectedText != null -> selectedText.oneLine.ifBlank { untitledText }
         selectedImage?.shape != null -> stringResource(selectedImage.shape.kind.labelRes)
+        selectedImage?.effect != null -> effectLabelRes(selectedImage.effect)?.let { stringResource(it) } ?: selectedImage.effect
         selectedImage != null -> selectedImage.fileName
         selectedClip != null -> stringResource(R.string.scope_clip, selectedIndex + 1)
         else -> stringResource(R.string.scope_whole)
@@ -1137,19 +1142,45 @@ fun ConfigScreen(
             onDismiss = { stickerSheetOpen = false },
         )
     }
-    // The gallery of effects, opened from the effects lane; the effect picked goes at the playhead.
-    var effectPickerOpen by rememberSaveable { mutableStateOf(false) }
-    if (effectPickerOpen) {
-        EffectPickerSheet(
-            onPick = { name ->
-                effectPickerOpen = false
-                onAddEffect(name, playback.snapshot.value.outputMs) { id ->
-                    selectOverlay(id)
-                    selectedTool = null
-                }
-            },
-            onDismiss = { effectPickerOpen = false },
-        )
+    // A new effect: its panel opens with none chosen, as a transition's does. The first one picked
+    // is laid at the playhead, another takes its place, "None" takes it away.
+    val addEffect: () -> Unit = { openTool(EditorTool.EFFECT, null) }
+    val effectFailed = stringResource(R.string.effect_failed)
+    // Making its file ready may take a moment: until it is laid, what was picked last (the tile
+    // shows chosen at once, and a quicker second pick does not lay a second one).
+    var effectComing by remember(inputUri) { mutableStateOf<EffectPick?>(null) }
+    val pickEffect: (String?) -> Unit = { name ->
+        val laid = selectedImage?.takeIf { it.isEffect }
+        when {
+            laid != null && name == null -> {
+                onRemoveImageOverlay(laid.id)
+                selectedOverlayId = null
+            }
+            // The one it is already, too: the change to another may still be on its way.
+            laid != null && name != null -> onChangeEffect(laid.id, name)
+            effectComing != null -> effectComing = EffectPick(name)
+            name != null -> {
+                effectComing = EffectPick(name)
+                onAddEffect(
+                    name,
+                    playback.snapshot.value.outputMs,
+                    { id ->
+                        val wanted = effectComing?.name
+                        effectComing = null
+                        if (wanted == null) {
+                            onRemoveImageOverlay(id)
+                        } else {
+                            selectOverlay(id)
+                            if (wanted != name) onChangeEffect(id, wanted)
+                        }
+                    },
+                    {
+                        effectComing = null
+                        android.widget.Toast.makeText(context, effectFailed, android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
+        }
     }
     // A new shape at the playhead; its panel opens (or the layers list stays).
     val addShape: () -> Unit = {
@@ -1242,7 +1273,7 @@ fun ConfigScreen(
         if (audioMode) null else AddAction(AddButtons.PICTURE, R.string.add_picture, R.string.add_picture_description, Icons.Rounded.Image, ToolFamily.OVERLAY, addImage),
         // A GIF has no sound.
         if (gifMode) null else AddAction(AddButtons.SOUND, R.string.add_sound, R.string.add_sound_description, Icons.Rounded.LibraryMusic, ToolFamily.SOUND, addSound),
-        if (audioMode) null else AddAction(AddButtons.EFFECT, R.string.add_effect, R.string.add_effect_description, Icons.Rounded.AutoAwesome, ToolFamily.OVERLAY) { effectPickerOpen = true },
+        if (audioMode) null else AddAction(AddButtons.EFFECT, R.string.add_effect, R.string.add_effect_description, Icons.Rounded.AutoAwesome, ToolFamily.OVERLAY, addEffect),
         if (audioMode) null else AddAction(AddButtons.SHAPE, R.string.add_shape, R.string.add_shape_description, Icons.Rounded.Category, ToolFamily.OVERLAY, addShape),
     )
     val addChosen = LocalAppSettings.current.addButtons
@@ -1305,10 +1336,8 @@ fun ConfigScreen(
         ToolbarItem(R.string.tool_text, Icons.Rounded.Title, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_TEXT", onClick = addText),
         ToolbarItem(R.string.tool_image, Icons.Rounded.Image, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_IMAGE", onClick = addImage),
         ToolbarItem(R.string.tool_shape, Icons.Rounded.Category, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_SHAPE", onClick = addShape),
-        // The gallery of the app's own effects (sparks, flames...), laid at the playhead.
-        ToolbarItem(R.string.tool_effects_add, Icons.Rounded.AutoAwesome, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_EFFECT") {
-            effectPickerOpen = true
-        },
+        // One of the app's own effects (sparks, flames...), laid at the playhead.
+        ToolbarItem(R.string.tool_effects_add, Icons.Rounded.AutoAwesome, enabled = !isManualMode, family = ToolFamily.OVERLAY, key = "ADD_EFFECT", onClick = addEffect),
         item(EditorTool.LAYERS, null),
         item(EditorTool.COLOR, null),
         item(EditorTool.DETAILS, null),
@@ -1808,7 +1837,7 @@ fun ConfigScreen(
                     heldParts = stack?.held.orEmpty(),
                     onAdd = { kind ->
                         when (kind) {
-                            LaneKind.EFFECT -> effectPickerOpen = true
+                            LaneKind.EFFECT -> addEffect()
                             LaneKind.TEXT -> addText()
                             LaneKind.IMAGE -> addImage()
                             LaneKind.SOUND -> addSound()
@@ -1881,7 +1910,12 @@ fun ConfigScreen(
         // cannot edit what it no longer belongs to.
         ToolPanel(
             title = stringResource(tool.labelRes),
-            scope = if (tool == EditorTool.LAYERS) layersScope else scopeLabel,
+            scope = when {
+                tool == EditorTool.LAYERS -> layersScope
+                // A new effect lies over the whole video, whatever else is selected.
+                tool == EditorTool.EFFECT && selectedImage?.isEffect != true -> stringResource(R.string.scope_whole)
+                else -> scopeLabel
+            },
             icon = tool.icon,
             family = tool.family,
             onContentHeight = if (tool == selectedTool) {
@@ -2566,26 +2600,24 @@ fun ConfigScreen(
                     }
                     else -> Unit
                 }
-                EditorTool.EFFECT -> selectedImage?.takeIf { it.isEffect }?.let { image ->
-                    EffectChoiceContent(
-                        current = image.effect,
-                        hue = image.hue,
-                        onPick = { name -> onChangeEffect(image.id, name) },
-                    )
-                }
-                EditorTool.EFFECT_LOOK -> selectedImage?.takeIf { it.isEffect }?.let { image ->
-                    EffectLookContent(
-                        name = image.effect.orEmpty(),
-                        opacity = image.opacity,
-                        hue = image.hue,
-                        onOpacity = { opacity -> updateImage(image.id, "opacity") { it.copy(opacity = opacity) } },
-                        onHue = { hue -> updateImage(image.id, "hue") { it.copy(hue = hue) } },
-                        amount = image.lookAmount,
-                        speed = image.lookSpeed,
-                        onAmount = { amount -> updateImage(image.id, "lookAmount") { it.copy(lookAmount = amount) } },
-                        onSpeed = { speed -> updateImage(image.id, "lookSpeed") { it.copy(lookSpeed = speed) } },
-                        shade = image.shade,
-                        onShade = { shade -> updateImage(image.id, "shade") { it.copy(shade = shade) } },
+                EditorTool.EFFECT -> {
+                    val laid = selectedImage?.takeIf { it.isEffect }
+                    // The looks show on the frame that is under the playhead as the panel opens, in the colours it has.
+                    val under = remember {
+                        val now = Snapshot.withoutReadObservation { playback.snapshot.value }
+                        val clip = playingClips.getOrNull(now.segment)
+                        val source = sources.firstOrNull { it.id == clip?.sourceId }
+                        if (clip == null || source == null) null else {
+                            Triple(source.uri, if (source.isStill) null else now.clipFileMs, combineColorMatrices(wholeEffects.eqMatrix(), clip.effects.eqMatrix()))
+                        }
+                    }
+                    EffectContent(
+                        effect = laid,
+                        chosen = laid?.effect ?: effectComing?.name,
+                        picture = under?.let { (uri, atMs, _) -> timelineState.rememberFrame(uri, atMs) },
+                        pictureColours = under?.third,
+                        onPick = pickEffect,
+                        onChange = { key, change -> if (laid != null) updateImage(laid.id, key, change) },
                     )
                 }
                 EditorTool.IMAGE_OPACITY -> selectedImage?.let { image ->
@@ -3060,8 +3092,8 @@ private val TEXT_TOOLS = listOf(
  * has no crop, colours or key: it is drawn as asked.
  */
 private fun imageToolsFor(image: ImageOverlay, withSound: Boolean): List<EditorTool> = if (image.isEffect) {
-    // One of the app's effects fills the frame as it is made: which, how strong, which colours, when.
-    listOf(EditorTool.EFFECT, EditorTool.EFFECT_LOOK, EditorTool.OVERLAY_FADE, EditorTool.OVERLAY_TIMING)
+    // One of the app's effects fills the frame as it is made: which and how it shows, and when.
+    listOf(EditorTool.EFFECT, EditorTool.OVERLAY_FADE, EditorTool.OVERLAY_TIMING)
 } else if (image.shape != null) {
     listOf(
         EditorTool.OVERLAY_SHAPE,
@@ -3097,14 +3129,17 @@ private fun imageToolsFor(image: ImageOverlay, withSound: Boolean): List<EditorT
 /** What can be laid over the video, or put in an overlay's place. */
 private val OVERLAY_TYPES = arrayOf("image/*", "video/*")
 
+/** The tools that close when the text or picture they were open on is gone; not the effects', which can start with none. */
 private val OVERLAY_TOOLS = setOf(
     EditorTool.TEXT_EDIT, EditorTool.TEXT_STYLE, EditorTool.TEXT_OUTLINE, EditorTool.TEXT_SHADOW, EditorTool.TEXT_BOX,
     EditorTool.OVERLAY_LAYOUT, EditorTool.IMAGE_OPACITY,
     EditorTool.OVERLAY_FADE, EditorTool.OVERLAY_TIMING, EditorTool.OVERLAY_ROTATE, EditorTool.OVERLAY_ADJUST,
     EditorTool.OVERLAY_VOLUME, EditorTool.OVERLAY_KEY, EditorTool.OVERLAY_ERASE, EditorTool.OVERLAY_CROP, EditorTool.OVERLAY_BORDER,
     EditorTool.OVERLAY_SHADOW, EditorTool.OVERLAY_ANIMATE, EditorTool.OVERLAY_BLEND, EditorTool.OVERLAY_SHAPE,
-    EditorTool.EFFECT, EditorTool.EFFECT_LOOK,
 )
+
+/** The effect picked last, while the first one picked is being made ready; [name] null: none after all. */
+private class EffectPick(val name: String?)
 
 /** The tools of a selected sound. */
 /** The effects tools a selected sound shares with the final sound. */

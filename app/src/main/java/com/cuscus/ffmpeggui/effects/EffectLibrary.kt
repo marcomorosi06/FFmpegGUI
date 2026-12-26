@@ -10,6 +10,7 @@ import com.cuscus.ffmpeggui.core.model.PictureLook
 import com.cuscus.ffmpeggui.core.project.Json
 import com.cuscus.ffmpeggui.core.project.JsonText
 import com.cuscus.ffmpeggui.core.project.asDouble
+import com.cuscus.ffmpeggui.core.project.asLong
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -30,14 +31,14 @@ import java.util.concurrent.ConcurrentHashMap
  * transition told as layers (see TransitionKind.companionEffect) and are not
  * offered on their own. The players and FFmpeg read a file, not an asset, so each one
  * is copied once into the app's own files (again when a new version of the app
- * brings a different one). The picker shows each from a sheet of small frames
- * (a JPEG next to it, a WebP for one with its opacity), so that no video is
- * decoded to show it.
+ * brings a different one). The editor's tiles show each from a sheet of small
+ * frames (a JPEG next to it, a WebP for one with its opacity), so that no video
+ * is decoded to show it; a loop's hold a part of the frame, from closer.
  *
  * The picture looks (black and white, a glitch, TV static..., see
  * PictureLook) are effects of the library too, after the others: they have
  * no file (the export draws them with FFmpeg's filters, the preview with a
- * shader) and show on a little picture of their own (LookFrames).
+ * shader) and show on the user's own picture (LookFrames).
  */
 
 /** One effect of the library. */
@@ -65,6 +66,8 @@ data class EffectInfo(
     val body: LightBody? = null,
     /** How much darker white gets on the video under it, unless it is set otherwise (see FootageShade.depth). */
     val shade: Float = 0f,
+    /** The colour (0xRRGGBB) that stands for its own, for the editor to show it turned; null when it has none to turn (snow). */
+    val tint: Int? = null,
 ) {
     /** How long it lasts (one turn of a loop). */
     val lengthMs: Long get() = if (fps > 0) frames * 1000L / fps else 0L
@@ -116,11 +119,16 @@ object EffectLibrary {
             fps = LOOK_FPS,
             cutMs = 0L,
             look = look,
+            // It turns the colours of the picture; black and white has left none.
+            tint = LOOK_TINT.takeIf { look != PictureLook.BLACK_WHITE },
         )
     }
 
     /** The rate a look's loop is counted at (it has no frames of its own). */
     private const val LOOK_FPS = 30
+
+    /** What stands for a picture's colours: an orange, about where skin, wood and lamplight are. */
+    private const val LOOK_TINT = 0xFF8A50
 
     /** The transitions offered on their own, in the library's order. */
     val transitions: List<EffectInfo> get() = index.filter { it.transition && !it.companion }
@@ -209,8 +217,8 @@ object EffectLibrary {
 
     /**
      * The index as the generator writes it: a list of {name, file, kind, frames,
-     * fps, cut, sheet, alpha, audio, body, shade}, kind one of "loop", "transition"
-     * and "companion".
+     * fps, cut, sheet, alpha, audio, body, shade, tint}, kind one of "loop",
+     * "transition" and "companion".
      */
     internal fun parse(text: String): List<EffectInfo> {
         val list = JsonText.parse(text) as? Json.Arr ?: return emptyList()
@@ -242,6 +250,9 @@ object EffectLibrary {
                 audio = o.bool("audio", false),
                 body = LightBody.of(o.list("body", emptyList()) { it.asDouble()?.toFloat() }),
                 shade = o.float("shade", 0f),
+                tint = o.list("tint", emptyList()) { it.asLong()?.toInt() }
+                    .takeIf { rgb -> rgb.size == 3 && rgb.all { it in 0..255 } }
+                    ?.let { (r, g, b) -> (r shl 16) or (g shl 8) or b },
             ).takeIf { it.frames > 0 }
         }
     }

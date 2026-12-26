@@ -1530,14 +1530,18 @@ class ConversionViewModel(
     /**
      * Lays effect [name] of the app's library over the whole video from
      * [atOutputMs], for [EFFECT_LENGTH_MS], above everything (see effectLayer);
-     * [onAdded] gets its id.
+     * [onAdded] gets its id, [onFailed] runs when its file cannot be made ready.
      */
-    fun addEffect(name: String, atOutputMs: Long, onAdded: (String) -> Unit = {}) {
+    fun addEffect(name: String, atOutputMs: Long, onAdded: (String) -> Unit = {}, onFailed: () -> Unit = {}) {
         val project = _inputUri.value
         viewModelScope.launch {
             val ready = withContext(Dispatchers.IO) { EffectLibrary.ensure(name) }
             val uri = EffectLibrary.uri(name)
-            if (!ready || uri == null || _inputUri.value != project) return@launch
+            if (_inputUri.value != project) return@launch
+            if (!ready || uri == null) {
+                onFailed()
+                return@launch
+            }
             val info = EffectLibrary.info(name)
             val overlay = ImageOverlay(
                 uri = uri,
@@ -1556,13 +1560,18 @@ class ConversionViewModel(
         }
     }
 
+    /** The changes of effects on their way (see [changeEffect]), by the effect's id. */
+    private val effectChanges = HashMap<String, Job>()
+
     /**
      * Makes effect [id] another of the library's, [name]: it keeps its time,
      * strength and colour. The video gets as much darker as the new one needs,
-     * unless that was set by hand.
+     * unless that was set by hand. Of several picked in a row the last one counts,
+     * whichever file is ready first.
      */
     fun changeEffect(id: String, name: String) {
-        viewModelScope.launch {
+        effectChanges.remove(id)?.cancel()
+        effectChanges[id] = viewModelScope.launch {
             val ready = withContext(Dispatchers.IO) { EffectLibrary.ensure(name) }
             val uri = EffectLibrary.uri(name)
             if (!ready || uri == null) return@launch

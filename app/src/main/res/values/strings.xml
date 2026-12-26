@@ -2854,18 +2854,16 @@
     <string name="look_glow">Glow</string>
     <string name="effect_looks_title">Looks</string>
     <string name="effect_family_lights">Effects</string>
-    <string name="effect_lights_hint">Light laid over everything, looping for as long as it lasts.</string>
+    <string name="effect_lights_hint">Laid over everything from the playhead, looping for as long as it lasts. Drag its ends on the timeline.</string>
     <string name="look_amount">Intensity</string>
     <string name="look_speed">Speed</string>
     <string name="look_speed_value">%1$sx</string>
     <string name="look_hint">A look changes the picture itself, captions and stickers included. Intensity sets how much it does, speed how fast it moves.</string>
-    <string name="effect_looks_hint">They change the picture itself while they last, captions and stickers included, in a seamless loop.</string>
+    <string name="effect_looks_hint">It changes the picture itself from the playhead, captions and stickers included, for as long as it lasts. Drag its ends on the timeline.</string>
     <string name="effect_fairy">Fairy wand</string>
     <string name="effect_explosion">Explosion</string>
     <string name="effect_flash">Flash</string>
-    <string name="effect_picker_title">Effects</string>
-    <string name="effect_picker_hint">Laid over everything, looping for as long as they last. Drag their ends on the timeline.</string>
-    <string name="effect_choice_hint">Swap it for another effect: it keeps its time, strength and colour.</string>
+    <string name="effect_failed">This effect could not be made ready: there may be no space left on the phone.</string>
     <string name="effect_strength">Strength</string>
     <string name="effect_hue">Colour</string>
     <string name="effect_shade">Darken the video</string>
@@ -2873,7 +2871,6 @@
     <string name="effect_solid_hint">It hides what is behind it, so it shows on any picture as it is. Darken the video for it to stand out even more.</string>
     <string name="tool_effect">Effect</string>
     <string name="tool_effects_add">Effects</string>
-    <string name="tool_effect_look">Look</string>
     <string name="transition_family_magic">Magic</string>
     <string name="transition_effect_hint">The two clips meet with a cut, hidden under the effect\'s brightest moment. It takes %1$s s, and the video keeps its length.</string>
 

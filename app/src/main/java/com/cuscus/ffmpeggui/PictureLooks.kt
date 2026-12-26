@@ -12,19 +12,15 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import com.cuscus.ffmpeggui.core.look.LookShaderNames
@@ -232,94 +228,44 @@ private fun towards(matrix: FloatArray, strength: Float): FloatArray {
 }
 
 /**
- * A look on a little picture of its own (a sunset over hills, bright enough
- * for every look to show), playing in a loop at its own speed ([running]
- * false holds one moment), at [strength], its colours turned by [hue]: the
- * effect gallery's tile and the look panel's preview.
+ * A look on [picture], which fills this: the picture itself changed as the look
+ * changes the video, in a loop at the look's own [speed], as much as [amount]
+ * says, its colours turned by [hue]. For the effects' tiles and the layers list.
  */
 @Composable
 fun LookFrames(
     look: PictureLook,
     hue: Float,
     modifier: Modifier = Modifier,
-    running: Boolean = true,
-    strength: Float = 1f,
     speed: Float = 1f,
     amount: Float = 1f,
+    picture: @Composable BoxScope.() -> Unit,
 ) {
     val periodMs = (look.periodSeconds * 1000).toInt().coerceAtLeast(1)
     // Two turns of its loop, so that the shortest looks do not race round.
     val loopMs = periodMs * maxOf(1, 2_000 / periodMs)
     val pace = speed.coerceIn(PictureLook.MIN_SPEED, PictureLook.MAX_SPEED)
-    val time: State<Float>? = if (running) {
+    val atMs: () -> Long = if (look.moves) {
         val loop = rememberInfiniteTransition(label = "lookFrames")
-        loop.animateFloat(
+        val time = loop.animateFloat(
             initialValue = 0f,
             // Unhurried time: the look's own speed runs it on, the loop still closing on a whole turn.
             targetValue = loopMs / 1000f / pace,
             animationSpec = infiniteRepeatable(tween((loopMs / pace).toInt().coerceAtLeast(1), easing = LinearEasing), RepeatMode.Restart),
             label = "lookTime",
         )
+        // Drawn again as often as a video would be, not on every frame of the screen.
+        val frame by remember(time) { derivedStateOf { (time.value * LOOK_TILE_FPS).toInt() } }
+        ({ frame * 1000L / LOOK_TILE_FPS })
     } else {
-        null
+        // Nothing in it changes: drawn once.
+        ({ 0L })
     }
-    val overlay = remember(look, hue, strength, speed, amount) {
-        ImageOverlay(
-            id = "look-tile",
-            effect = look.id,
-            hue = hue,
-            opacity = strength,
-            lookSpeed = speed,
-            lookAmount = amount,
-            startMs = 0L,
-            endMs = Long.MAX_VALUE / 2,
-        )
+    val shown = remember(look, hue, speed, amount) {
+        listOf(ImageOverlay(id = "look-tile", effect = look.id, hue = hue, lookSpeed = speed, lookAmount = amount, startMs = 0L, endMs = Long.MAX_VALUE / 2))
     }
-    val shown = remember(overlay) { listOf(overlay) }
-    Box(
-        modifier = modifier
-            .clipToBounds()
-            .pictureLooks(shown, highDefinition = true) { ((time?.value ?: (look.periodSeconds.toFloat() * 0.37f)) * 1000f).toLong() },
-    ) {
-        LookScene(Modifier.fillMaxSize())
-    }
+    Box(modifier = modifier.clipToBounds().pictureLooks(shown, highDefinition = true, outputMs = atMs), content = picture)
 }
 
-/** The little picture the looks are shown on: a sunset over hills, a lake, a sun. */
-@Composable
-private fun LookScene(modifier: Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF3B2A8C), Color(0xFFE0548C), Color(0xFFFFB25B)), endY = h * 0.62f))
-        drawCircle(Color(0xFFFFF1B8), radius = h * 0.17f, center = Offset(w * 0.68f, h * 0.48f))
-        val far = Path().apply {
-            moveTo(0f, h * 0.62f)
-            lineTo(w * 0.18f, h * 0.44f)
-            lineTo(w * 0.34f, h * 0.58f)
-            lineTo(w * 0.52f, h * 0.38f)
-            lineTo(w * 0.74f, h * 0.6f)
-            lineTo(w * 0.88f, h * 0.5f)
-            lineTo(w, h * 0.6f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(far, Color(0xFF6A3F8F))
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF2E7DB8), Color(0xFF123E66)), startY = h * 0.66f, endY = h), topLeft = Offset(0f, h * 0.66f))
-        // The sun on the water, in stripes.
-        for (i in 0 until 5) {
-            val y = h * (0.7f + i * 0.055f)
-            val half = w * (0.1f - i * 0.014f)
-            drawLine(Color(0xFFFFD27A), Offset(w * 0.68f - half, y), Offset(w * 0.68f + half, y), strokeWidth = h * 0.018f)
-        }
-        val near = Path().apply {
-            moveTo(0f, h * 0.7f)
-            quadraticTo(w * 0.16f, h * 0.6f, w * 0.34f, h * 0.74f)
-            lineTo(w * 0.34f, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(near, Color(0xFF1F5E3A))
-    }
-}
+/** How often a look playing on a tile is drawn again, times a second. */
+private const val LOOK_TILE_FPS = 30

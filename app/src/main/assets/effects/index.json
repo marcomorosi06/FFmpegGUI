@@ -6,13 +6,18 @@
   "frames": 120,
   "fps": 30,
   "shade": 0.4,
+  "tint": [
+   255,
+   186,
+   84
+  ],
   "sheet": {
    "file": "sparks.jpg",
    "frames": 60,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -22,13 +27,18 @@
   "frames": 180,
   "fps": 30,
   "shade": 0.4,
+  "tint": [
+   255,
+   204,
+   77
+  ],
   "sheet": {
    "file": "fireworks.jpg",
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -42,13 +52,18 @@
    0.0,
    0.0
   ],
+  "tint": [
+   255,
+   138,
+   46
+  ],
   "sheet": {
    "file": "flames.jpg",
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -67,8 +82,8 @@
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -83,8 +98,8 @@
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -99,8 +114,8 @@
    "frames": 30,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -114,13 +129,18 @@
    1.35,
    1.35
   ],
+  "tint": [
+   255,
+   51,
+   82
+  ],
   "sheet": {
    "file": "confetti.jpg",
    "frames": 75,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -130,13 +150,18 @@
   "frames": 180,
   "fps": 30,
   "shade": 0.4,
+  "tint": [
+   255,
+   233,
+   170
+  ],
   "sheet": {
    "file": "dust.jpg",
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -146,13 +171,18 @@
   "frames": 180,
   "fps": 30,
   "shade": 0.35,
+  "tint": [
+   255,
+   191,
+   115
+  ],
   "sheet": {
    "file": "bokeh.jpg",
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -166,13 +196,18 @@
    0.0,
    0.0
   ],
+  "tint": [
+   255,
+   64,
+   112
+  ],
   "sheet": {
    "file": "hearts.jpg",
    "frames": 75,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {
@@ -182,13 +217,18 @@
   "frames": 180,
   "fps": 30,
   "shade": 0.35,
+  "tint": [
+   255,
+   237,
+   168
+  ],
   "sheet": {
    "file": "math.jpg",
    "frames": 90,
    "columns": 8,
    "fps": 15,
-   "width": 160,
-   "height": 90
+   "width": 144,
+   "height": 100
   }
  },
  {

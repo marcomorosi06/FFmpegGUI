@@ -196,9 +196,8 @@ enum class EditorTool(@StringRes val labelRes: Int, val icon: ImageVector, val f
     OVERLAY_BLEND(R.string.tool_blend, Icons.Rounded.Contrast, ToolFamily.OVERLAY),
     // What a selected shape is.
     OVERLAY_SHAPE(R.string.tool_shape, Icons.Rounded.Category, ToolFamily.OVERLAY),
-    // Which of the app's effects a selected effect is, and how it shows.
+    // Which of the app's effects a selected effect is, and how it shows; with none selected, a new one.
     EFFECT(R.string.tool_effect, Icons.Rounded.AutoAwesome, ToolFamily.OVERLAY),
-    EFFECT_LOOK(R.string.tool_effect_look, Icons.Rounded.Palette, ToolFamily.OVERLAY),
     // Every text, picture, video and shape of the whole video, in their stacking order.
     LAYERS(R.string.image_tool_layers, Icons.Rounded.Layers, ToolFamily.OVERLAY),
     // How the keyframe at the playhead moves on to the next (opened from the control row).

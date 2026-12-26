@@ -197,6 +197,17 @@ class TimelineViewState internal constructor(context: Context) {
      * (or when it cannot be). Read in composition, it recomposes when it arrives.
      */
     fun waveform(uri: Uri): Waveform? = waveforms.waveform(uri)
+
+    /**
+     * The small frame of the file at [uri] nearest [atMs] in it (null: it is a
+     * picture), as the timeline shows it: null until it is there, which is at
+     * once when the timeline has just drawn it, then kept.
+     */
+    @Composable
+    internal fun rememberFrame(uri: Uri, atMs: Long?): ImageBitmap? {
+        val kept = remember(uri, atMs) { arrayOfNulls<ImageBitmap>(1) }
+        return kept[0] ?: filmstrip.frame(uri, atMs ?: FilmstripCache.PICTURE)?.also { kept[0] = it }
+    }
 }
 
 @Composable

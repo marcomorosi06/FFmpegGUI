@@ -1989,11 +1989,15 @@ frame (numpy, scipy, fixed seeds) and encodes them with FFmpeg into
 `app/src/main/assets/effects/` (H.264, 1280x720, 30 fps),
 with `index.json` saying what each is (`kind` loop or transition, `frames`,
 `fps`, for a transition the second of the `cut`, under its brightest frame,
-its `sheet`: a JPEG of small frames, 160x90 at 15 fps, eight a row, and how it
-shows on a light picture, its `body` and its `shade`, told below). The
-script is only run to make them again (`--only name,name` leaves the others as
-they are, `--index-only` makes the sheets and the index from the videos there);
-the build uses the files.
+its `sheet`: a JPEG of small frames at 15 fps, eight a row, how it shows on a
+light picture, its `body` and its `shade`, told below, and its `tint`, the
+colour that stands for its own on the swatches that turn it). A transition's
+small frames hold the whole frame (160x90); a loop's a part of it from closer
+(`CLOSE_UP`, 144x100, the shape of a tile), as whole a spark or a flake would
+be a speck there, and thin light keeps its strength (the fourth power of the
+light is what is averaged). The script is only run to make them again (`--only
+name,name` leaves the others as they are, `--index-only` makes the sheets and
+the index from the videos there); the build uses the files.
 
 **Math.** `scripts/math_effect.py` draws the formulas, question marks and
 little diagrams (a right triangle, a sine wave, a circle and its radius, a
@@ -2050,19 +2054,31 @@ those of the transitions included, for the export and the preview alike.
 starts and copies each file into `files/effects/` (players and FFmpeg read a
 file, not an asset), again when a new version brings a different one. Projects
 keep these copies' URIs as they are (`ProjectStore.keep`, `EffectLibrary.owns`).
-The gallery, the effect's panels, the layers list and the transition tiles never
-decode a video: they draw the effect's sheet (`EffectLibrary.sheet`, read once,
-RGB 565), one frame after the other at the effect's own speed, in the drawing
-phase only (`EffectFrames`, `drawSheetFrame`), so they show at once.
+The effects' panel, the layers list and the transition tiles never decode a
+video: they draw the effect's sheet (`EffectLibrary.sheet`, read once, RGB 565),
+one frame after the other at the effect's own speed, in the drawing phase only
+and once a frame (`EffectFrames`, `drawSheetFrame`), so they show at once.
 
 **An effect laid over the video** is an `ImageOverlay` with `effect` (its name),
 `hue` (degrees) and `shade`, full frame, screened, on the effects lane of the
 timeline (`LaneKind.EFFECT`, the first lane, as effects lie on top) and above
-everything placed later (`effectLayer` leaves a thousand layers under it). Its
-tools are which effect (`EffectChoiceContent`), its look (strength, colour and
-how much darker the video gets, `EffectLookContent`), fades and timing; it is
-added from the gallery (`EffectPickerSheet`), every tile playing its own
-frames, opened from the tool row ("Effects") or from the effects lane.
+everything placed later (`effectLayer` leaves a thousand layers under it).
+
+**Its panel** (`EditorTool.EFFECT`, `EffectContent`) works as the transitions'
+does, in the tools' place with the preview in sight: "None" and a tile for each
+effect of a family (`PictureTile`, `PictureTileRows` in
+`ui/expressive/PictureTiles.kt`, the same tiles the transitions have), then the
+settings of the one laid: strength, how much darker the video gets (or a look's
+intensity and speed), colour. "Effect" (the add buttons, the tool row, the
+effects lane) opens it with none chosen: the first one picked is laid at the
+playhead and selected, another takes its place (`changeEffect`; it keeps its
+time and settings), "None" takes it away. Opened on a selected effect it is the
+same panel. Light plays on the deepest tone of the panel's own colours
+(`lightGround`), a look on the user's own picture, the timeline's small frame
+under the playhead (`TimelineViewState.rememberFrame`), as a filter does in the
+photo editor. The colour is offered only where there is one to turn
+(`EffectInfo.tint`: not for snow, rain or smoke). An effect's other tools are
+its fades and its timing.
 
 **Export.** `toPlacement` makes it an `ImagePlacement` with `cover`,
 `hueDegrees`, `body` and `OverlayVideo(loop = true)`: the input is read with
@@ -2329,8 +2345,8 @@ black), the channel changes from their frames (`AlphaEffectFrames`).
 
 Black and white, old film, VHS, glitch, TV static, prism, shake, pulse,
 rainbow, strobe, pixelate, invert, mirror and glow (`PictureLook`,
-`core/model/PictureLook.kt`) are effects of the library too, offered under
-their own heading in the gallery: an `ImageOverlay` whose `effect` is the
+`core/model/PictureLook.kt`) are effects of the library too, a family of their
+own in the effects' panel: an `ImageOverlay` whose `effect` is the
 look's name, on the effects lane, with its strength (opacity), fades and hue,
 and two settings of its own: its intensity (`lookAmount`, 25 to 200 percent:
 how far a glitch tears, how hard a strobe flashes, how big the pixels...) and
@@ -2389,8 +2405,8 @@ speed, `uLuma` is what makes the brightness the video stores, BT.709's in HD),
 chained in order, each shader kept by its overlay and its look (a look swapped
 for another gets the other's shader); on Android 12 the looks that only change
 colours (black and white, old film's sepia, invert, rainbow, strobe) as colour
-matrices; before, nothing. The gallery's tiles and the look panel draw a look
-on a little sunset of their own (`LookFrames`). Tests: `LookGraphTest` (labels,
+matrices; before, nothing. The effects' tiles draw a look the same way on the
+user's own picture (`LookFrames`). Tests: `LookGraphTest` (labels,
 windows, loops, the lots of the two), `LookExportTest`.
 
 ## Transitions told as layers
@@ -2603,6 +2619,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | blend modes (export and preview)            | `core/model/LayerBlend.kt`, `layOver` in `CommandBuilder.kt`, `app/.../BlendPanels.kt` |
 | shape layers                                | `app/.../ShapeLayers.kt`, `app/.../ShapePanels.kt`, `updateShape` in the view model |
 | transitions between clips                   | `core/model/Transition.kt`, `core/transition/` (recipes, shaders, export graph), `transitionJoin` in `CommandBuilder.kt`, `app/.../TransitionPanels.kt` |
+| the tiles of the transitions and the effects | `app/.../ui/expressive/PictureTiles.kt` |
 | the video effects and effect transitions    | `scripts/generate-effects.py`, `scripts/punch3d.py` (the punches' 3D fist), `scripts/math_effect.py` (the math formulas), `app/.../effects/`, `app/.../EffectPanels.kt`, `app/.../EffectOverlays.kt` |
 | how an effect shows on a light picture      | `core/model/LightBody.kt`, `core/model/FootageShade.kt`, `BODY` and `SHADE` in `scripts/generate-effects.py`, `lightGraph` in `CommandBuilder.kt`, `shade` in `VideoFilters.kt`, `layLight` and `shaded` in `EffectOverlays.kt` |
 | the TV break (technical difficulties) | `scripts/tv_break.py`, `app/.../effects/TransitionEffects.kt` (`tvBreak`), `core/model/Transition.kt` |
