@@ -31,7 +31,7 @@ class LookExportTest {
     @Test
     fun `a look alone makes a graph`() {
         val g = graph(video.copy(looks = listOf(LookSpan(PictureLook.BLACK_WHITE, 1_000, 3_000))))
-        assertTrue(g, g.contains("hue=s=0:enable='between(t,1.0000,3.0000)'"))
+        assertTrue(g, g.contains("hue=s=0:enable='gte(t,1.0000)*lt(t,3.0000)'"))
         assertTrue(g, g.endsWith("[vout]"))
         assertTrue(arguments(video.copy(looks = listOf(LookSpan(PictureLook.BLACK_WHITE, 1_000, 3_000)))).contains("[vout]"))
     }
@@ -44,10 +44,18 @@ class LookExportTest {
         )
         val g = graph(request)
         val glitch = g.indexOf("rgbashift")
-        val invert = g.indexOf("negate=enable='between(t,1.0000,4.0000)'")
+        val invert = g.indexOf("lut=c0=negval:c1=negval:c2=negval:enable='gte(t,1.0000)*lt(t,4.0000)'")
         val fade = g.indexOf("fade=t=out")
         assertTrue(g, glitch in 0 until invert)
         assertTrue(g, invert < fade)
+    }
+
+    @Test
+    fun `looks work in the numbers the video is stored in`() {
+        val look = listOf(LookSpan(PictureLook.PRISM, 0, 1_000))
+        assertTrue(graph(video.copy(looks = look)).contains("[vlook0]scale=out_color_matrix=smpte170m:out_range=tv,format=yuv420p,setparams=colorspace=smpte170m,split=2"))
+        val hd = video.copy(sources = listOf(SourceInfo(durationMs = 10_000, width = 1920, height = 1080, hasAudio = true, frameRate = 25f)), looks = look)
+        assertTrue(graph(hd).contains("[vlook0]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709,split=2"))
     }
 
     @Test

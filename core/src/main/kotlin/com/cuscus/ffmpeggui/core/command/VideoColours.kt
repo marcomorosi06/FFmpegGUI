@@ -36,12 +36,12 @@ internal fun stillAsVideo(still: SourceInfo, frame: SourceInfo, fullColor: Boole
  * The frames as a video stores them, in the numbers of [matrix]: 8 bits, one colour for four
  * pixels, black at 16. Before a filter that counts on those numbers, before a picture is split
  * between filters of which some want RGB (FFmpeg may then take all of it there from the start),
- * and to come back from RGB, which it does with SD's matrix if it is not told another. [alpha]: with
- * their opacity.
+ * and to come back from RGB, which it does with SD's matrix if it is not told another. [format]: in
+ * another of its shapes, with their opacity, more bits or a colour for every pixel.
  */
-internal fun storedAs(matrix: String, alpha: Boolean = false): List<String> =
+internal fun storedAs(matrix: String, format: String = "yuv420p"): List<String> =
     // scale knows BT.2020 by its first name only.
-    listOf("scale=out_color_matrix=${if (matrix == BT2020) "bt2020" else matrix}:out_range=tv", if (alpha) "format=yuva420p" else "format=yuv420p", "setparams=colorspace=$matrix")
+    listOf("scale=out_color_matrix=${if (matrix == BT2020) "bt2020" else matrix}:out_range=tv", "format=$format", "setparams=colorspace=$matrix")
 
 /** True when stills go into a video of [format] (a GIF and pictures stay RGB). */
 internal fun storesVideoColours(format: OutputFormat): Boolean = format.hasVideo && !format.isImage && format != OutputFormat.GIF

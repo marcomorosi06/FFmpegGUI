@@ -2342,40 +2342,56 @@ they change the picture itself, with its captions and pictures, while they
 last.
 
 **One description, two drawings.** `core/look/Looks.kt` tells each look as
-FFmpeg filters (`lookSpanGraph`) and as an AGSL shader (`lookShader`), from
-the same numbers. Whatever moves is a function of the time since the look
-started, modulo its period (`PictureLook.periodSeconds`), so a look loops
-seamlessly for as long as it lasts; noise is new on every frame. Random
-choices (a glitch's bands and bursts, an old film's scratches) come from one
-hash, `fract(sin(0.37 x + 0.3) * 43.758)`, whose numbers stay small enough
-for a phone's single-precision floats to agree with FFmpeg's doubles. A time
-that falls right on a step of the loop gets 0.1 ms added, so that every turn
-of the loop counts it in the same step.
+FFmpeg filters (`lookSpanGraph`) and as an AGSL shader (`lookShader`), from the
+same numbers. Whatever moves is a function of the time since the look started,
+modulo its period (`PictureLook.periodSeconds`), so a look loops seamlessly for
+as long as it lasts; noise is new on every frame. Random choices (a glitch's
+bands and bursts, an old film's scratches) come from one hash, `fract(sin(0.37
+x + 0.3) * 43.758)`, in FFmpeg's expressions for the export and in the same
+doubles for the preview (`lookPicks`), whose shader is only told what came out
+(`uPick`): with a GPU's own sine a burst could be in one and not in the other.
+A time that falls right on a step of the loop gets 0.1 ms added, so that every
+turn of the loop counts it in the same step.
 
 **Export.** `ConversionRequest.looks` (from `lookSpans` in `RequestMapping`)
 are drawn after the captions and pictures and before the whole video's frame
 rate and fades (`videoGraph`). Every filter runs on the whole video and is
-switched on only while the look lasts (timeline `enable`): nothing is cut out
-and put back, so no frame waits in a queue for the moment a look starts. The
-moving parts use expressions of `t` (`eq`, `hue`, `overlay`, `crop`); shake
-and pulse use `perspective`, which only counts frames, on a branch made
-steady with `fps` and laid back with `overlay`. Bands and scratches are small
-`color` sources laid with `shortest=1` (they never end). A look below full
-strength, fading or turned is drawn on a copy, given an alpha (`lut`, `fade`)
-and laid back over the picture.
+switched on only while the look lasts (timeline `enable`, over on the frame it
+ends, as in the preview): nothing is cut out and put back, so no frame waits in
+a queue for the moment a look starts. The moving parts use expressions of `t`
+(`hue`, `overlay`, `crop`); shake and pulse use `perspective`, which only
+counts frames, on a branch made steady with `fps` and laid back with `overlay`.
+Bands and scratches are small `color` sources laid with `shortest=1` (they
+never end). A look below full strength, fading or turned is drawn on a copy,
+given an alpha (`lut`, `fade`) and laid back over the picture. So is one that
+works in RGB (`rgbashift`, `colorchannelmixer`): the rest of the video never
+goes there and back, and comes out as it went in.
 
-**Preview.** `pictureLooks` (`app/.../PictureLooks.kt`) puts the looks on screen
-now on the box that holds the picture and what lies on it, as one
+**What is stored.** Both drawings work on the numbers the video stores: its
+brightness, black at 16 and white at 235, and two colour differences about 128.
+Contrast and brightness change the first alone, saturation and hue the other
+two alone, and a colour that goes past white is only cut at the very end. In
+the export each way back from RGB says its matrix (`storedAs`) and keeps a
+colour for every pixel (4:4:4) while there is more to do; contrast, brightness
+and saturation are `lut` and `hue`, not `eq`, which counts its brightness in
+whole percents and rounds always down; the negative is `lut`'s `negval`, not
+`negate`, which counts from 255; the scan lines are a picture laid over the
+video, not `drawgrid` on it, which takes the colour from four pixels at every
+line. The shader does the same on the frame's RGB with `uLuma`, the weights of
+the video's matrix. Measured on 1080p and 270p footage, the averages of a small
+patch in the two are about a level of 255 apart, noise aside.
+
+**Preview.** `pictureLooks` (`app/.../PictureLooks.kt`) puts the looks on
+screen now on the box that holds the picture and what lies on it, as one
 `RenderEffect`: each look's shader from Android 13 (uniforms `uSize`, `uTime`,
-`uStrength`, `uHue`, `uAmount`, `uLuma`; `uTime` already times the speed, `uLuma`
-is what makes the brightness the video stores, BT.709's in HD), chained in
-order, each shader kept by its overlay and its look (a look swapped for another
-gets the other's shader); on Android 12 the looks that only
-change colours (black and white, old film's sepia, invert, rainbow, strobe)
-as colour matrices; before, nothing. The gallery's tiles and the look panel
-draw a look on a little sunset of their own (`LookFrames`). Tests:
-`LookGraphTest` (labels, windows, loops, the hash in single precision),
-`LookExportTest`.
+`uStrength`, `uHue`, `uAmount`, `uLuma`, `uPick`; `uTime` already times the
+speed, `uLuma` is what makes the brightness the video stores, BT.709's in HD),
+chained in order, each shader kept by its overlay and its look (a look swapped
+for another gets the other's shader); on Android 12 the looks that only change
+colours (black and white, old film's sepia, invert, rainbow, strobe) as colour
+matrices; before, nothing. The gallery's tiles and the look panel draw a look
+on a little sunset of their own (`LookFrames`). Tests: `LookGraphTest` (labels,
+windows, loops, the lots of the two), `LookExportTest`.
 
 ## Transitions told as layers
 

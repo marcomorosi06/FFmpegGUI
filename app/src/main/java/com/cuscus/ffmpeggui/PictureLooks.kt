@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import com.cuscus.ffmpeggui.core.look.LookShaderNames
+import com.cuscus.ffmpeggui.core.look.lookPicks
 import com.cuscus.ffmpeggui.core.look.lookShader
 import com.cuscus.ffmpeggui.core.model.PictureLook
 import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
+import com.cuscus.ffmpeggui.core.preview.eqColorMatrix
 import com.cuscus.ffmpeggui.core.preview.hueColorMatrix
 import com.cuscus.ffmpeggui.core.preview.lumaWeights
 import com.cuscus.ffmpeggui.core.preview.pictureFade
@@ -91,27 +93,27 @@ private fun looksEffect(looks: List<ImageOverlay>, highDefinition: Boolean, now:
         if (now < overlay.startMs || now >= end) continue
         val strength = overlay.opacity * pictureFade(overlay.startMs, overlay.endMs, overlay.fadeInSeconds, overlay.fadeOutSeconds, now)
         if (strength <= 0.001f) continue
-        // Its loop at its own speed; what it does as much as asked.
-        val speed = overlay.lookSpeed.coerceIn(PictureLook.MIN_SPEED, PictureLook.MAX_SPEED)
-        val seconds = (now - overlay.startMs) / 1000f * speed
-        val next = oneLook(overlay, look, highDefinition, seconds, strength, width, height, shaders) ?: continue
+        val next = oneLook(overlay, look, highDefinition, now - overlay.startMs, strength, width, height, shaders) ?: continue
         effect = if (effect == null) next else RenderEffect.createChainEffect(next, effect)
     }
     return effect
 }
 
-/** One look laid: through its shader from Android 13, else as a colour matrix (or nothing). */
+/** One look laid, [sinceMs] after it started: through its shader from Android 13, else as a colour matrix (or nothing). */
 @RequiresApi(Build.VERSION_CODES.S)
 private fun oneLook(
     overlay: ImageOverlay,
     look: PictureLook,
     highDefinition: Boolean,
-    seconds: Float,
+    sinceMs: Long,
     strength: Float,
     width: Float,
     height: Float,
     shaders: LookShaders,
 ): RenderEffect? {
+    // Its loop at its own speed; what it does as much as asked.
+    val speed = overlay.lookSpeed.coerceIn(PictureLook.MIN_SPEED, PictureLook.MAX_SPEED)
+    val seconds = sinceMs / 1000f * speed
     val amount = overlay.lookAmount.coerceIn(PictureLook.MIN_AMOUNT, PictureLook.MAX_AMOUNT)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         // Kept by the overlay and its look: a look swapped for another gets the other's shader.
@@ -121,7 +123,10 @@ private fun oneLook(
             shader = newLookShader(look)
             if (shader == null) shaders.refused += key else shaders.byId[key] = shader
         }
-        if (shader != null) return shaderEffect(shader, highDefinition, seconds, strength, overlay.hue, amount, width, height)
+        if (shader != null) {
+            shader.setFloatUniform(LookShaderNames.PICKS, lookPicks(look, sinceMs.toDouble(), speed, amount))
+            return shaderEffect(shader, highDefinition, seconds, strength, overlay.hue, amount, width, height)
+        }
     }
     return matrixEffect(look, highDefinition, seconds, strength, overlay.hue, amount)
 }
@@ -188,17 +193,7 @@ private fun newLookShader(look: PictureLook): RuntimeShader? {
  * the others.
  */
 private fun lookColorMatrix(look: PictureLook, highDefinition: Boolean, seconds: Float, amount: Float): FloatArray? = when (look) {
-    PictureLook.BLACK_WHITE -> {
-        val c = 1f + 0.12f * amount
-        val off = (1f - c) * 0.5f * 255f
-        val (r, g, b) = lumaWeights(highDefinition)
-        floatArrayOf(
-            r * c, g * c, b * c, 0f, off,
-            r * c, g * c, b * c, 0f, off,
-            r * c, g * c, b * c, 0f, off,
-            0f, 0f, 0f, 1f, 0f,
-        )
-    }
+    PictureLook.BLACK_WHITE -> eqColorMatrix(0f, 1f + 0.12f * amount, 0f, highDefinition)
     PictureLook.OLD_FILM -> floatArrayOf(
         0.393f, 0.769f, 0.189f, 0f, 0f,
         0.349f, 0.686f, 0.168f, 0f, 0f,
@@ -218,14 +213,7 @@ private fun lookColorMatrix(look: PictureLook, highDefinition: Boolean, seconds:
     PictureLook.STROBE -> {
         val phase = (seconds / look.periodSeconds.toFloat()).let { it - kotlin.math.floor(it) }
         val flash = minOf(1f, 0.45f * amount) * Math.pow(maxOf(0.0, Math.cos(2 * Math.PI * phase)), 8.0).toFloat()
-        val c = 1.08f
-        val off = ((1f - c) * 0.5f + flash) * 255f
-        floatArrayOf(
-            c, 0f, 0f, 0f, off,
-            0f, c, 0f, 0f, off,
-            0f, 0f, c, 0f, off,
-            0f, 0f, 0f, 1f, 0f,
-        )
+        eqColorMatrix(flash, 1.08f, 1f, highDefinition)
     }
     else -> null
 }

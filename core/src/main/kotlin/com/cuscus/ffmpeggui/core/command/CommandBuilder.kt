@@ -1391,7 +1391,7 @@ class CommandBuilder(fonts: FontProvider) {
         val looked = "vlook${looks.spans.size}"
         looks.spans.forEachIndexed { index, span ->
             val next = if (index == looks.spans.lastIndex && post.isEmpty()) lastLabel else "vlook${index + 1}"
-            segments += lookSpanGraph(span, "vlook$index", next, "lk${index}x", looks.frame.first, looks.frame.second, looks.fps)
+            segments += lookSpanGraph(span, "vlook$index", next, "lk${index}x", looks.frame.first, looks.frame.second, looks.fps, matrix)
         }
         if (post.isNotEmpty()) segments += "[$looked]${post.joinToString(",")}[$lastLabel]"
         if (tail != null) segments += "[$lastLabel]$tail[$VIDEO_OUT]"
@@ -1870,7 +1870,7 @@ class CommandBuilder(fonts: FontProvider) {
             ?: return listOf("[$main][$top]overlay=$place" + (if (keepAlpha) ":format=auto" else "") + "$tail[$output]")
         // A video, not a picture: its own numbers under the mix, and the mix back in them.
         val before = if (matrix != null && !keepAlpha) storedAs(matrix).joinToString(",", postfix = ",") else ""
-        val after = if (matrix != null && !keepAlpha) "," + storedAs(matrix, alpha = true).joinToString(",") else ""
+        val after = if (matrix != null && !keepAlpha) "," + storedAs(matrix, "yuva420p").joinToString(",") else ""
         return listOf(
             "[$main]${before}split=3[${label}b][${label}c][${label}k]",
             "[${label}k]format=rgba,colorchannelmixer=aa=0[${label}z]",
