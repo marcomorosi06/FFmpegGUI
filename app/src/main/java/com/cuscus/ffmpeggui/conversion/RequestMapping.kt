@@ -12,6 +12,7 @@ import com.cuscus.ffmpeggui.core.engine.MediaSources
 import com.cuscus.ffmpeggui.core.engine.NamedSource
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.EncodingSettings
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import com.cuscus.ffmpeggui.core.model.FrameExtraction
 import com.cuscus.ffmpeggui.core.model.FrameExtractionMode
 import com.cuscus.ffmpeggui.core.model.ImagePlacement
@@ -28,6 +29,7 @@ import com.cuscus.ffmpeggui.core.model.Stabilization
 import com.cuscus.ffmpeggui.core.time.parseTimecodeMs
 import com.cuscus.ffmpeggui.core.subtitles.SourceWords
 import com.cuscus.ffmpeggui.effects.EffectLibrary
+import com.cuscus.ffmpeggui.effects.footageShades
 import com.cuscus.ffmpeggui.effects.transitionEffects
 
 /*
@@ -44,11 +46,13 @@ import com.cuscus.ffmpeggui.effects.transitionEffects
  * @param segments  the playing clips, pointing into [files], with their own effects.
  * @param pictures  the picture overlays that will be drawn, in request order:
  *                  those of the whole video and those of clips that still play.
+ * @param shades    how the video gets darker under the effects among them.
  */
 internal class EditFootage(
     val files: List<EditorSource>,
     val segments: List<Segment>,
     val pictures: List<ImageOverlay>,
+    val shades: List<FootageShade> = emptyList(),
 ) {
     /** Position of the project's main file in [files], or null when none of its clips is left. */
     val mainFileIndex: Int? = files.indexOfFirst { it.id == EditorSource.MAIN_ID }.takeIf { it >= 0 }
@@ -78,7 +82,7 @@ internal fun ConversionSettings.footage(): EditFootage {
     val pictures = imageOverlays.filter { !it.hidden && it.uri != null && !it.isPhoto && it.pictureLook == null && (it.clipId == null || it.clipId in clipIds) } +
         // The effects laid over the cuts that an effect transition joins.
         transitionEffects(clips, wholeEffects)
-    return EditFootage(files, segments, pictures)
+    return EditFootage(files, segments, pictures, footageShades(pictures, clips, wholeEffects))
 }
 
 /**
@@ -187,6 +191,7 @@ private fun ConversionSettings.toRequestOf(
     aiEditedPictures = (footage.files.map { it.uri } + footage.pictures.mapNotNull { it.uri } + imageOverlays.filter { it.isPhoto }.mapNotNull { it.uri })
         .any { AiEditLookup.of(it) },
     looks = if (format.isImage) emptyList() else lookSpans(),
+    shades = if (format.isImage) emptyList() else footage.shades,
     // The picture on its canvas: placed as its layer says.
     photoPlacement = imageOverlays.firstOrNull { it.isPhoto }?.takeIf { format.isImage && imageEdit.canvas != null }?.toPlacement(),
     // The subtitle file is timed against the main file; without it there is nothing to burn.
@@ -353,6 +358,8 @@ internal fun ImageOverlay.toPlacement(): ImagePlacement = ImagePlacement(
     blend = blend,
     cover = effect != null,
     hueDegrees = if (effect != null) hue else 0f,
+    // What an effect that is not only light hides of the picture.
+    body = effect?.let { EffectLibrary.info(it)?.body },
     // A punch's fist: colours over opacity in its file, as large as its transition asks.
     stackedAlpha = effect != null && EffectLibrary.info(effect)?.alpha == true,
     coverSize = if (effect != null && EffectLibrary.info(effect)?.alpha == true) scaleW.coerceIn(0.05f, 1f) else 1f,

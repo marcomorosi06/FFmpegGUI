@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import com.cuscus.ffmpeggui.core.model.PictureLook
 import com.cuscus.ffmpeggui.core.preview.hueColorMatrix
 import com.cuscus.ffmpeggui.effects.EffectInfo
@@ -108,8 +110,8 @@ import kotlin.math.roundToInt
 /*
  * The app's own effects in the editor: the gallery they are picked from (each
  * tile flicking through its own frames, on black as the effect is drawn), and
- * the panels of a chosen one: which effect it is, how strong and in which
- * colours.
+ * the panels of a chosen one: which effect it is, how strong, in which colours
+ * and how much darker the video gets under it.
  */
 
 /** The name of effect [name], as the editor shows it; null for one this version does not know. */
@@ -477,9 +479,10 @@ private val CHOICE_GAP = 8.dp
 private val HUE_PRESETS = listOf(0f, 60f, 120f, 180f, 240f, 300f)
 
 /**
- * How the selected effect shows: its strength ([opacity]) and its colours
- * turned round the wheel ([hue], degrees), the effect playing large above the
- * sliders as it will look, ready-made colours as its own frame tinted.
+ * How the selected effect shows: its strength ([opacity]), how much darker the
+ * video gets for its light to show ([shade]) and its colours turned round the
+ * wheel ([hue], degrees), the effect playing large above the sliders as it will
+ * look, ready-made colours as its own frame tinted.
  */
 @Composable
 internal fun EffectLookContent(
@@ -492,11 +495,14 @@ internal fun EffectLookContent(
     speed: Float = 1f,
     onAmount: (Float) -> Unit = {},
     onSpeed: (Float) -> Unit = {},
+    shade: Float = 0f,
+    onShade: (Float) -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
     val look = PictureLook.of(name)
+    val info = remember(name) { EffectLibrary.info(name) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Box(
             modifier = Modifier
@@ -553,6 +559,18 @@ internal fun EffectLookContent(
                 icon = Icons.Rounded.Opacity,
                 defaultValue = 1f,
             )
+            // Light needs something darker than itself to show on.
+            if (look == null) {
+                ValueSlider(
+                    label = stringResource(R.string.effect_shade),
+                    valueText = stringResource(R.string.value_percent, (shade * 100).roundToInt()),
+                    value = shade.coerceIn(0f, FootageShade.MAX_DEPTH),
+                    onValueChange = { onShade((Math.round(it * 100f) / 100f).coerceIn(0f, FootageShade.MAX_DEPTH)) },
+                    valueRange = 0f..FootageShade.MAX_DEPTH,
+                    icon = Icons.Rounded.DarkMode,
+                    defaultValue = info?.shade ?: 0f,
+                )
+            }
             // A look's own settings: how much it does, how fast it moves.
             if (look != null && look.hasAmount) {
                 ValueSlider(
@@ -629,6 +647,14 @@ internal fun EffectLookContent(
                 }
             }
         }
-        PanelHint(stringResource(if (look != null) R.string.look_hint else R.string.effect_look_hint))
+        PanelHint(
+            stringResource(
+                when {
+                    look != null -> R.string.look_hint
+                    info?.body != null -> R.string.effect_solid_hint
+                    else -> R.string.effect_look_hint
+                },
+            ),
+        )
     }
 }

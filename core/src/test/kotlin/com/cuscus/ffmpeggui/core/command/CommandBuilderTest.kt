@@ -790,12 +790,12 @@ class CommandBuilderTest {
         )
         assertEquals(listOf("-stream_loop", "-1", "-t", "00:00:02.000", "-i", "overlay_0.png"), result.subList(3, 9))
         val graph = result.valueOf("-filter_complex")
-        assertTrue(graph, graph.contains("[1:v]setpts=PTS-STARTPTS+1.000/TB,hue=h=120.0[wovp0]"))
-        assertTrue(graph, graph.contains("[wovp0]scale=w=1920:h=1080:force_original_aspect_ratio=increase,crop=w=1920:h=1080[wovs0]"))
-        // A video fades as it plays: it is not frozen on its first frame.
-        assertTrue(graph, graph.contains("[wov0]format=rgba,fade=t=in:st=1.000:d=0.500:alpha=1[wovf0]"))
-        assertTrue(graph, graph.contains("overlay=x=(W-w)*0.5000:y=(H-h)*0.5000:enable='between(t,1.000,3.000)':format=rgb:eof_action=pass"))
-        assertTrue(graph, graph.contains("blend=all_mode=screen"))
+        assertTrue(graph, graph.contains("[1:v]setpts=PTS-STARTPTS+1.000/TB,scale=w=1920:h=1080:force_original_aspect_ratio=increase,crop=w=1920:h=1080[wli0l]"))
+        // Its strength and its fade are its own brightness: it plays on as it fades.
+        assertTrue(graph, graph.contains("[wli0l]hue=h=120.0,"))
+        assertTrue(graph, graph.contains("lut=c0='16.5+(val-16)*0.800':c1='128.5+(val-128)*0.800':c2='128.5+(val-128)*0.800',fade=t=in:st=1.000:d=0.500[wli0e]"))
+        assertTrue(graph, graph.contains("overlay=x=(W-w)*0.5:y=(H-h)*0.5:enable='gte(t,1.000)*lt(t,3.000)':eof_action=pass,format=gbrp[wli0s]"))
+        assertTrue(graph, graph.contains("[wli0p][wli0s]blend=all_mode=screen,"))
     }
 
     @Test

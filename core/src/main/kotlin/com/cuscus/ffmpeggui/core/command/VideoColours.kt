@@ -32,8 +32,22 @@ internal fun stillAsVideo(still: SourceInfo, frame: SourceInfo, fullColor: Boole
         "scale=out_color_matrix=$matrix:out_range=tv" + (if (fullColor) "format=yuv444p" else "format=yuv420p") + colourTag(matrix)
 }
 
+/**
+ * The frames as a video stores them, in the numbers of [matrix]: 8 bits, one colour for four
+ * pixels, black at 16. Before a filter that counts on those numbers, before a picture is split
+ * between filters of which some want RGB (FFmpeg may then take all of it there from the start),
+ * and to come back from RGB, which it does with SD's matrix if it is not told another. [alpha]: with
+ * their opacity.
+ */
+internal fun storedAs(matrix: String, alpha: Boolean = false): List<String> =
+    // scale knows BT.2020 by its first name only.
+    listOf("scale=out_color_matrix=${if (matrix == BT2020) "bt2020" else matrix}:out_range=tv", if (alpha) "format=yuva420p" else "format=yuv420p", "setparams=colorspace=$matrix")
+
 /** True when stills go into a video of [format] (a GIF and pictures stay RGB). */
 internal fun storesVideoColours(format: OutputFormat): Boolean = format.hasVideo && !format.isImage && format != OutputFormat.GIF
 
 private const val BT709 = "bt709"
 private const val BT601 = "smpte170m"
+
+/** The matrix of HDR footage. */
+internal const val BT2020 = "bt2020nc"

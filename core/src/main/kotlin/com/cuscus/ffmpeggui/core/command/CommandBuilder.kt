@@ -35,6 +35,7 @@ import com.cuscus.ffmpeggui.core.model.LookSpan
 import com.cuscus.ffmpeggui.core.look.lookSpanGraph
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.LayerBlend
+import com.cuscus.ffmpeggui.core.model.LightBody
 import com.cuscus.ffmpeggui.core.model.MotionKind
 import com.cuscus.ffmpeggui.core.model.OutputFormat
 import com.cuscus.ffmpeggui.core.model.Resolution
@@ -452,9 +453,9 @@ class CommandBuilder(fonts: FontProvider) {
         val lastColours = outputColours(request)
         // The frame the captions are drawn on, for their line breaks, and their outline, shadow and box in pixels.
         val (captionWidth, captionHeight) = if (format.hasVideo) wholeFrameSize(request) else (0 to 0)
-        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionWidth, captionHeight) + hdrLook + lastColours else emptyList()
+        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, videoMatrix(request), captionWidth, captionHeight) + hdrLook + lastColours else emptyList()
         // With pictures the captions are stacked among them, between these two parts.
-        val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths) else emptyList()
+        val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths, videoMatrix(request)) else emptyList()
         val videoCaptions = if (format.hasVideo) videoFilters.wholeCaptions(request, captionWidth, captionHeight) else emptyList()
         val videoAfter = if (format.hasVideo) videoFilters.wholeAfter(request, outputSeconds) + hdrLook + lastColours else emptyList()
         val videoTail = when {
@@ -483,9 +484,9 @@ class CommandBuilder(fonts: FontProvider) {
                 val frame = wholeFrameSize(request)
                 val looked = looks.takeIf { it.isNotEmpty() }?.let { LookPass(it, frame, transitionFrameRate(request)) }
                 graph += if (wholeOverlays.isEmpty() && looked == null) {
-                    videoGraph(footage.video, videoChain, videoTail, wholeOverlays, frame)
+                    videoGraph(footage.video, videoChain, videoTail, wholeOverlays, frame, videoMatrix(request))
                 } else {
-                    videoGraph(footage.video, videoBefore, videoTail, wholeOverlays, frame, videoCaptions, videoAfter, looked)
+                    videoGraph(footage.video, videoBefore, videoTail, wholeOverlays, frame, videoMatrix(request), videoCaptions, videoAfter, looked)
                 }
             }
             if (sounds.isNotEmpty()) {
@@ -898,6 +899,16 @@ class CommandBuilder(fonts: FontProvider) {
     }
 
     /**
+     * The matrix the edited video's numbers are in: the one the first clip's size stands for (see
+     * [assumedMatrix]), or BT.2020's when it keeps its HDR.
+     */
+    private fun videoMatrix(request: ConversionRequest): String {
+        if (keptHdr(request) != null) return BT2020
+        val frame = request.segments.firstOrNull()?.let { request.sources.getOrNull(it.source) }
+        return assumedMatrix(frame?.width ?: 0, frame?.height ?: 0)
+    }
+
+    /**
      * The finished picture in the colours its size stands for, marked so. Only after a filter that
      * works in RGB (a colour key, covered faces, a look, a transition of layers): coming back from it
      * FFmpeg uses SD's colours whatever the footage's, and says nothing in the file.
@@ -1030,6 +1041,7 @@ class CommandBuilder(fonts: FontProvider) {
                             output = if (tail.isEmpty()) label else "co$index",
                             frameWidth = clipFrame(request, segment)?.first ?: DEFAULT_IMAGE_SIDE,
                             frameHeight = clipFrame(request, segment)?.second ?: 0,
+                            matrix = videoMatrix(request),
                             captions = captions,
                             post = fades,
                         )
@@ -1361,19 +1373,21 @@ class CommandBuilder(fonts: FontProvider) {
         tail: String?,
         overlays: List<OverlayInput>,
         frame: Pair<Int, Int>,
+        /** The matrix the video's numbers are in (see [videoMatrix]). */
+        matrix: String,
         captions: List<Pair<Int, String>> = emptyList(),
         post: List<String> = emptyList(),
         looks: LookPass? = null,
     ): List<String> {
         val lastLabel = if (tail == null) VIDEO_OUT else "vpre"
         if (looks == null) {
-            val segments = overlayGraph(input, chain, overlays, prefix = "w", output = lastLabel, frameWidth = frame.first, frameHeight = frame.second, captions = captions, post = post).toMutableList()
+            val segments = overlayGraph(input, chain, overlays, prefix = "w", output = lastLabel, frameWidth = frame.first, frameHeight = frame.second, matrix = matrix, captions = captions, post = post).toMutableList()
             if (tail != null) segments += "[$lastLabel]$tail[$VIDEO_OUT]"
             return segments
         }
         // The looks change the picture with its captions and pictures, before the whole video's
         // frame rate and fades (which cover them, as they cover everything).
-        val segments = overlayGraph(input, chain, overlays, prefix = "w", output = "vlook0", frameWidth = frame.first, frameHeight = frame.second, captions = captions).toMutableList()
+        val segments = overlayGraph(input, chain, overlays, prefix = "w", output = "vlook0", frameWidth = frame.first, frameHeight = frame.second, matrix = matrix, captions = captions).toMutableList()
         val looked = "vlook${looks.spans.size}"
         looks.spans.forEachIndexed { index, span ->
             val next = if (index == looks.spans.lastIndex && post.isEmpty()) lastLabel else "vlook${index + 1}"
@@ -1406,6 +1420,8 @@ class CommandBuilder(fonts: FontProvider) {
         frameHeight: Int = 0,
         /** The picture below has transparent parts to keep (a cut-out picture file). */
         keepAlpha: Boolean = false,
+        /** The matrix the numbers of the video below are in (see [videoMatrix]); null for a picture, which stays RGB. */
+        matrix: String? = null,
         captions: List<Pair<Int, String>> = emptyList(),
         post: List<String> = emptyList(),
     ): List<String> {
@@ -1438,6 +1454,13 @@ class CommandBuilder(fonts: FontProvider) {
             val next = if (last) endLabel else "${prefix}tmp$index"
             val timed = placement.clipId == null
             val video = placement.video?.takeIf { timed }
+
+            // Light over the whole frame has no place, size or transparency to work out.
+            if (matrix != null && placement.isLight) {
+                segments += lightGraph(overlay, previous, next, "${prefix}li$index", frameWidth, frameHeight, matrix)
+                previous = next
+                return@forEachIndexed
+            }
 
             // Before sizing: a video is moved to where it starts on the exported video;
             // colours and mirroring are the picture's own.
@@ -1483,7 +1506,7 @@ class CommandBuilder(fonts: FontProvider) {
             }
 
             if (placement.animated) {
-                segments += animatedOverlay(placement, source, previous, next, "${prefix}k$index", keepAlpha, frameWidth)
+                segments += animatedOverlay(placement, source, previous, next, "${prefix}k$index", keepAlpha, frameWidth, matrix)
                 previous = next
                 return@forEachIndexed
             }
@@ -1545,10 +1568,76 @@ class CommandBuilder(fonts: FontProvider) {
                 blend = placement.blend,
                 label = "${prefix}bd$index",
                 keepAlpha = keepAlpha,
+                matrix = matrix,
             )
             previous = next
         }
         if (post.isNotEmpty()) segments += "[$endLabel]${post.joinToString(",")}[$output]"
+        return segments
+    }
+
+    /**
+     * [overlay], one of the app's effects of light (see ImagePlacement.isLight),
+     * over [main] into [output]; [label] makes the links of its graph unique.
+     *
+     * First what its light hides of the picture (its [LightBody]), as black of
+     * that opacity; then the light itself, screened over it in planar RGB. Black
+     * adds nothing, so the light needs no transparency: it is put on a black
+     * frame of the picture's own size, and its strength and fades are its own
+     * brightness (screening a light half as bright is the same as screening it at
+     * half its opacity). The picture itself stays in the video's own numbers
+     * ([matrix]), untouched where and when the effect does not show: only the
+     * frames it is on go through RGB and back.
+     */
+    private fun lightGraph(overlay: OverlayInput, main: String, output: String, label: String, frameWidth: Int, frameHeight: Int, matrix: String): List<String> {
+        val placement = overlay.placement
+        val start = placement.startMs.coerceAtLeast(0L)
+        val strength = placement.opacity.coerceIn(0f, 1f)
+        val translucent = strength < 0.999f
+        val window = enableUntil(start, placement.endMs)?.let { ":enable='$it'" }.orEmpty()
+        val middle = "x=(W-w)*0.5:y=(H-h)*0.5"
+        val segments = mutableListOf<String>()
+
+        // Moved to where it starts, made to fill the frame.
+        val filling = colourTag(overlay.colours).toMutableList()
+        filling += fmt("setpts=PTS-STARTPTS+%.3f/TB", start / 1000.0)
+        filling += coverScale(frameWidth, frameHeight)
+        if (placement.flipHorizontal) filling += "hflip"
+        if (placement.flipVertical) filling += "vflip"
+        val body = placement.body
+        val stored = storedAs(matrix).joinToString(",")
+        val shared = "split=3[${label}c][${label}g][${label}k]"
+        if (body == null) {
+            segments += "[${overlay.source}]${filling.joinToString(",")}[${label}l]"
+            segments += "[$main]$stored,$shared"
+        } else {
+            // Still in its own numbers: split between filters of which one wants RGB, it would be taken there whole.
+            segments += "[${overlay.source}]${(filling + "format=yuv420p" + "split=2").joinToString(",")}[${label}l][${label}h]"
+            // As opaque as its colours as drawn say, whatever hue they are turned to. The mixer has no
+            // constant to take away, but the frame's own opacity is one.
+            val black = mutableListOf(
+                "format=gbrap",
+                fmt("colorchannelmixer=rr=0:gg=0:bb=0:ar=%.3f:ag=%.3f:ab=%.3f:aa=%.3f", body.red, body.green, body.blue, -LightBody.CLEAR),
+            )
+            if (translucent) black += fmt("colorchannelmixer=aa=%.3f", strength)
+            black += fadeFilters(start, placement.endMs, placement.fadeInSeconds, placement.fadeOutSeconds, alpha = true)
+            segments += "[${label}h]${black.joinToString(",")}[${label}b]"
+            segments += "[$main]$stored[${label}m]"
+            segments += "[${label}m][${label}b]overlay=$middle$window:eof_action=pass,$shared"
+        }
+
+        // The light: its hue turned in its own numbers, then in the video's, as bright as it shows.
+        val light = mutableListOf<String>()
+        if (placement.turnsHue) light += fmt("hue=h=%.1f", placement.hueDegrees)
+        light += storedAs(matrix)
+        if (translucent) light += fmt("lut=c0='16.5+(val-16)*%1\$.3f':c1='128.5+(val-128)*%1\$.3f':c2='128.5+(val-128)*%1\$.3f'", strength)
+        light += fadeFilters(start, placement.endMs, placement.fadeInSeconds, placement.fadeOutSeconds, alpha = false)
+        segments += "[${label}l]${light.joinToString(",")}[${label}e]"
+        segments += "[${label}k]lut=c0=16:c1=128:c2=128[${label}z]"
+        segments += "[${label}z][${label}e]overlay=$middle$window:eof_action=pass,format=gbrp[${label}s]"
+        segments += "[${label}g]format=gbrp[${label}p]"
+        segments += "[${label}p][${label}s]blend=all_mode=${LayerBlend.SCREEN.ffmpegMode},$stored[${label}x]"
+        segments += "[${label}c][${label}x]overlay=x=0:y=0$window[$output]"
         return segments
     }
 
@@ -1658,18 +1747,8 @@ class CommandBuilder(fonts: FontProvider) {
     }
 
     /** A picture's own fades, on the exported video's clock (the looped picture starts with it). */
-    private fun overlayFades(placement: ImagePlacement): List<String> {
-        val fades = mutableListOf("format=rgba")
-        val start = placement.startMs.coerceAtLeast(0L) / 1000.0
-        if (placement.fadeInSeconds > 0f) {
-            fades += fmt("fade=t=in:st=%.3f:d=%.3f:alpha=1", start, placement.fadeInSeconds)
-        }
-        val end = placement.endMs
-        if (placement.fadeOutSeconds > 0f && end != null) {
-            fades += fmt("fade=t=out:st=%.3f:d=%.3f:alpha=1", (end / 1000.0 - placement.fadeOutSeconds).coerceAtLeast(0.0), placement.fadeOutSeconds)
-        }
-        return fades
-    }
+    private fun overlayFades(placement: ImagePlacement): List<String> =
+        listOf("format=rgba") + fadeFilters(placement.startMs, placement.endMs, placement.fadeInSeconds, placement.fadeOutSeconds, alpha = true)
 
     /**
      * A picture whose place, size, turn or opacity change over time (its
@@ -1690,7 +1769,7 @@ class CommandBuilder(fonts: FontProvider) {
      * Its time is that of the exported video for a picture of the whole video
      * (from its start), that of its clip for a picture of a clip.
      */
-    private fun animatedOverlay(placement: ImagePlacement, source: String, main: String, output: String, label: String, keepAlpha: Boolean, frameWidth: Int): List<String> {
+    private fun animatedOverlay(placement: ImagePlacement, source: String, main: String, output: String, label: String, keepAlpha: Boolean, frameWidth: Int, matrix: String?): List<String> {
         val keys = placement.keyframes
         val whole = placement.clipId == null
         val time = if (whole) fmt("(t-%.4f)", placement.startMs.coerceAtLeast(0L) / 1000.0) else "t"
@@ -1760,6 +1839,7 @@ class CommandBuilder(fonts: FontProvider) {
             blend = placement.blend,
             label = "${label}bd",
             keepAlpha = keepAlpha,
+            matrix = matrix,
         )
         return segments
     }
@@ -1771,8 +1851,9 @@ class CommandBuilder(fonts: FontProvider) {
      * shows exactly as it would), the two are mixed by `blend` in planar RGB, the
      * picture on top, and the mix is kept only where the picture is, as much as
      * it is opaque: what lies under it times (1 - alpha) plus the mix times alpha,
-     * as Android composites a layer with a blend mode. [label] keeps the links
-     * unique.
+     * as Android composites a layer with a blend mode. A video stays in its own
+     * numbers ([matrix], see [videoMatrix]) but for the mix. [label] keeps the
+     * links unique.
      */
     private fun layOver(
         main: String,
@@ -1783,17 +1864,21 @@ class CommandBuilder(fonts: FontProvider) {
         blend: LayerBlend,
         label: String,
         keepAlpha: Boolean,
+        matrix: String?,
     ): List<String> {
         val mode = blend.ffmpegMode
             ?: return listOf("[$main][$top]overlay=$place" + (if (keepAlpha) ":format=auto" else "") + "$tail[$output]")
+        // A video, not a picture: its own numbers under the mix, and the mix back in them.
+        val before = if (matrix != null && !keepAlpha) storedAs(matrix).joinToString(",", postfix = ",") else ""
+        val after = if (matrix != null && !keepAlpha) "," + storedAs(matrix, alpha = true).joinToString(",") else ""
         return listOf(
-            "[$main]split=3[${label}b][${label}c][${label}k]",
+            "[$main]${before}split=3[${label}b][${label}c][${label}k]",
             "[${label}k]format=rgba,colorchannelmixer=aa=0[${label}z]",
             "[${label}z][$top]overlay=$place:format=rgb$tail,format=gbrap,split[${label}t][${label}m]",
             "[${label}b]format=gbrap[${label}g]",
             "[${label}t][${label}g]blend=all_mode=$mode[${label}x]",
             "[${label}m]alphaextract[${label}a]",
-            "[${label}x][${label}a]alphamerge[${label}y]",
+            "[${label}x][${label}a]alphamerge$after[${label}y]",
             "[${label}c][${label}y]overlay=x=0:y=0" + (if (keepAlpha) ":format=auto" else "") + "[$output]",
         )
     }

@@ -32,6 +32,8 @@ import com.cuscus.ffmpeggui.core.look.lookShader
 import com.cuscus.ffmpeggui.core.model.PictureLook
 import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
 import com.cuscus.ffmpeggui.core.preview.hueColorMatrix
+import com.cuscus.ffmpeggui.core.preview.lumaWeights
+import com.cuscus.ffmpeggui.core.preview.pictureFade
 
 /*
  * The picture looks (core's PictureLook: black and white, a glitch, TV
@@ -55,16 +57,17 @@ val ImageOverlay.pictureLook: PictureLook? get() = PictureLook.of(effect)
 /**
  * The frame drawn through [looks] (overlays of the whole video that are looks,
  * in their order) as they are at [outputMs]: each one on screen, at its
- * strength (opacity and fades) and with its colours turned by its hue.
+ * strength (opacity and fades) and with its colours turned by its hue, on the
+ * brightness and colours as the video stores them ([highDefinition] or not).
  */
-fun Modifier.pictureLooks(looks: List<ImageOverlay>, outputMs: () -> Long): Modifier {
+fun Modifier.pictureLooks(looks: List<ImageOverlay>, highDefinition: Boolean, outputMs: () -> Long): Modifier {
     if (looks.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
     return this.composed {
         // One shader per look laid, kept while it is there (two of one look have their own).
         val shaders = remember { LookShaders() }
         Modifier.graphicsLayer {
             renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && size.width > 0f && size.height > 0f) {
-                looksEffect(looks, outputMs(), size.width, size.height, shaders)?.asComposeRenderEffect()
+                looksEffect(looks, highDefinition, outputMs(), size.width, size.height, shaders)?.asComposeRenderEffect()
             } else {
                 null
             }
@@ -80,18 +83,18 @@ private class LookShaders {
 
 /** [looks] as one render effect at [now], or null when none shows. */
 @RequiresApi(Build.VERSION_CODES.S)
-private fun looksEffect(looks: List<ImageOverlay>, now: Long, width: Float, height: Float, shaders: LookShaders): RenderEffect? {
+private fun looksEffect(looks: List<ImageOverlay>, highDefinition: Boolean, now: Long, width: Float, height: Float, shaders: LookShaders): RenderEffect? {
     var effect: RenderEffect? = null
     for (overlay in looks) {
         val look = overlay.pictureLook ?: continue
         val end = overlay.endMs ?: Long.MAX_VALUE
         if (now < overlay.startMs || now >= end) continue
-        val strength = overlay.opacity * overlayFade(overlay.startMs, overlay.endMs, overlay.fadeInSeconds, overlay.fadeOutSeconds, now)
+        val strength = overlay.opacity * pictureFade(overlay.startMs, overlay.endMs, overlay.fadeInSeconds, overlay.fadeOutSeconds, now)
         if (strength <= 0.001f) continue
         // Its loop at its own speed; what it does as much as asked.
         val speed = overlay.lookSpeed.coerceIn(PictureLook.MIN_SPEED, PictureLook.MAX_SPEED)
         val seconds = (now - overlay.startMs) / 1000f * speed
-        val next = oneLook(overlay, look, seconds, strength, width, height, shaders) ?: continue
+        val next = oneLook(overlay, look, highDefinition, seconds, strength, width, height, shaders) ?: continue
         effect = if (effect == null) next else RenderEffect.createChainEffect(next, effect)
     }
     return effect
@@ -99,7 +102,16 @@ private fun looksEffect(looks: List<ImageOverlay>, now: Long, width: Float, heig
 
 /** One look laid: through its shader from Android 13, else as a colour matrix (or nothing). */
 @RequiresApi(Build.VERSION_CODES.S)
-private fun oneLook(overlay: ImageOverlay, look: PictureLook, seconds: Float, strength: Float, width: Float, height: Float, shaders: LookShaders): RenderEffect? {
+private fun oneLook(
+    overlay: ImageOverlay,
+    look: PictureLook,
+    highDefinition: Boolean,
+    seconds: Float,
+    strength: Float,
+    width: Float,
+    height: Float,
+    shaders: LookShaders,
+): RenderEffect? {
     val amount = overlay.lookAmount.coerceIn(PictureLook.MIN_AMOUNT, PictureLook.MAX_AMOUNT)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         // Kept by the overlay and its look: a look swapped for another gets the other's shader.
@@ -109,27 +121,37 @@ private fun oneLook(overlay: ImageOverlay, look: PictureLook, seconds: Float, st
             shader = newLookShader(look)
             if (shader == null) shaders.refused += key else shaders.byId[key] = shader
         }
-        if (shader != null) return shaderEffect(shader, seconds, strength, overlay.hue, amount, width, height)
+        if (shader != null) return shaderEffect(shader, highDefinition, seconds, strength, overlay.hue, amount, width, height)
     }
-    return matrixEffect(look, seconds, strength, overlay.hue, amount)
+    return matrixEffect(look, highDefinition, seconds, strength, overlay.hue, amount)
 }
 
 /** The look as a colour matrix (Android 12, or a refused shader): null for a look that is not only colours. */
 @RequiresApi(Build.VERSION_CODES.S)
-private fun matrixEffect(look: PictureLook, seconds: Float, strength: Float, hueDegrees: Float, amount: Float): RenderEffect? {
-    val matrix = lookColorMatrix(look, seconds, amount) ?: return null
-    val turned = combineColorMatrices(hueColorMatrix(hueDegrees), matrix) ?: matrix
+private fun matrixEffect(look: PictureLook, highDefinition: Boolean, seconds: Float, strength: Float, hueDegrees: Float, amount: Float): RenderEffect? {
+    val matrix = lookColorMatrix(look, highDefinition, seconds, amount) ?: return null
+    val turned = combineColorMatrices(hueColorMatrix(hueDegrees, highDefinition), matrix) ?: matrix
     return RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(towards(turned, strength)))
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun shaderEffect(shader: RuntimeShader, seconds: Float, strength: Float, hueDegrees: Float, amount: Float, width: Float, height: Float): RenderEffect {
+private fun shaderEffect(
+    shader: RuntimeShader,
+    highDefinition: Boolean,
+    seconds: Float,
+    strength: Float,
+    hueDegrees: Float,
+    amount: Float,
+    width: Float,
+    height: Float,
+): RenderEffect {
     // Every name is one the shaders are written with: a name a shader lacks throws.
     shader.setFloatUniform(LookShaderNames.SIZE, width, height)
     shader.setFloatUniform(LookShaderNames.TIME, seconds.coerceAtLeast(0f))
     shader.setFloatUniform(LookShaderNames.STRENGTH, strength.coerceIn(0f, 1f))
     shader.setFloatUniform(LookShaderNames.HUE, Math.toRadians(hueDegrees.toDouble()).toFloat())
     shader.setFloatUniform(LookShaderNames.AMOUNT, amount)
+    shader.setFloatUniform(LookShaderNames.LUMA, lumaWeights(highDefinition))
     return RenderEffect.createRuntimeShaderEffect(shader, LookShaderNames.CONTENT)
 }
 
@@ -165,14 +187,15 @@ private fun newLookShader(look: PictureLook): RuntimeShader? {
  * for the looks that only change colours (what Android 12 can draw); null for
  * the others.
  */
-private fun lookColorMatrix(look: PictureLook, seconds: Float, amount: Float): FloatArray? = when (look) {
+private fun lookColorMatrix(look: PictureLook, highDefinition: Boolean, seconds: Float, amount: Float): FloatArray? = when (look) {
     PictureLook.BLACK_WHITE -> {
         val c = 1f + 0.12f * amount
         val off = (1f - c) * 0.5f * 255f
+        val (r, g, b) = lumaWeights(highDefinition)
         floatArrayOf(
-            0.299f * c, 0.587f * c, 0.114f * c, 0f, off,
-            0.299f * c, 0.587f * c, 0.114f * c, 0f, off,
-            0.299f * c, 0.587f * c, 0.114f * c, 0f, off,
+            r * c, g * c, b * c, 0f, off,
+            r * c, g * c, b * c, 0f, off,
+            r * c, g * c, b * c, 0f, off,
             0f, 0f, 0f, 1f, 0f,
         )
     }
@@ -190,7 +213,7 @@ private fun lookColorMatrix(look: PictureLook, seconds: Float, amount: Float): F
     )
     PictureLook.RAINBOW -> {
         val turn = (seconds / look.periodSeconds.toFloat()).let { it - kotlin.math.floor(it) } * 360f
-        hueColorMatrix(turn) ?: IDENTITY.copyOf()
+        hueColorMatrix(turn, highDefinition) ?: IDENTITY.copyOf()
     }
     PictureLook.STROBE -> {
         val phase = (seconds / look.periodSeconds.toFloat()).let { it - kotlin.math.floor(it) }
@@ -268,7 +291,7 @@ fun LookFrames(
     Box(
         modifier = modifier
             .clipToBounds()
-            .pictureLooks(shown) { ((time?.value ?: (look.periodSeconds.toFloat() * 0.37f)) * 1000f).toLong() },
+            .pictureLooks(shown, highDefinition = true) { ((time?.value ?: (look.periodSeconds.toFloat() * 0.37f)) * 1000f).toLong() },
     ) {
         LookScene(Modifier.fillMaxSize())
     }

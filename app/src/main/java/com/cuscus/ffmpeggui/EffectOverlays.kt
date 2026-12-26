@@ -15,7 +15,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -26,8 +28,11 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
@@ -36,10 +41,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import com.cuscus.ffmpeggui.core.model.ImagePlacement
 import com.cuscus.ffmpeggui.core.model.LayerBlend
+import com.cuscus.ffmpeggui.core.model.LightBody
+import com.cuscus.ffmpeggui.core.preview.colorMatrix
 import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
 import com.cuscus.ffmpeggui.core.preview.hueColorMatrix
+import com.cuscus.ffmpeggui.core.preview.pictureFade
+import com.cuscus.ffmpeggui.core.preview.saturationMatrix
 import com.cuscus.ffmpeggui.effects.EffectLibrary
 import com.cuscus.ffmpeggui.preview.LayerPilot
 import com.cuscus.ffmpeggui.preview.setColorMatrix
@@ -49,9 +59,12 @@ import kotlin.math.roundToInt
 /*
  * The app's own effects on the preview, as the export lays them: each fills
  * the frame (its shape kept, the overflow cut), screened over what lies under
- * it, at its opacity and with its fades, its colours turned by its hue. A
- * looping effect plays its file over and over from where it starts; a
- * transition's effect plays its part once. One that carries its own opacity
+ * it, at its opacity and with its fades, its colours turned by its hue; one
+ * that is not only light (fire, smoke, paper) hides what is behind it first
+ * (see LightBody, layLight), and the video under them gets darker, for their
+ * light to show (see FootageShade, Modifier.shaded). A looping effect plays
+ * its file over and over from where it starts; a transition's effect plays its
+ * part once. One that carries its own opacity
  * (a punch's fist) is drawn from its small frames instead, frame by frame on
  * the output clock, laid as it is and as large as its transition asks.
  * Nothing here takes a touch: an effect is chosen on the timeline.
@@ -114,7 +127,7 @@ private fun AlphaEffectFrames(
         if (now < shown.startMs || (shown.endMs != null && now >= shown.endMs)) return@Canvas
         val fileMs = shown.video?.fileMsAt(now) ?: Math.floorMod(now - shown.startMs, loaded.lengthMs.coerceAtLeast(1L))
         val index = (fileMs * loaded.about.fps / 1000L).toInt()
-        val alpha = shown.opacity * overlayFade(shown.startMs, shown.endMs, shown.fadeInSeconds, shown.fadeOutSeconds, now)
+        val alpha = shown.opacity * pictureFade(shown.startMs, shown.endMs, shown.fadeInSeconds, shown.fadeOutSeconds, now)
         if (alpha <= 0f) return@Canvas
         val fraction = shown.scaleW.coerceIn(0.05f, 1f)
         // As the export: the frame's own shape, [fraction] of its size, in the middle, the fist
@@ -217,20 +230,39 @@ private fun EffectSurface(
         }
     }
     val matrix = remember(effect.hue, colorMatrix) { combineColorMatrices(colorMatrix, hueColorMatrix(effect.hue)) }
+    val currentOutputMs by rememberUpdatedState(outputMs)
+    // Followed only as far as it changes, not on every frame.
+    val level by remember {
+        derivedStateOf {
+            val now = currentOutputMs()
+            val shown = current
+            if (now < shown.startMs || (shown.endMs != null && now >= shown.endMs)) {
+                0f
+            } else {
+                shown.opacity * pictureFade(shown.startMs, shown.endMs, shown.fadeInSeconds, shown.fadeOutSeconds, now)
+            }
+        }
+    }
+    val body = remember(effect.effect, effect.blend) { EffectLibrary.info(effect.effect)?.body.takeIf { effect.blend == LayerBlend.SCREEN } }
+    val laid = if (body == null) {
+        Modifier.graphicsLayer {
+            alpha = level
+            // Light on black: screened, black disappears and the light adds up. An opaque
+            // effect (a TV break's card) is laid as it is.
+            blendMode = if (current.blend == LayerBlend.SCREEN) BlendMode.Screen else BlendMode.SrcOver
+        }
+    } else {
+        val picture = rememberGraphicsLayer()
+        val colours = remember(matrix) { matrix?.let { ColorFilter.colorMatrix(ColorMatrix(it)) } }
+        Modifier.drawWithContent {
+            // Drawn even while it does not show yet: its video has nowhere to play until it is.
+            picture.record { this@drawWithContent.drawContent() }
+            layLight(level, body, colours) { drawLayer(picture) }
+        }
+    }
     Box(
         modifier = modifier
-            .graphicsLayer {
-                val now = outputMs()
-                val shown = current
-                alpha = if (now < shown.startMs || (shown.endMs != null && now >= shown.endMs)) {
-                    0f
-                } else {
-                    shown.opacity * overlayFade(shown.startMs, shown.endMs, shown.fadeInSeconds, shown.fadeOutSeconds, now)
-                }
-                // Light on black: screened, black disappears and the light adds up. An opaque
-                // effect (a TV break's card) is laid as it is.
-                blendMode = if (shown.blend == LayerBlend.SCREEN) BlendMode.Screen else BlendMode.SrcOver
-            }
+            .then(laid)
             // As the export's cover fill: as large as it must be to fill the frame, in the middle.
             .layout { measurable, constraints ->
                 val width = constraints.maxWidth
@@ -248,9 +280,80 @@ private fun EffectSurface(
         key(player) {
             AndroidView(
                 factory = { viewContext -> TextureView(viewContext).apply { player.setVideoTextureView(this) } },
-                update = { view -> view.setColorMatrix(matrix) },
+                // What it hides is read on its colours as drawn: they are turned once that is done (see layLight).
+                update = { view -> view.setColorMatrix(if (body == null) matrix else null) },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+/**
+ * [draw] (an effect's picture, light on black, filling this scope) laid on what is drawn here so
+ * far, [level] visible, as the export lays it (CommandBuilder's lightGraph): first what it hides,
+ * as black as opaque as its own light says ([body]; null for an effect that is only light), then
+ * its light screened over it, through [colours].
+ */
+internal fun DrawScope.layLight(level: Float, body: LightBody?, colours: ColorFilter?, draw: DrawScope.() -> Unit) {
+    if (level <= 0f) return
+    val bounds = Rect(Offset.Zero, size)
+    val canvas = drawContext.canvas
+    if (body != null) {
+        // How visible it is on a layer of its own: a paint's opacity comes before its colours, and
+        // here the colours make the opacity.
+        if (level < 1f) canvas.saveLayer(bounds, Paint().apply { alpha = level })
+        canvas.saveLayer(bounds, Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix(body.matrix())) })
+        draw()
+        canvas.restore()
+        if (level < 1f) canvas.restore()
+    }
+    canvas.saveLayer(
+        bounds,
+        Paint().apply {
+            alpha = level
+            blendMode = BlendMode.Screen
+            colorFilter = colours
+        },
+    )
+    draw()
+    canvas.restore()
+}
+
+/**
+ * What this holds (the video on its canvas), darker under the effects on screen at [outputMs]: each
+ * of [shades] is black over it, as opaque as its own colours ask (see [FootageShade]), read from the
+ * same picture whatever the others do, as the export lays them; then all of it with its colours
+ * brought out again. [highDefinition] is how the video stores its brightness. With none on screen it
+ * is simply drawn.
+ */
+internal fun Modifier.shaded(shades: List<FootageShade>, highDefinition: Boolean, outputMs: () -> Long): Modifier {
+    if (shades.isEmpty()) return this
+    return this.composed {
+        val currentOutputMs by rememberUpdatedState(outputMs)
+        // They change only while one comes or goes, not on every frame.
+        val levels by remember(shades) { derivedStateOf { shades.map { it.levelAt(currentOutputMs()) } } }
+        val picture = rememberGraphicsLayer()
+        Modifier.drawWithContent {
+            val shown = levels
+            if (shown.none { it > 0f }) {
+                drawContent()
+                return@drawWithContent
+            }
+            picture.record { this@drawWithContent.drawContent() }
+            val canvas = drawContext.canvas
+            val bounds = Rect(Offset.Zero, size)
+            var richness = 1f
+            shades.forEachIndexed { index, shade -> richness *= shade.richness(shown[index]) }
+            canvas.saveLayer(bounds, Paint().apply { colorFilter = ColorFilter.colorMatrix(ColorMatrix(saturationMatrix(richness, highDefinition))) })
+            drawLayer(picture)
+            shades.forEachIndexed { index, shade ->
+                if (shown[index] <= 0f) return@forEachIndexed
+                val black = ColorFilter.colorMatrix(ColorMatrix(shade.colorMatrix(highDefinition, shown[index])))
+                canvas.saveLayer(bounds, Paint().apply { colorFilter = black })
+                drawLayer(picture)
+                canvas.restore()
+            }
+            canvas.restore()
         }
     }
 }

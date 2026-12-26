@@ -109,7 +109,7 @@ class LookGraphTest {
     fun `every shader reads its uniforms and has a look`() {
         for (look in PictureLook.entries) {
             val code = lookShader(look)
-            for (name in listOf(LookShaderNames.CONTENT, LookShaderNames.SIZE, LookShaderNames.TIME, LookShaderNames.STRENGTH, LookShaderNames.HUE, LookShaderNames.AMOUNT)) {
+            for (name in listOf(LookShaderNames.CONTENT, LookShaderNames.SIZE, LookShaderNames.TIME, LookShaderNames.STRENGTH, LookShaderNames.HUE, LookShaderNames.AMOUNT, LookShaderNames.LUMA)) {
                 assertTrue("$look: $name", code.contains("uniform") && code.contains(name))
             }
             assertTrue("$look", code.contains("float3 look(float2 p)"))

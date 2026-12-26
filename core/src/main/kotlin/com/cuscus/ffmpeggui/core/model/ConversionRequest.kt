@@ -61,6 +61,11 @@ data class ConversionRequest(
      */
     val looks: List<LookSpan> = emptyList(),
     /**
+     * The video made darker under the effects laid on it (see [FootageShade]), on
+     * the exported video's clock: on the video alone, under all that lies on it.
+     */
+    val shades: List<FootageShade> = emptyList(),
+    /**
      * Index of the source the subtitle file is timed against, or null when no
      * subtitles are burnt in. The lines follow that footage through every cut.
      */
@@ -460,6 +465,8 @@ data class ImagePlacement(
      * look (corners, outline, shadow) is drawn on it once stretched.
      */
     val stretch: Float = 1f,
+    /** How much of what is behind it an effect of light hides (see [LightBody], [isLight]); null for none of it. */
+    val body: LightBody? = null,
 ) {
     /** [stretch] within reasonable bounds (1 when it hardly changes the shape). */
     val saneStretch: Float
@@ -474,6 +481,15 @@ data class ImagePlacement(
 
     /** True when its place, size, turn or opacity change over time. */
     val animated: Boolean get() = keyframes.animatesAny(Keyframes.OVERLAY)
+
+    /**
+     * One of the app's effects of light: a video that fills the frame, its light
+     * added to what lies under it, and nothing else done to it. The export lays
+     * it its own way (see CommandBuilder's lightGraph).
+     */
+    val isLight: Boolean
+        get() = cover && video != null && clipId == null && blend == LayerBlend.SCREEN && !stackedAlpha &&
+            key == null && look == OverlayLook.NONE && keyframes == Keyframes.NONE && rotationDegrees == 0f && !adjustsColor
 
     /** True when it is read as a stream of frames (it fades or moves) rather than one. */
     val streamed: Boolean get() = fades || animated

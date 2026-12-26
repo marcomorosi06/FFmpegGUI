@@ -141,12 +141,14 @@ import com.cuscus.ffmpeggui.core.preview.combineColorMatrices
 import com.cuscus.ffmpeggui.core.preview.croppedRatio
 import com.cuscus.ffmpeggui.core.preview.eqMatrix
 import com.cuscus.ffmpeggui.core.preview.frameRatio
+import com.cuscus.ffmpeggui.core.preview.pictureFade
 import com.cuscus.ffmpeggui.core.preview.textAt
 import com.cuscus.ffmpeggui.core.preview.turnedRatio
 import com.cuscus.ffmpeggui.core.time.parseTimecodeMs
 import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.playback.NowPlaying
 import com.cuscus.ffmpeggui.playback.PreviewMediaSession
+import com.cuscus.ffmpeggui.effects.footageShades
 import com.cuscus.ffmpeggui.effects.transitionEffects
 import com.cuscus.ffmpeggui.preview.EditorPreviewPlayer
 import com.cuscus.ffmpeggui.preview.LayerPilot
@@ -674,7 +676,13 @@ fun PreviewContainer(
     val shownHeight = stillOnScreen?.info?.height ?: videoHeight
     // As Android reads its colours (see core.command.assumedMatrix): SD ones up to PAL's size.
     val highDefinition = shownHeight == 0 || clipRatio <= 0f || assumedMatrix((shownHeight * clipRatio).roundToInt(), shownHeight) == "bt709"
-    val wholeColor = remember(whole.color, highDefinition) { whole.eqMatrix(highDefinition) }
+    // The joined video is stored in the colours of its first clip, as the export joins the clips: what
+    // is done to all of it is worked out in those, whichever clip is on screen.
+    val wholeHighDefinition = remember(shownClips, sources) {
+        val first = shownClips.firstOrNull()?.let { clip -> sources.firstOrNull { it.id == clip.sourceId } }?.info
+        assumedMatrix(first?.width ?: 0, first?.height ?: 0) == "bt709"
+    }
+    val wholeColor = remember(whole.color, wholeHighDefinition) { whole.eqMatrix(wholeHighDefinition) }
     // The black around clips of another shape, and that a clip fades to, is part of the joined
     // video: the whole video's colours change it too.
     val joinedBlack = remember(wholeColor) { Color(applyColorMatrix(0xFF000000L, wholeColor)) }
@@ -718,6 +726,8 @@ fun PreviewContainer(
     val wholeImages = if (filtersApply) shownImages.filter { it.clipId == null } + cutEffects else emptyList()
     // The picture looks (black and white, a glitch...): over the picture with its captions and pictures.
     val wholeLooks = remember(wholeImages) { wholeImages.filter { it.pictureLook != null } }
+    // How the video gets darker under the effects of light laid on it, as the export makes it.
+    val shades = remember(wholeImages, shownClips, whole) { footageShades(wholeImages, shownClips, whole) }
 
     // -- Layout -----------------------------------------------------------------------
     run {
@@ -858,7 +868,15 @@ fun PreviewContainer(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pictureLooks(if (cropOverlayShown) emptyList() else wholeLooks, outputNow),
+                        .pictureLooks(if (cropOverlayShown) emptyList() else wholeLooks, wholeHighDefinition, outputNow),
+                    contentAlignment = Alignment.Center,
+                ) {
+                // The video alone gives way to the light of its effects, not what is laid on it
+                // (nor while cropping, when nothing is).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .shaded(if (cropOverlayShown) emptyList() else shades, wholeHighDefinition, outputNow),
                     contentAlignment = Alignment.Center,
                 ) {
                 // The whole video's picture, as cropped, where it lies on its canvas: whole, covering
@@ -1006,6 +1024,7 @@ fun PreviewContainer(
                         )
                     }
                 }
+                }
 
                 // What lies on the whole video, on its canvas as the export draws it: the plain
                 // subtitles, then the captions and pictures in their order, then the fade over all.
@@ -1025,7 +1044,7 @@ fun PreviewContainer(
                                 script = timelineScript,
                                 frameWidth = (exportHeight * canvasRatio / 2f).roundToInt().coerceAtLeast(1) * 2,
                                 frameHeight = exportHeight,
-                                matrix = if (highDefinition) "bt709" else "smpte170m",
+                                matrix = if (wholeHighDefinition) "bt709" else "smpte170m",
                                 snapshot = snapshot,
                                 playing = { playback.isPlaying.value },
                                 fallback = plainly,
@@ -1982,7 +2001,7 @@ internal fun BoxScope.TextOverlaysLayer(
                             compositingStrategy = if (current.blend == LayerBlend.NORMAL && !currentAsPicture) CompositingStrategy.ModulateAlpha else CompositingStrategy.Offscreen
                             blendMode = current.blend.composeMode()
                             alpha = current.opacity.coerceIn(0f, 1f) *
-                                (if (outputMs != null) shownFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, outputMs()) else 1f)
+                                (if (outputMs != null) current.shownFade(outputMs()) else 1f)
                             // Stretched, then turned, about its anchor, the point of it at (x, y) of its
                             // size (see TextOverlay), as the export draws it.
                             scaleX = current.laidStretch
@@ -2414,7 +2433,7 @@ internal fun BoxScope.ImageOverlaysLayer(
                                 } else if ((current.id != editableId || currentPlaying()) && !overlayShowsAt(current.startMs, current.endMs, now)) {
                                     0f
                                 } else {
-                                    current.opacity * shownFade(current.startMs, current.endMs, current.fadeInSeconds, current.fadeOutSeconds, now)
+                                    current.opacity * current.shownFade(now)
                                 }
                                 // Mixed with what lies under it as the export mixes it (see LayerBlend).
                                 blendMode = current.blend.composeMode()
@@ -2789,19 +2808,23 @@ private fun keyClock(outputMs: (() -> Long)?, clipMs: (() -> Long)?, startMs: Lo
     outputMs?.let { it() - startMs } ?: clipMs?.invoke() ?: 0L
 
 /**
- * How visible (0..1) an overlay with these fades is at [atMs]: the same ramps
- * as the export's alpha expression and picture fades.
+ * How visible (0..1) a caption with these fades is at [atMs]: the lower of its
+ * two ramps, as the export's alpha expression (a picture's go by [pictureFade]).
  */
-internal fun overlayFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, atMs: Long): Float {
+private fun captionFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, atMs: Long): Float {
     var level = 1f
     if (fadeInSeconds > 0f) level = minOf(level, (atMs - startMs) / (fadeInSeconds * 1000f))
     if (fadeOutSeconds > 0f && endMs != null) level = minOf(level, (endMs - atMs) / (fadeOutSeconds * 1000f))
     return level.coerceIn(0f, 1f)
 }
 
-/** As [overlayFade], but whole out of its time: what is selected then shows only to be worked on. */
-private fun shownFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, atMs: Long): Float =
-    if (overlayShowsAt(startMs, endMs, atMs)) overlayFade(startMs, endMs, fadeInSeconds, fadeOutSeconds, atMs) else 1f
+/** How visible this caption's fades leave it at [atMs]; whole out of its time: what is selected then shows only to be worked on. */
+private fun TextOverlay.shownFade(atMs: Long): Float =
+    if (showsAt(atMs)) captionFade(startMs, endMs, fadeInSeconds, fadeOutSeconds, atMs) else 1f
+
+/** The same for a picture. */
+private fun ImageOverlay.shownFade(atMs: Long): Float =
+    if (overlayShowsAt(startMs, endMs, atMs)) pictureFade(startMs, endMs, fadeInSeconds, fadeOutSeconds, atMs) else 1f
 
 /** Longest side a picture laid over the preview is decoded at. */
 private const val OVERLAY_DECODE_PX = 1280

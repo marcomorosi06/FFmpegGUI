@@ -203,6 +203,12 @@ data class ImageOverlay(
     val effect: String? = null,
     /** An effect's colours turned round the colour wheel, in degrees (0 = as made). */
     val hue: Float = 0f,
+    /**
+     * How much darker white gets on the video under an effect of light, for its
+     * light to show (see FootageShade.depth): a new effect has its own (see
+     * EffectInfo.shade), one laid before there was any has none.
+     */
+    val shade: Float = 0f,
     /** A picture look's speed: its loop runs this many times as fast as made (see LookSpan.speed). */
     val lookSpeed: Float = 1f,
     /** How much a picture look does, 1 as made (see LookSpan.amount). */

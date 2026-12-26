@@ -7,6 +7,14 @@ the editor lays it over the video with the "screen" blend, so black disappears
 and the light adds up. No transparency is needed, so every effect is a plain
 H.264 MP4 that every phone decodes and FFmpeg reads.
 
+Light alone cannot be seen on a picture that is already light. What is solid
+or thick (flames, smoke, confetti, hearts, the explosion's fire) therefore also
+hides what is behind it, as much as its own light says (BODY, "body" in
+index.json: how much of its red, green and blue make it opaque), and shows in
+its own colours on any picture. What is only light (sparks, snow, rain,
+formulas...) comes with how much darker the video under it gets by default
+(SHADE, "shade" in index.json); the editor lets it be changed.
+
 The formulas and diagrams of "math" are drawn by math_effect.py next to this
 script, with its own stroke font (no typeface is used).
 
@@ -34,6 +42,8 @@ from the start), under the effect's brightest moment.
 Everything is deterministic (fixed seeds): running this again makes the same
 frames. The encoder's output is committed with the app, so the build does not
 depend on this script; it is here so that anyone can see and remake them.
+
+--only draws the effects named and leaves the files of all the others as they are.
 
 Usage: python3 scripts/generate-effects.py [--only name,name] [--out DIR] [--crf N] [--index-only]
 Needs: Python 3, numpy, scipy, and ffmpeg with libx264 and libwebp on the PATH.
@@ -136,13 +146,29 @@ def disc(radius, soft=1.5):
     return np.clip((radius - d) / soft + 0.5, 0, 1).astype(np.float32)
 
 
-def heart(size):
-    r = int(size)
-    yy, xx = np.mgrid[-r:r + 1, -r:r + 1].astype(np.float32)
-    x = xx / size * 1.3
-    y = -yy / size * 1.3 + 0.25
-    f = (x * x + y * y - 1) ** 3 - x * x * y ** 3
-    return np.clip(-f * 6 + 0.5, 0, 1).astype(np.float32)
+def heart(size, over=8):
+    """A heart [size] px from its middle to its side: how much of each pixel it covers, how lit each
+    point is (1 up on the left, 0 down on the right) and its gleam."""
+    r = int(math.ceil(size * 1.05)) + 1
+    side = 2 * r + 1
+    yy, xx = np.mgrid[0:side * over, 0:side * over].astype(np.float32)
+    x = ((xx + 0.5) / over - r - 0.5) / size * 1.15
+    y = 0.12 - ((yy + 0.5) / over - r - 0.5) / size * 1.15
+    # In or out, over a fine grid, then averaged: the curve's own value fades out on its
+    # shoulders, which would show as notches.
+    inside = (x * x + y * y - 1) ** 3 - x * x * y ** 3 < 0
+    mask = inside.astype(np.float32).reshape(side, over, side, over).mean((1, 3))
+    q = np.arange(-r, r + 1, dtype=np.float32) / size
+    lit = np.clip(0.5 - 0.28 * q[None, :] - 0.42 * q[:, None], 0, 1)
+    gleam = np.exp(-(((q[None, :] + 0.46) / 0.2) ** 2 + ((q[:, None] + 0.42) / 0.15) ** 2))
+    return mask, lit, gleam
+
+
+def moved(a, fx, fy):
+    """[a], one pixel larger, moved right and down by a fraction of a pixel ([fx], [fy])."""
+    a = np.pad(a, ((0, 1), (0, 1)))
+    a = a * (1 - fx) + np.roll(a, 1, 1) * fx
+    return a * (1 - fy) + np.roll(a, 1, 0) * fy
 
 
 # ---------------------------------------------------------------------------
@@ -567,62 +593,94 @@ def snow(loop=6.0, seed=6):
 
 
 def rain(loop=2.0, seed=7):
-    """Rain: thin slanted streaks falling fast, near ones longer and brighter."""
+    """Rain: thin slanted streaks falling fast, near ones longer, brighter and out of focus."""
     rng = np.random.default_rng(seed)
-    n = 900
-    y0, speed = wrap_fall(rng, n, loop, 80, (2, 3, 4))
-    x0 = rng.uniform(-100, W + 100, n).astype(np.float32)
-    near = rng.uniform(0, 1, n).astype(np.float32) ** 2
-    slant = 0.16
+    margin, slant = 130, 0.16
+    layers = []
+    # Far, middle and near: how many, frame heights a loop, shortest, longest, blur, brightness.
+    for n, k, shortest, longest, sigma, bright in ((520, 2, 26, 48, 0.45, 0.42), (300, 3, 48, 82, 0.7, 0.62), (70, 4, 84, 124, 1.5, 0.75)):
+        y0, speed = wrap_fall(rng, n, loop, margin, (k,))
+        x0 = rng.uniform(-130, W + 20, n).astype(np.float32)
+        length = rng.uniform(shortest, longest, n).astype(np.float32)
+        light = (bright * rng.uniform(0.55, 1.0, n)).astype(np.float32)
+        layers.append((x0, y0, speed, length, light, sigma, int(longest / 0.7)))
 
     def frame(i):
         t = i / FPS
-        c = Canvas([0, 0.7])
-        y = fall_y(y0, speed, t, 80)
-        x = x0 + (y + 80) * slant
-        length = 25 + near * 60
-        for k in range(14):
-            f = k / 13
-            yk = y - length * f
-            xk = x - length * f * slant
-            w = (0.35 + near * 0.8) * (1 - f) ** 0.5
-            c.splat(0.7 if k % 2 else 0, xk, yk, np.tile(np.array([0.8, 0.88, 1.0], np.float32), (n, 1)), w)
-        return c.render(1.0)
+        c = Canvas([layer[5] for layer in layers])
+        for x0, y0, speed, length, light, sigma, steps in layers:
+            y = fall_y(y0, speed, t, margin)
+            x = x0 + (y + margin) * slant
+            # A line, not a string of beads: its points are closer than a pixel, and each has its
+            # share of the light (a splat's weight is a point's peak; along a line they add up).
+            share = length / steps / (sigma * math.sqrt(2 * math.pi))
+            tint = np.tile(np.array([0.82, 0.9, 1.0], np.float32), (len(x), 1))
+            for s in range(steps):
+                f = (s + 0.5) / steps
+                # Bright just behind its head, fading up its tail.
+                w = min(1.0, f / 0.06) * (1 - f) ** 0.8
+                c.splat(sigma, x - length * f * slant, y - length * f, tint, light * share * w)
+        return c.render(1.15)
 
     return frame, int(loop * FPS), True
 
 
 def confetti(loop=5.0, seed=8):
-    """Confetti of many colours fluttering down, turning as they fall."""
+    """Confetti: little pieces of coloured paper fluttering down, flipping and turning as they
+    fall, bright on the side turned to the light and duller on their back. Paper hides what is
+    behind it (see BODY): each piece is drawn solid, over the ones further away."""
     rng = np.random.default_rng(seed)
-    n = 420
-    y0, speed = wrap_fall(rng, n, loop, 40, (1, 2))
-    x0 = rng.uniform(0, W, n).astype(np.float32)
-    sw_f = harmonic(rng, n, loop, 4)
-    sw_p = rng.uniform(0, 2 * math.pi, n).astype(np.float32)
-    sw_a = rng.uniform(15, 45, n).astype(np.float32)
-    spin = harmonic(rng, n, loop, 9)
-    tilt = rng.uniform(0, math.pi, n).astype(np.float32)
-    palette = np.array([(1, 0.25, 0.35), (1, 0.75, 0.15), (0.2, 0.75, 1), (0.4, 0.95, 0.45), (0.85, 0.4, 1), (1, 0.5, 0.75), (1, 1, 1)], np.float32)
-    col = palette[rng.integers(0, len(palette), n)]
-    size = rng.uniform(10, 18, n).astype(np.float32)
+    palette = np.array([(1, 0.2, 0.32), (1, 0.74, 0.1), (0.12, 0.62, 1), (0.25, 0.85, 0.4), (0.68, 0.32, 1), (1, 0.42, 0.72), (0.1, 0.85, 0.82), (1, 0.5, 0.12)], np.float32)
+    margin = 40
+    layers = []
+    # Far, middle and near: how many, frame heights a loop, smallest, largest, how soft their edges are.
+    for n, k, smallest, largest, soft in ((190, (1,), 7, 10, 0.9), (120, (1, 2), 11, 15, 0.9), (26, (2,), 19, 25, 2.6)):
+        y0, speed = wrap_fall(rng, n, loop, margin, k)
+        layers.append({
+            "soft": soft, "y0": y0, "speed": speed, "x0": rng.uniform(-10, W + 10, n),
+            # Half its length, and how much less wide it is.
+            "long": rng.uniform(smallest, largest, n) / 2, "wide": rng.uniform(0.5, 0.72, n),
+            "colour": palette[rng.integers(0, len(palette), n)],
+            "sway": rng.uniform(12, 42, n), "sway_f": harmonic(rng, n, loop, 3), "sway_p": rng.uniform(0, 2 * math.pi, n),
+            # Whole turns a loop, either way: over its long side, and in the picture.
+            "flip_f": harmonic(rng, n, loop, 6) * rng.choice((-1, 1), n), "flip_p": rng.uniform(0, 2 * math.pi, n),
+            "spin_f": harmonic(rng, n, loop, 2) * rng.choice((-1, 1), n), "spin_p": rng.uniform(0, 2 * math.pi, n),
+        })
 
     def frame(i):
         t = i / FPS
-        c = Canvas([0, 0.8])
-        x = x0 + np.sin(t * sw_f + sw_p) * sw_a
-        y = fall_y(y0, speed, t, 40)
-        turn = np.cos(t * spin + sw_p)
-        ang = tilt + t * spin * 0.3
-        face = 0.35 + 0.65 * np.abs(turn)
-        # Each piece as a short bar, as wide as it shows its face.
-        for k in range(-3, 4):
-            f = k / 3
-            dx = np.cos(ang) * size * 0.5 * f
-            dy = np.sin(ang) * size * 0.5 * f * np.abs(turn)
-            c.splat(0, x + dx, y + dy, col, face * 0.9)
-            c.splat(0.8, x + dx, y + dy, col, face * 0.6)
-        return c.render(1.6)
+        out = np.zeros((H, W, 3), np.float32)
+        for p in layers:
+            swing = np.sin(t * p["sway_f"] + p["sway_p"])
+            x = p["x0"] + swing * p["sway"]
+            y = fall_y(p["y0"], p["speed"], t, margin)
+            flip = t * p["flip_f"] + p["flip_p"]
+            spin = t * p["spin_f"] + p["spin_p"] + 0.35 * swing
+            face = np.cos(flip)
+            lit = np.where(face > 0, 0.72 + 0.28 * face, 0.5 - 0.22 * face)
+            # A gleam just as it catches the light.
+            gleam = np.clip(np.cos(flip - 0.5), 0, 1) ** 40 * 0.55
+            for j in range(len(x)):
+                # Seen as wide as it faces the viewer, on edge never less than a thread.
+                a = p["long"][j]
+                b = max(0.55, a * p["wide"][j] * abs(face[j]))
+                r = int(math.ceil(a * 1.3 + p["soft"] * 2)) + 1
+                cx, cy = int(math.floor(x[j])), int(math.floor(y[j]))
+                xa, xb, ya, yb = max(0, cx - r), min(W, cx + r + 1), max(0, cy - r), min(H, cy + r + 1)
+                if xa >= xb or ya >= yb:
+                    continue
+                dx = np.arange(xa, xb, dtype=np.float32)[None, :] - np.float32(x[j])
+                dy = np.arange(ya, yb, dtype=np.float32)[:, None] - np.float32(y[j])
+                co, si = np.float32(math.cos(spin[j])), np.float32(math.sin(spin[j]))
+                u = np.abs(dx * co + dy * si) - np.float32(a)
+                v = np.abs(dy * co - dx * si) - np.float32(b)
+                # How far out of the piece, or how deep in it.
+                d = np.hypot(np.maximum(u, 0), np.maximum(v, 0)) + np.minimum(np.maximum(u, v), 0)
+                cover = np.clip(0.5 - d / p["soft"], 0, 1)[:, :, None]
+                colour = p["colour"][j] * np.float32(lit[j] * (1 - gleam[j])) + np.float32(gleam[j])
+                part = out[ya:yb, xa:xb]
+                part += (colour - part) * cover
+        return out
 
     return frame, int(loop * FPS), True
 
@@ -710,10 +768,11 @@ def bokeh(loop=6.0, seed=10):
 
 
 def hearts(loop=5.0, seed=11):
-    """Hearts of light floating up, swaying, softly glowing."""
+    """Hearts floating up, swaying, lit from above and softly glowing: solid (see BODY), the
+    small ones behind the large."""
     rng = np.random.default_rng(seed)
     n = 60
-    margin = 60
+    margin = 70
     k = rng.choice((1, 2), n).astype(np.float32)
     speed = k * (H + 2 * margin) / loop
     y0 = rng.uniform(0, H + 2 * margin, n).astype(np.float32)
@@ -721,20 +780,36 @@ def hearts(loop=5.0, seed=11):
     sw_f = harmonic(rng, n, loop, 3)
     sw_p = rng.uniform(0, 2 * math.pi, n).astype(np.float32)
     size = rng.uniform(10, 34, n).astype(np.float32)
-    palette = np.array([(1.0, 0.3, 0.45), (1.0, 0.55, 0.7), (1.0, 0.85, 0.9), (0.95, 0.25, 0.35)], np.float32)
+    palette = np.array([(1.0, 0.16, 0.32), (1.0, 0.42, 0.62), (1.0, 0.74, 0.84), (0.95, 0.1, 0.24)], np.float32)
     col = palette[rng.integers(0, len(palette), n)]
-    masks = {int(s): heart(s) for s in size}
+    shapes = {int(s): heart(int(s)) for s in size}
 
     def frame(i):
         t = i / FPS
-        c = Canvas([0, 1.0, 8])
         y = H + margin - np.mod(y0 + speed * t, H + 2 * margin)
         x = x0 + np.sin(t * sw_f + sw_p) * 25
-        for j in range(n):
-            m = masks[int(size[j])]
-            c.stamp(1.0, x[j], y[j], m, col[j], 0.6)
-            c.stamp(8, x[j], y[j], m, col[j], 0.35)
-        return c.render(1.3)
+        solid = np.zeros((H, W, 3), np.float32)
+        glow = np.zeros((H, W, 3), np.float32)
+        for j in np.argsort(size):
+            mask, lit, gleam = shapes[int(size[j])]
+            r = mask.shape[0] // 2
+            cx, cy = int(math.floor(x[j])), int(math.floor(y[j]))
+            # Where it is to a fraction of a pixel: it drifts, and must not step.
+            fx, fy = float(x[j]) - cx, float(y[j]) - cy
+            cover = moved(mask, fx, fy)[:, :, None]
+            colour = moved(mask * (0.72 + 0.36 * lit), fx, fy)[:, :, None] * col[j] + moved(mask * gleam * 0.55, fx, fy)[:, :, None]
+            left, top = max(0, r - cx), max(0, r - cy)
+            right, bottom = min(cover.shape[1], W - cx + r), min(cover.shape[0], H - cy + r)
+            if left >= right or top >= bottom:
+                continue
+            here = np.s_[cy - r + top:cy - r + bottom, cx - r + left:cx - r + right]
+            part = np.s_[top:bottom, left:right]
+            solid[here] = solid[here] * (1 - cover[part]) + colour[part]
+            glow[here] += cover[part] * col[j] * 0.4
+        solid = np.clip(solid, 0, 1)
+        # The glow is around them, not on them.
+        halo = 1 - np.exp(-gaussian_filter(glow, (8, 8, 0)))
+        return 1 - (1 - solid) * (1 - halo * (1 - solid.max(2, keepdims=True)))
 
     return frame, int(loop * FPS), True
 
@@ -902,6 +977,34 @@ KINDS = {
 }
 
 
+# How opaque an effect that is not only light is: the share of its red, green and blue that hides
+# what is behind it (added up, at most all of it), read on its colours as drawn, whatever colours
+# they are turned to in the editor. Fire is as opaque as it is red, its brightest channel at every
+# heat; smoke is a grey a little lighter than its light on black; paper and hearts are solid as
+# soon as they are there.
+BODY = {
+    "flames": (1.0, 0.0, 0.0),
+    "smoke": (0.42, 0.42, 0.42),
+    "confetti": (1.35, 1.35, 1.35),
+    "hearts": (1.5, 0.0, 0.0),
+    "explosion": (1.0, 0.0, 0.0),
+}
+
+# How much darker white gets on the video under an effect by default, for what is only light: with
+# less it would hardly show on a light picture, and what is thin or faint needs a little more. (A
+# flash is white on purpose.)
+SHADE = {
+    "sparks": 0.4,
+    "fireworks": 0.4,
+    "snow": 0.35,
+    "rain": 0.4,
+    "dust": 0.4,
+    "bokeh": 0.35,
+    "math": 0.35,
+    "fairy": 0.35,
+}
+
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -1060,7 +1163,14 @@ def main():
     ap.add_argument("--index-only", action="store_true", help="only write the sheets and index.json for the videos already there")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    names = [] if args.index_only else ([n for n in args.only.split(",") if n] or list(EFFECTS))
+    only = [n for n in args.only.split(",") if n]
+    names = [] if args.index_only else (only or list(EFFECTS))
+    index_path = os.path.join(args.out, "index.json")
+    # What the index says of the effects that are not made again: their sheets stay as they are.
+    kept = {}
+    if only and os.path.isfile(index_path):
+        with open(index_path) as f:
+            kept = {entry["name"]: entry for entry in json.load(f) if entry["name"] not in only}
     for name in names:
         frame_fn, frames, loops = EFFECTS[name]()
         print(f"{name}: {frames} frames", file=sys.stderr)
@@ -1079,15 +1189,22 @@ def main():
         entry = {"name": name, "file": name + ".mp4", "kind": kind, "frames": frames, "fps": FPS}
         if cut is not None:
             entry["cut"] = cut
+        if name in BODY:
+            entry["body"] = list(BODY[name])
+        if name in SHADE:
+            entry["shade"] = SHADE[name]
         if name in AUDIO:
             entry["audio"] = True
         if name in ALPHA:
             entry["alpha"] = True
+        if name in kept:
+            entry["sheet"] = kept[name]["sheet"]
+        elif name in ALPHA:
             entry["sheet"] = make_alpha_sheet(name, args.out)
         else:
             entry["sheet"] = make_sheet(name, args.out)
         index.append(entry)
-    with open(os.path.join(args.out, "index.json"), "w") as f:
+    with open(index_path, "w") as f:
         json.dump(index, f, indent=1)
         f.write("\n")
 

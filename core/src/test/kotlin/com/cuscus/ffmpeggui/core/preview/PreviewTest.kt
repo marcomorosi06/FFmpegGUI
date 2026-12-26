@@ -317,12 +317,72 @@ class PreviewTest {
         assertNull(hueColorMatrix(0f))
         assertNull(hueColorMatrix(360f))
         // What hue=h=120 made of 0xFF4100 here: 0x00D011.
-        val turned = applyColorMatrix(0xFFFF4101L, hueColorMatrix(120f))
+        val turned = applyColorMatrix(0xFFFF4101L, hueColorMatrix(120f, highDefinition = false))
         assertEquals(0L, (turned shr 16) and 0xFF)
         assertEquals(208.0, ((turned shr 8) and 0xFF).toDouble(), 3.0)
         assertEquals(17.0, (turned and 0xFF).toDouble(), 3.0)
         // Grey stays grey.
-        val grey = applyColorMatrix(0xFF808080L, hueColorMatrix(77f))
-        listOf(16, 8, 0).forEach { shift -> assertEquals(128.0, ((grey shr shift) and 0xFF).toDouble(), 1.0) }
+        for (hd in listOf(false, true)) {
+            val grey = applyColorMatrix(0xFF808080L, hueColorMatrix(77f, hd))
+            listOf(16, 8, 0).forEach { shift -> assertEquals(128.0, ((grey shr shift) and 0xFF).toDouble(), 1.0) }
+        }
+    }
+
+    @Test
+    fun `in high definition a hue turns the colours as BT 709 stores them`() {
+        // What hue=h= made of these colours in frames marked bt709 (the app's effects are read so).
+        val measured = listOf(
+            Triple(0xFFFF2952L, 60f, 0xA65300), Triple(0xFFFF2952L, 120f, 0x018300), Triple(0xFFFF2952L, 180f, 0x008961), Triple(0xFFFF2952L, 240f, 0x0B5DFF),
+            Triple(0xFFFF7A0FL, 120f, 0x00BF5B), Triple(0xFFFF7A0FL, 180f, 0x1DA1FF), Triple(0xFF66CCFFL, 180f, 0xFFA774), Triple(0xFF66CCFFL, 240f, 0xB1C841),
+        )
+        for ((colour, degrees, made) in measured) {
+            val turned = applyColorMatrix(colour, hueColorMatrix(degrees))
+            listOf(16, 8, 0).forEach { shift ->
+                assertEquals("$degrees", ((made shr shift) and 0xFF).toDouble(), ((turned shr shift) and 0xFF).toDouble(), 3.0)
+            }
+        }
+    }
+
+    @Test
+    fun `saturation takes a colour away from grey by as much as asked, its brightness kept`() {
+        // What hue=s=1.25 made of these colours in frames marked bt709.
+        val measured = listOf(0xFFB89040L to 0xC0902B, 0xFF9A6C7AL to 0xA46979, 0xFF405468L to 0x3C556F, 0xFFD8A050L to 0xE59F3D)
+        for ((colour, wanted) in measured) {
+            val made = applyColorMatrix(colour, saturationMatrix(1.25f))
+            listOf(16, 8, 0).forEach { shift -> assertEquals(((wanted shr shift) and 0xFF).toDouble(), ((made shr shift) and 0xFF).toDouble(), 3.0) }
+        }
+        for (hd in listOf(true, false)) {
+            val (r, g, b) = lumaWeights(hd)
+            fun brightness(argb: Long) = r * ((argb shr 16) and 0xFF) + g * ((argb shr 8) and 0xFF) + b * (argb and 0xFF)
+            for (colour in listOf(0xFFB89040L, 0xFF9A6C7AL, 0xFF808080L, 0xFF405468L)) {
+                val made = applyColorMatrix(colour, saturationMatrix(1.25f, hd))
+                assertEquals(brightness(colour).toDouble(), brightness(made).toDouble(), 1.0)
+                listOf(16, 8, 0).forEach { shift ->
+                    val was = ((colour shr shift) and 0xFF) - brightness(colour)
+                    assertEquals(1.25 * was, ((made shr shift) and 0xFF) - brightness(colour).toDouble(), 1.0)
+                }
+            }
+        }
+        // Once is nothing done.
+        assertEquals(0xFF123456L, applyColorMatrix(0xFF123456L, saturationMatrix(1f)))
+    }
+
+    @Test
+    fun `a picture's two fades are one on top of the other, and no longer than it lasts`() {
+        // Alone each is a ramp.
+        assertEquals(0f, pictureFade(1_000, 3_000, 0.5f, 0.5f, 1_000), 1e-6f)
+        assertEquals(0.5f, pictureFade(1_000, 3_000, 0.5f, 0.5f, 1_250), 1e-6f)
+        assertEquals(1f, pictureFade(1_000, 3_000, 0.5f, 0.5f, 2_000), 1e-6f)
+        assertEquals(0.5f, pictureFade(1_000, 3_000, 0.5f, 0.5f, 2_750), 1e-6f)
+        assertEquals(0f, pictureFade(1_000, 3_000, 0.5f, 0.5f, 3_000), 1e-6f)
+        // Crossed, as two `fade` filters in a row leave it: the product, not the lower.
+        assertEquals(0.25f, pictureFade(0, 1_000, 1f, 1f, 500), 1e-6f)
+        // Set longer than what is left of it after a trim: all of it.
+        assertEquals(1f, fadeWithin(5f, 2_000, 3_000), 1e-6f)
+        assertEquals(1f, pictureFade(2_000, 3_000, 0f, 5f, 2_000), 1e-6f)
+        assertEquals(0.5f, pictureFade(2_000, 3_000, 0f, 5f, 2_500), 1e-6f)
+        // To the end of the video, whose end is not told: nothing to fade out to.
+        assertEquals(1f, pictureFade(0, null, 0f, 2f, 60_000), 1e-6f)
+        assertEquals(1f, pictureFade(0, 1_000, 0f, 0f, 1_500), 1e-6f)
     }
 }

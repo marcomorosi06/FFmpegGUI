@@ -96,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import com.cuscus.ffmpeggui.core.model.TV_BREAK_CARD_IN_MS
 import com.cuscus.ffmpeggui.core.model.Transition
 import com.cuscus.ffmpeggui.effects.EffectInfo
@@ -937,6 +938,12 @@ private fun EffectTransitionTile(
     // The cut falls under the effect's brightest frame.
     val cutIndex = if (effect.lengthMs > 0) (effect.cutMs * count / effect.lengthMs).toInt() else 0
     val before by remember(count, cutIndex) { derivedStateOf { index() < cutIndex } }
+    // The pictures get darker under its light, which comes and goes with it, as the clips do on the video.
+    val shades = remember(effect, playMs) {
+        if (effect.shade <= 0f) emptyList() else {
+            listOf(FootageShade(0L, playMs.toLong(), effect.shade, 1f, FootageShade.EASE_SECONDS, FootageShade.EASE_SECONDS))
+        }
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -957,10 +964,13 @@ private fun EffectTransitionTile(
                     .padding(5.dp)
                     .clip(RoundedCornerShape(radius)),
             ) {
-                TileScene(first = before)
+                // Laid as on the video, with what is solid in it hiding the pictures.
+                Box(modifier = Modifier.matchParentSize().shaded(shades, highDefinition = true) { index() * playMs.toLong() / count }) {
+                    TileScene(first = before)
+                }
                 if (sheet != null && image != null) {
-                    Canvas(modifier = Modifier.matchParentSize().clipToBounds().graphicsLayer { blendMode = BlendMode.Screen }) {
-                        drawSheetFrame(sheet, image, index(), null)
+                    Canvas(modifier = Modifier.matchParentSize().clipToBounds()) {
+                        layLight(1f, effect.body, null) { drawSheetFrame(sheet, image, index(), null) }
                     }
                 }
             }

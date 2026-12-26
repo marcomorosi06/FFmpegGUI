@@ -48,6 +48,8 @@ class LayerBlendTest {
         val g = graph(video.copy(imageOverlays = listOf(ImagePlacement(blend = LayerBlend.MULTIPLY))))
         // A see-through copy of the frame, with the picture laid on it where it goes.
         assertTrue(g, g.contains("split=3[wbd0b][wbd0c][wbd0k]"))
+        // The frame stays in the video's own numbers, not taken to RGB with its copies.
+        assertTrue(g, g.contains("[wmain]scale=out_color_matrix=smpte170m:out_range=tv,format=yuv420p,setparams=colorspace=smpte170m,split=3["))
         assertTrue(g, g.contains("[wbd0k]format=rgba,colorchannelmixer=aa=0[wbd0z]"))
         assertTrue(g, g.contains("[wbd0z]["))
         assertTrue(g, g.contains("overlay=x=(W-w)*0.0500:y=(H-h)*0.0500"))
@@ -57,7 +59,7 @@ class LayerBlendTest {
         assertTrue(g, g.contains("[wbd0t][wbd0g]blend=all_mode=multiply[wbd0x]"))
         // Kept only where the picture is.
         assertTrue(g, g.contains("[wbd0m]alphaextract[wbd0a]"))
-        assertTrue(g, g.contains("[wbd0x][wbd0a]alphamerge[wbd0y]"))
+        assertTrue(g, g.contains("[wbd0x][wbd0a]alphamerge,scale=out_color_matrix=smpte170m:out_range=tv,format=yuva420p,setparams=colorspace=smpte170m[wbd0y]"))
         assertTrue(g, g.contains("[wbd0c][wbd0y]overlay=x=0:y=0"))
     }
 
@@ -74,7 +76,9 @@ class LayerBlendTest {
     fun `a sticker of a photo blends with it`() {
         val g = graph(photo.copy(imageOverlays = listOf(ImagePlacement(blend = LayerBlend.SCREEN))))
         assertTrue(g, g.contains("blend=all_mode=screen"))
-        assertTrue(g, g.contains("alphamerge"))
+        assertTrue(g, g.contains("alphamerge[wbd0y]"))
+        // A photo stays RGB all along.
+        assertFalse(g, g.contains("out_color_matrix"))
     }
 
     @Test

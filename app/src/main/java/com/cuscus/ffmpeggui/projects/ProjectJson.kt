@@ -434,6 +434,7 @@ object ProjectJson {
         put("shape", i.shape, ::writeShape)
         put("effect", i.effect)
         put("hue", i.hue)
+        put("shade", i.shade)
         put("lookSpeed", i.lookSpeed)
         put("lookAmount", i.lookAmount)
         put("hidden", i.hidden)
@@ -505,6 +506,7 @@ object ProjectJson {
             shape = o.objOrNull("shape", d.shape, ::shapeLayer),
             effect = o.stringOrNull("effect", d.effect),
             hue = o.float("hue", d.hue),
+            shade = o.float("shade", d.shade),
             lookSpeed = o.float("lookSpeed", d.lookSpeed),
             lookAmount = o.float("lookAmount", d.lookAmount),
             hidden = o.bool("hidden", d.hidden),

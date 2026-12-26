@@ -1,5 +1,5 @@
 * Subtitles to .srt after Make them texts, .srt beside the video
-* Simple shapes: round icons, compact lists, plain export
+* Simple shapes: round icons
 * Editor: All tools, pins
 * Nested editors with a map
 * Whole waveforms
@@ -8,6 +8,7 @@
 * Texts wrap, exported as previewed
 * Recent formats
 * Cover faces; lasers from eyes
+* Effects show on light videos
 * No encoder version in tags
 * Noise reduction heard live; format in Export
 * Fixes: screen recordings, colours

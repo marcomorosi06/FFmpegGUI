@@ -7,6 +7,7 @@ import com.cuscus.ffmpeggui.core.model.ColorSettings
 import com.cuscus.ffmpeggui.core.model.ConversionRequest
 import com.cuscus.ffmpeggui.core.model.CropRect
 import com.cuscus.ffmpeggui.core.model.Effects
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Keyframes
 import com.cuscus.ffmpeggui.core.model.GifSettings
@@ -20,6 +21,7 @@ import com.cuscus.ffmpeggui.core.text.captionText
 import com.cuscus.ffmpeggui.core.preview.eqContrast
 import com.cuscus.ffmpeggui.core.preview.eqSaturation
 import com.cuscus.ffmpeggui.core.preview.fadeLength
+import com.cuscus.ffmpeggui.core.preview.fadeWithin
 import java.util.Locale
 
 /**
@@ -39,7 +41,8 @@ import java.util.Locale
  *
  * The whole-video chain adds what only exists once: stabilization (very first),
  * the canvas (the picture placed on it, see VideoPlacement) and output size
- * (after the crop), subtitles (before the speed change) and the frame rate.
+ * (after the crop), the shade under the effects laid on it (see FootageShade),
+ * subtitles (before the speed change) and the frame rate.
  * Its captions come after the speed change, so that their times are those of
  * the exported video.
  */
@@ -144,11 +147,13 @@ internal class VideoFilters(private val fonts: FontProvider) {
         request: ConversionRequest,
         paths: MediaPaths,
         outputDurationSeconds: Double?,
+        /** The matrix the video's numbers are in (see [wholeBefore]). */
+        matrix: String,
         /** The frame the captions land on (0: not known), for their line breaks, outline, shadow and box. */
         frameWidth: Int = 0,
         frameHeight: Int = 0,
     ): List<String> =
-        wholeBefore(request, paths) + wholeCaptions(request, frameWidth, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
+        wholeBefore(request, paths, matrix) + wholeCaptions(request, frameWidth, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
 
     /** The captions of the whole video (with text), each with its layer, timed on the exported video. */
     fun wholeCaptions(request: ConversionRequest, frameWidth: Int = 0, frameHeight: Int = 0): List<Pair<Int, String>> =
@@ -169,10 +174,14 @@ internal class VideoFilters(private val fonts: FontProvider) {
         return filters
     }
 
-    /** The joined video up to its captions: from its stabilization to its speed change. */
+    /**
+     * The joined video up to its captions: from its stabilization to its speed
+     * change. Its shade works on its numbers as they are stored, in [matrix].
+     */
     fun wholeBefore(
         request: ConversionRequest,
         paths: MediaPaths,
+        matrix: String,
     ): List<String> {
         val filters = mutableListOf<String>()
         val effects = request.effects
@@ -211,6 +220,9 @@ internal class VideoFilters(private val fonts: FontProvider) {
             }
         }
 
+        // The video alone gives way to the light of its effects: what is laid on it keeps its own.
+        shade(request.shades, effects.effectiveSpeed, matrix)?.let { filters += it }
+
         // The file handed over here is already re-timed to the edited sequence (see
         // SubtitleRetimer), so it lines up with this point of the chain as it is.
         // Spoken subtitles are written for this point of the chain too (see AssSubtitles).
@@ -224,6 +236,53 @@ internal class VideoFilters(private val fonts: FontProvider) {
         filters += speed(effects, null)
         // From here on the frames carry the exported video's timestamps.
         return filters
+    }
+
+    /**
+     * The video darker under the effects laid on it (see [FootageShade]), before
+     * it is played [speed] times as fast: over it, for each, black as opaque as
+     * each of its tones asks. The black is a copy of the picture whose
+     * brightness, as it is stored in [matrix], has become its opacity; it comes
+     * and goes with its fades. All are read on the picture as it was, as the
+     * preview does. Then its colours are brought out again, as much as each asks
+     * and as far as it has come. Null when there are none.
+     */
+    private fun shade(shades: List<FootageShade>, speed: Float, matrix: String): String? {
+        val timed = shades.map { it.beforeSpeed(speed) }
+        if (timed.isEmpty()) return null
+        val copies = timed.indices.joinToString("") { "[shk$it]" }
+        val parts = mutableListOf((storedAs(matrix) + "split=${timed.size + 1}").joinToString(",") + "[shv]$copies")
+        val windows = timed.map { shade -> enableUntil(shade.startMs, shade.endMs)?.let { ":enable='$it'" }.orEmpty() }
+        timed.forEachIndexed { index, shade ->
+            // Worked out only while it shows; `lut` cuts what is past the point off, hence the half.
+            val black = mutableListOf(
+                "format=yuva420p",
+                "shuffleplanes=0:1:2:0${windows[index]}",
+                fmt("lut=c0=16:c1=128:c2=128:c3='%.4f+%.6f*(val-16)'", 255 * shade.strength * shade.floor + 0.5f, 255 * shade.strength * shade.slope / 219) + windows[index],
+            )
+            black += fadeFilters(shade.startMs, shade.endMs, shade.fadeInSeconds, shade.fadeOutSeconds, alpha = true)
+            parts += "[shk$index]${black.joinToString(",")}[shb$index]"
+        }
+        var under = "shv"
+        timed.indices.forEach { index ->
+            val over = if (index == timed.lastIndex) "" else "[shl$index]"
+            parts += "[$under][shb$index]overlay=x=0:y=0${windows[index]}$over"
+            under = "shl$index"
+        }
+        parts[parts.lastIndex] += timed.mapIndexed { index, shade -> ",hue=s='${richness(shade)}'${windows[index]}" }.joinToString("")
+        return parts.joinToString(";")
+    }
+
+    /** How far from grey [shade] takes the colours, as an expression of the time: its fades are those of [fadeFilters]. */
+    private fun richness(shade: FootageShade): String {
+        val whole = fmt("%.4f", shade.richness(shade.strength) - 1f)
+        val start = shade.startMs.coerceAtLeast(0L)
+        val end = shade.endMs
+        val fadeIn = fadeWithin(shade.fadeInSeconds, start, end)
+        val fadeOut = fadeWithin(shade.fadeOutSeconds, start, end)
+        return "1+$whole" +
+            (if (fadeIn > 0f) fmt("*clip((t-%.3f)/%.3f,0,1)", start / 1000.0, fadeIn) else "") +
+            (if (fadeOut > 0f && end != null) fmt("*clip((%.3f-t)/%.3f,0,1)", end / 1000.0, fadeOut) else "")
     }
 
     // ---------------------------------------------------------------------
@@ -615,6 +674,31 @@ internal fun enableExpression(startMs: Long, endMs: Long?): String? = when {
     endMs != null -> fmt("between(t,%.3f,%.3f)", startMs.coerceAtLeast(0L) / 1000.0, endMs / 1000.0)
     startMs > 0L -> fmt("gte(t,%.3f)", startMs / 1000.0)
     else -> null
+}
+
+/**
+ * As [enableExpression], but over by [endMs]: of two effects cut one after the other, each adding its
+ * light, a frame that falls right on the cut has the second alone, as on the preview.
+ */
+internal fun enableUntil(startMs: Long, endMs: Long?): String? = when {
+    endMs != null -> fmt("gte(t,%.3f)*lt(t,%.3f)", startMs.coerceAtLeast(0L) / 1000.0, endMs / 1000.0)
+    else -> enableExpression(startMs, null)
+}
+
+/**
+ * The fades of something laid on the video from [startMs] to [endMs], on its own clock: of its
+ * opacity ([alpha]), or from and to black. Each at most as long as it shows (see core/preview's
+ * pictureFade, the preview's same two ramps).
+ */
+internal fun fadeFilters(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, alpha: Boolean): List<String> {
+    val fades = mutableListOf<String>()
+    val start = startMs.coerceAtLeast(0L)
+    val kind = if (alpha) ":alpha=1" else ""
+    val fadeIn = fadeWithin(fadeInSeconds, start, endMs)
+    if (fadeIn > 0f) fades += fmt("fade=t=in:st=%.3f:d=%.3f", start / 1000.0, fadeIn) + kind
+    val fadeOut = fadeWithin(fadeOutSeconds, start, endMs)
+    if (fadeOut > 0f && endMs != null) fades += fmt("fade=t=out:st=%.3f:d=%.3f", endMs / 1000.0 - fadeOut, fadeOut) + kind
+    return fades
 }
 
 /** A size that may change over time, kept above zero (an easing may overshoot). */

@@ -2584,6 +2584,8 @@ fun ConfigScreen(
                         speed = image.lookSpeed,
                         onAmount = { amount -> updateImage(image.id, "lookAmount") { it.copy(lookAmount = amount) } },
                         onSpeed = { speed -> updateImage(image.id, "lookSpeed") { it.copy(lookSpeed = speed) } },
+                        shade = image.shade,
+                        onShade = { shade -> updateImage(image.id, "shade") { it.copy(shade = shade) } },
                     )
                 }
                 EditorTool.IMAGE_OPACITY -> selectedImage?.let { image ->

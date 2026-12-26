@@ -1837,7 +1837,8 @@ mixed by `blend=all_mode=...` in planar RGB (`gbrap`), the picture as the top
 input, and the mix is kept only where the picture is (`alphaextract`,
 `alphamerge`, then `overlay` on the frame): the frame times (1 - alpha) plus
 the mix times alpha, which is how Android composites a layer with a blend
-mode. FFmpeg's `hardlight` tests its bottom input, so it is the spec's overlay,
+mode. A video stays in its own numbers but for the mix (`storedAs`), so nothing
+changes where the picture is not. FFmpeg's `hardlight` tests its bottom input, so it is the spec's overlay,
 and its `overlay` is the spec's hard light (`LayerBlend.ffmpegMode`). Soft light
 is left out: FFmpeg's formula is not the spec's.
 
@@ -1988,9 +1989,11 @@ frame (numpy, scipy, fixed seeds) and encodes them with FFmpeg into
 `app/src/main/assets/effects/` (H.264, 1280x720, 30 fps),
 with `index.json` saying what each is (`kind` loop or transition, `frames`,
 `fps`, for a transition the second of the `cut`, under its brightest frame,
-and its `sheet`: a JPEG of small frames, 160x90 at 15 fps, eight a row). The
-script is only run to make them again (`--index-only` makes the sheets and the
-index from the videos there); the build uses the files.
+its `sheet`: a JPEG of small frames, 160x90 at 15 fps, eight a row, and how it
+shows on a light picture, its `body` and its `shade`, told below). The
+script is only run to make them again (`--only name,name` leaves the others as
+they are, `--index-only` makes the sheets and the index from the videos there);
+the build uses the files.
 
 **Math.** `scripts/math_effect.py` draws the formulas, question marks and
 little diagrams (a right triangle, a sine wave, a circle and its radius, a
@@ -1999,7 +2002,9 @@ font (each glyph a few lines and arcs, no typeface): each item is written on
 stroke by stroke with a bright chalk tip, drifts, turns and comes closer, and
 fades; two share each cell of a 6x4 grid, one showing while the other is away,
 so the frame never clumps. Points along the strokes are splatted into
-`Canvas` (sharp near, softer far, with a glow), as the other effects.
+`Canvas` (sharp near, softer far, with a glow), as sparks, snow and dust are.
+What has a shape of its own is drawn as one, edges and all: a heart, a piece
+of paper turning as it falls, a streak of rain.
 
 **Light on black.** Each effect is drawn as light on black and laid with the
 screen blend (`LayerBlend.SCREEN`): black disappears and the light adds up, so
@@ -2007,6 +2012,39 @@ no transparency is needed and every phone decodes the files. A looping effect
 loops seamlessly: every particle has a phase in the loop, falling things cross
 a whole number of frame heights per loop, and the noise of flames and smoke is
 periodic in time.
+
+**On a light picture** light alone does not show: white plus light is white, and
+on a bright room or a clear sky a spark or a snowflake has about 1.02 : 1 of
+contrast with what is under it. An effect has two ways to show there, both with
+little to do on dark footage, where light shows by itself.
+
+- *What is solid hides what is behind it.* Fire, smoke, paper and hearts have
+  a **body** (`LightBody`, core/model): black under their light, as opaque as
+  the light itself says (its red, green and blue times three weights, less a
+  little for what the compression leaves on the black round it). They show in
+  their own colours on white. It belongs to the effect, like its frames: there
+  is nothing to set. It is read on the colours as drawn, so flames turned blue
+  hide as much as red ones.
+- *The video gives way to what is only light.* Under sparks, fireworks, snow,
+  rain, dust, bokeh, math and the fairy's wand the video gets darker, its
+  light parts most: the **shade** (`FootageShade`, core/model), black over the
+  video as opaque as `depth^2 + depth (1 - depth) l` on a tone of brightness
+  `l`. White gets darker by exactly `depth`, tones keep their order (nothing
+  turns negative, clouds stay in the sky), and dark footage is hardly touched.
+  Darkness takes the colour away with the light (yellow turns khaki, pink
+  mud), so the colours are then taken further from grey again, `1 + 0.7 depth`
+  times as far (`richness`): about half of what is lost comes back. It lies on
+  the video alone, over its canvas and under the subtitles, captions and
+  pictures, comes and goes in 0.4 s (or with the effect's fades, when longer)
+  unless the effect starts or ends with the video, and follows the effect's
+  strength. Several are all read on the video as it was, so their order does
+  not matter. `ImageOverlay.shade` is its depth: a new effect has the
+  library's (`EffectInfo.shade`, 35 to 40 percent, none for what has a body),
+  the look panel's "Darken the video" changes it, and one in a project made
+  before there was any has none: its video stays as bright as it was.
+
+`footageShades` (`app/.../effects/EffectShades.kt`) makes them from the effects,
+those of the transitions included, for the export and the preview alike.
 
 **Library.** `EffectLibrary` (`app/.../effects/`) reads the index when the app
 starts and copies each file into `files/effects/` (players and FFmpeg read a
@@ -2017,28 +2055,52 @@ decode a video: they draw the effect's sheet (`EffectLibrary.sheet`, read once,
 RGB 565), one frame after the other at the effect's own speed, in the drawing
 phase only (`EffectFrames`, `drawSheetFrame`), so they show at once.
 
-**An effect laid over the video** is an `ImageOverlay` with `effect` (its name)
-and `hue` (degrees), full frame, screened, on the effects lane of the timeline
-(`LaneKind.EFFECT`, the first lane, as effects lie on top) and above everything
-placed later (`effectLayer` leaves a thousand layers under it). Its tools are
-which effect (`EffectChoiceContent`), its look (strength and colour,
-`EffectLookContent`), fades and timing; it is added from the gallery
-(`EffectPickerSheet`), every tile playing its own frames, opened from the tool
-row ("Effects") or from the effects lane.
+**An effect laid over the video** is an `ImageOverlay` with `effect` (its name),
+`hue` (degrees) and `shade`, full frame, screened, on the effects lane of the
+timeline (`LaneKind.EFFECT`, the first lane, as effects lie on top) and above
+everything placed later (`effectLayer` leaves a thousand layers under it). Its
+tools are which effect (`EffectChoiceContent`), its look (strength, colour and
+how much darker the video gets, `EffectLookContent`), fades and timing; it is
+added from the gallery (`EffectPickerSheet`), every tile playing its own
+frames, opened from the tool row ("Effects") or from the effects lane.
 
 **Export.** `toPlacement` makes it an `ImagePlacement` with `cover`,
-`hueDegrees` and `OverlayVideo(loop = true)`: the input is read with
-`-stream_loop -1` (and `-t` for as long as it shows), moved to its start
-(`setpts`), turned round the colour wheel (`hue=h=`), scaled to fill the frame
-and cut (`coverScale`, from `wholeFrameSize`), then laid by `layOver` with its
-opacity and fades.
+`hueDegrees`, `body` and `OverlayVideo(loop = true)`: the input is read with
+`-stream_loop -1` (and `-t` for as long as it shows). Light over the whole
+frame has no place, size or transparency to work out, so it has a graph of its
+own (`ImagePlacement.isLight`, `CommandBuilder.lightGraph`): the effect is
+moved to its start (`setpts`), scaled to fill the frame and cut (`coverScale`,
+from `wholeFrameSize`), and split. One copy becomes its body
+(`colorchannelmixer` writes the light into the opacity of black) and is laid
+with `overlay`; the other is turned round the colour wheel (`hue=h=`), dimmed
+by its strength (`lut`) and its fades (`fade`, to black: screening a light half
+as bright is screening it at half its opacity), laid on black and mixed by
+`blend=all_mode=screen` in planar RGB. The mix is taken only while the effect
+is on (`overlay` with `enable`): the frames before and after it come out as
+they went in, to the last bit. The shade is `VideoFilters.shade`, in the chain
+before the subtitles: a copy of the picture whose stored brightness becomes its
+opacity (`shuffleplanes`, `lut`) while its colour becomes black, laid over the
+picture, then `hue=s=` for its colours. Every conversion says its matrix
+(`storedAs`, `VideoColours.kt`): left to itself FFmpeg comes back from RGB with
+SD's, or takes a whole split to RGB because one of its ends wants it. An effect
+is on up to its end and not on the frame that falls on it (`enableUntil`), as
+in the preview: of two effects one after the other, each adding its light, the
+cut has one.
 
 **Preview.** `EffectsLayer` (`EffectOverlays.kt`), inside `StackedOverlays` in
 the stacking order: a silent ExoPlayer per effect on screen, repeating, kept at
 (now - start) modulo the loop's length; its `TextureView` fills the frame as
 the export's cover does, with the hue as a colour matrix (`hueColorMatrix` in
-`core/preview`, the chroma of BT.601 YUV turned as `hue` turns it) and
-`BlendMode.Screen`.
+`core/preview`, the chroma of the matrix the frames are stored in turned as
+`hue` turns it) and `BlendMode.Screen`. One with a body is drawn twice from the
+same frame (`layLight`): as black of the body's opacity (`LightBody.matrix` as
+a colour filter), then as light. The shade is `Modifier.shaded` on the box of
+the video: the picture drawn again over itself through a matrix that makes it
+black, as opaque as its brightness asks (`FootageShade.colorMatrix`, with the
+weights of the matrix the exported video is stored in), and both through
+`saturationMatrix`. Fades are the export's two `fade` filters, one after the
+other (`pictureFade`), each at most as long as the effect. Tests:
+`LightBodyTest`, `FootageShadeTest`, `EffectLightExportTest`, `PreviewTest`.
 
 **Transitions.** A `Transition` with an `effect` joins its clips with a cut
 (`transitionLengths` gives it no overlap, so the preview and the export cut
@@ -2048,7 +2110,7 @@ cut (`OutputClock.cutOutputMs`): `footage()` in `RequestMapping` adds them to
 the pictures the export lays, and the preview adds them to the pictures of the
 whole video, so the two always agree and the editor never keeps them. The
 transitions panel shows them as a "Magic" family, each tile cutting between its
-two pictures under the effect's own frames.
+two pictures under the effect's own frames, with its body and its shade.
 
 **Punches: an effect with its own opacity.** The 3D fists of
 `TransitionKind.PUNCH` and `PUNCH_BACK` are not light on black: a fist hides
@@ -2305,7 +2367,8 @@ and laid back over the picture.
 **Preview.** `pictureLooks` (`app/.../PictureLooks.kt`) puts the looks on screen
 now on the box that holds the picture and what lies on it, as one
 `RenderEffect`: each look's shader from Android 13 (uniforms `uSize`, `uTime`,
-`uStrength`, `uHue`, `uAmount`; `uTime` already times the speed), chained in
+`uStrength`, `uHue`, `uAmount`, `uLuma`; `uTime` already times the speed, `uLuma`
+is what makes the brightness the video stores, BT.709's in HD), chained in
 order, each shader kept by its overlay and its look (a look swapped for another
 gets the other's shader); on Android 12 the looks that only
 change colours (black and white, old film's sepia, invert, rainbow, strobe)
@@ -2525,6 +2588,7 @@ export never waits on the answer otherwise: it starts once it is given.
 | shape layers                                | `app/.../ShapeLayers.kt`, `app/.../ShapePanels.kt`, `updateShape` in the view model |
 | transitions between clips                   | `core/model/Transition.kt`, `core/transition/` (recipes, shaders, export graph), `transitionJoin` in `CommandBuilder.kt`, `app/.../TransitionPanels.kt` |
 | the video effects and effect transitions    | `scripts/generate-effects.py`, `scripts/punch3d.py` (the punches' 3D fist), `scripts/math_effect.py` (the math formulas), `app/.../effects/`, `app/.../EffectPanels.kt`, `app/.../EffectOverlays.kt` |
+| how an effect shows on a light picture      | `core/model/LightBody.kt`, `core/model/FootageShade.kt`, `BODY` and `SHADE` in `scripts/generate-effects.py`, `lightGraph` in `CommandBuilder.kt`, `shade` in `VideoFilters.kt`, `layLight` and `shaded` in `EffectOverlays.kt` |
 | the TV break (technical difficulties) | `scripts/tv_break.py`, `app/.../effects/TransitionEffects.kt` (`tvBreak`), `core/model/Transition.kt` |
 | the picture looks (black and white, glitch...) | `core/model/PictureLook.kt`, `core/look/Looks.kt`, `app/.../PictureLooks.kt` |
 | the SVG editor                              | `core/vector/svg/`, `app/.../svgedit/`               |

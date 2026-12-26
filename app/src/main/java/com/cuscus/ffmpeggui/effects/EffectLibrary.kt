@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.cuscus.ffmpeggui.core.model.LightBody
 import com.cuscus.ffmpeggui.core.model.PictureLook
 import com.cuscus.ffmpeggui.core.project.Json
 import com.cuscus.ffmpeggui.core.project.JsonText
+import com.cuscus.ffmpeggui.core.project.asDouble
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -18,7 +20,10 @@ import java.util.concurrent.ConcurrentHashMap
  * explosion, a flash) that play once over the cut between two clips.
  *
  * Each is light on black, laid with the screen blend: black disappears and the
- * light adds up. A few carry their own opacity instead (the 3D fists of the
+ * light adds up. What is solid (fire, smoke, paper) also says how much of what
+ * is behind it its light hides, and what is only light how much darker the video
+ * gets under it, without which it would not show on a light picture.
+ * A few carry their own opacity instead (the 3D fists of the
  * punch transitions, drawn by scripts/punch3d.py): their file holds the
  * colours over the opacity, one above the other, laid as they are; their
  * small frames keep the opacity too. Those "companions" belong to a
@@ -56,6 +61,10 @@ data class EffectInfo(
     val look: PictureLook? = null,
     /** True when its file carries a sound of its own (the TV break's parts), heard where it is laid. */
     val audio: Boolean = false,
+    /** How much of what is behind it its light hides; null for an effect that is only light. */
+    val body: LightBody? = null,
+    /** How much darker white gets on the video under it, unless it is set otherwise (see FootageShade.depth). */
+    val shade: Float = 0f,
 ) {
     /** How long it lasts (one turn of a loop). */
     val lengthMs: Long get() = if (fps > 0) frames * 1000L / fps else 0L
@@ -200,7 +209,8 @@ object EffectLibrary {
 
     /**
      * The index as the generator writes it: a list of {name, file, kind, frames,
-     * fps, cut, sheet, alpha, audio}, kind one of "loop", "transition" and "companion".
+     * fps, cut, sheet, alpha, audio, body, shade}, kind one of "loop", "transition"
+     * and "companion".
      */
     internal fun parse(text: String): List<EffectInfo> {
         val list = JsonText.parse(text) as? Json.Arr ?: return emptyList()
@@ -230,6 +240,8 @@ object EffectLibrary {
                 alpha = o.bool("alpha", false),
                 companion = companion,
                 audio = o.bool("audio", false),
+                body = LightBody.of(o.list("body", emptyList()) { it.asDouble()?.toFloat() }),
+                shade = o.float("shade", 0f),
             ).takeIf { it.frames > 0 }
         }
     }

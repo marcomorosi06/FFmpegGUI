@@ -1,5 +1,6 @@
 package com.cuscus.ffmpeggui.core.preview
 
+import com.cuscus.ffmpeggui.core.model.FootageShade
 import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -44,6 +45,25 @@ fun fadeLength(fadeSeconds: Float, durationSeconds: Double?): Float {
 }
 
 /**
+ * How visible (0..1) a picture, an effect or a look laid on the video from [startMs] to [endMs]
+ * (null: to its end) is at [atMs], for its fades: the export's two `fade` filters, one after the
+ * other, each at most as long as it shows (see [fadeWithin]). A caption fades as `drawtext` works
+ * it out, by the lower of its two ramps, where they meet.
+ */
+fun pictureFade(startMs: Long, endMs: Long?, fadeInSeconds: Float, fadeOutSeconds: Float, atMs: Long): Float {
+    var level = 1f
+    val fadeIn = fadeWithin(fadeInSeconds, startMs, endMs)
+    if (fadeIn > 0f) level *= ((atMs - startMs) / (fadeIn * 1000f)).coerceIn(0f, 1f)
+    val fadeOut = fadeWithin(fadeOutSeconds, startMs, endMs)
+    if (fadeOut > 0f && endMs != null) level *= ((endMs - atMs) / (fadeOut * 1000f)).coerceIn(0f, 1f)
+    return level
+}
+
+/** How long a fade of [seconds] lasts on something shown from [startMs] to [endMs] (null: no end): at most all of it. */
+fun fadeWithin(seconds: Float, startMs: Long, endMs: Long?): Float =
+    if (endMs == null) seconds.coerceAtLeast(0f) else seconds.coerceIn(0f, (endMs - startMs).coerceAtLeast(0L) / 1000f)
+
+/**
  * 4x5 row-major colour matrix (Android `ColorMatrix` layout, offsets in 0..255)
  * equivalent to FFmpeg's `eq=brightness:contrast:saturation`.
  *
@@ -59,7 +79,7 @@ fun eqColorMatrix(
     saturation: Float,
     highDefinition: Boolean = true,
 ): FloatArray {
-    val (wr, wg, wb) = if (highDefinition) BT709_LUMA else BT601_LUMA
+    val (wr, wg, wb) = lumaWeights(highDefinition)
     // The same limits the export keeps: no negative picture, no negative colour.
     val contrast = eqContrast(contrast)
     val saturation = eqSaturation(saturation)
@@ -74,27 +94,60 @@ fun eqColorMatrix(
     )
 }
 
+/** How much red, green and blue make the brightness a video stores: BT.709's shares in high definition, else BT.601's. */
+fun lumaWeights(highDefinition: Boolean): FloatArray = if (highDefinition) BT709_LUMA.copyOf() else BT601_LUMA.copyOf()
+
+/**
+ * What turns the video's picture into the black that [FootageShade] lays on it, [level] visible
+ * (see [FootageShade.levelAt]): a 4x5 colour matrix (as [eqColorMatrix]), its opacity read on the
+ * brightness the video stores, as the export reads it.
+ */
+fun FootageShade.colorMatrix(highDefinition: Boolean = true, level: Float = 1f): FloatArray {
+    val weights = lumaWeights(highDefinition)
+    return FloatArray(20).also {
+        for (k in weights.indices) it[15 + k] = level * slope * weights[k]
+        it[19] = level * floor * 255f
+    }
+}
+
+/**
+ * What takes every colour [times] as far from grey, its brightness kept, as FFmpeg's `hue=s=` does
+ * on what the video stores: a 4x5 colour matrix (as [eqColorMatrix]). It brings the colours out
+ * again in a video that [FootageShade]s have made darker (see [FootageShade.richness]).
+ */
+fun saturationMatrix(times: Float, highDefinition: Boolean = true): FloatArray {
+    val weights = lumaWeights(highDefinition)
+    return FloatArray(20).also {
+        for (row in 0..2) for (k in 0..2) it[row * 5 + k] = weights[k] * (1f - times) + (if (row == k) times else 0f)
+        it[18] = 1f
+    }
+}
+
 /**
  * 4x5 colour matrix (as [eqColorMatrix]) equivalent to FFmpeg's `hue=h=`
- * [degrees]: the chroma of BT.601 YUV turned by that angle, luma kept (red
- * goes towards green as the angle grows). Null when nothing turns.
+ * [degrees]: the chroma the video stores (BT.709's in high definition, as the
+ * app's own effects are read, else BT.601's) turned by that angle, luma kept
+ * (red goes towards green as the angle grows). Null when nothing turns.
  */
-fun hueColorMatrix(degrees: Float): FloatArray? {
+fun hueColorMatrix(degrees: Float, highDefinition: Boolean = true): FloatArray? {
     val turn = ((degrees % 360f) + 360f) % 360f
     if (turn < 0.5f || turn > 359.5f) return null
     val a = Math.toRadians(turn.toDouble())
     val cos = Math.cos(a)
     val sin = Math.sin(a)
     // RGB to YUV (Y, U, V rows), the chroma plane turned, back to RGB.
+    val (kr, kg, kb) = lumaWeights(highDefinition).map { it.toDouble() }
+    val blue = 2 * (1 - kb)
+    val red = 2 * (1 - kr)
     val toYuv = arrayOf(
-        doubleArrayOf(0.299, 0.587, 0.114),
-        doubleArrayOf(-0.168736, -0.331264, 0.5),
-        doubleArrayOf(0.5, -0.418688, -0.081312),
+        doubleArrayOf(kr, kg, kb),
+        doubleArrayOf(-kr / blue, -kg / blue, 0.5),
+        doubleArrayOf(0.5, -kg / red, -kb / red),
     )
     val toRgb = arrayOf(
-        doubleArrayOf(1.0, 0.0, 1.402),
-        doubleArrayOf(1.0, -0.344136, -0.714136),
-        doubleArrayOf(1.0, 1.772, 0.0),
+        doubleArrayOf(1.0, 0.0, red),
+        doubleArrayOf(1.0, -blue * kb / kg, -red * kr / kg),
+        doubleArrayOf(1.0, blue, 0.0),
     )
     val turned = Array(3) { row ->
         when (row) {
@@ -134,8 +187,8 @@ private const val EQ_SATURATION_MAX = 3f
 fun isNeutralEq(brightness: Float, contrast: Float, saturation: Float): Boolean =
     brightness == 0f && contrast == 1f && saturation == 1f
 
-private val BT709_LUMA = Triple(0.2126f, 0.7152f, 0.0722f)
-private val BT601_LUMA = Triple(0.299f, 0.587f, 0.114f)
+private val BT709_LUMA = floatArrayOf(0.2126f, 0.7152f, 0.0722f)
+private val BT601_LUMA = floatArrayOf(0.299f, 0.587f, 0.114f)
 
 /** Linear volume factor (1 = unchanged) expressed in decibels. */
 fun volumeToDecibels(volume: Float): Float =

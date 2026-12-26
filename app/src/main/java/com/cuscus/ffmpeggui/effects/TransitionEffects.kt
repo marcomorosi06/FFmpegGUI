@@ -92,6 +92,7 @@ fun transitionEffects(clips: List<Clip>, whole: Effects): List<ImageOverlay> {
             // Light on black is screened; what carries its own opacity is laid as it is.
             blend = if (effect.alpha) LayerBlend.NORMAL else LayerBlend.SCREEN,
             effect = name,
+            shade = effect.shade,
             // A punch's blow, when it is wanted, as loud as asked.
             hasAudio = effect.audio && companion != null && transition.sound,
             volume = transition.soundVolume.coerceIn(0f, Transition.MAX_VOLUME),

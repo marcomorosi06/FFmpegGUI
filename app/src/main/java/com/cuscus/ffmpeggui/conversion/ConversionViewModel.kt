@@ -1548,13 +1548,19 @@ class ConversionViewModel(
                 // Light on black is screened; a picture look changes the picture itself.
                 blend = if (info?.look != null) LayerBlend.NORMAL else LayerBlend.SCREEN,
                 effect = name,
+                // The video under it gets as much darker as its light needs to show.
+                shade = info?.shade ?: 0f,
             ).withSpan(TimeSpan(0L, EFFECT_LENGTH_MS).movedTo(atOutputMs))
             mutate { it.copy(imageOverlays = it.imageOverlays + overlay.copy(layer = it.effectLayer())) }
             onAdded(overlay.id)
         }
     }
 
-    /** Makes effect [id] another of the library's, [name]: it keeps its time, strength and colour. */
+    /**
+     * Makes effect [id] another of the library's, [name]: it keeps its time,
+     * strength and colour. The video gets as much darker as the new one needs,
+     * unless that was set by hand.
+     */
     fun changeEffect(id: String, name: String) {
         viewModelScope.launch {
             val ready = withContext(Dispatchers.IO) { EffectLibrary.ensure(name) }
@@ -1562,7 +1568,17 @@ class ConversionViewModel(
             if (!ready || uri == null) return@launch
             val info = EffectLibrary.info(name)
             val blend = if (info?.look != null) LayerBlend.NORMAL else LayerBlend.SCREEN
-            updateImage(id, null) { if (it.isEffect) it.copy(uri = uri, fileName = info?.file ?: "$name.mp4", effect = name, blend = blend) else it }
+            updateImage(id, null) {
+                if (!it.isEffect) return@updateImage it
+                val untouched = it.shade == (EffectLibrary.info(it.effect)?.shade ?: 0f)
+                it.copy(
+                    uri = uri,
+                    fileName = info?.file ?: "$name.mp4",
+                    effect = name,
+                    blend = blend,
+                    shade = if (untouched) info?.shade ?: 0f else it.shade,
+                )
+            }
         }
     }
 

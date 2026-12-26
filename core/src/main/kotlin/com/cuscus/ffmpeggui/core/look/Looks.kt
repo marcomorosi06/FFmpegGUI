@@ -3,6 +3,7 @@ package com.cuscus.ffmpeggui.core.look
 import com.cuscus.ffmpeggui.core.command.fmt
 import com.cuscus.ffmpeggui.core.model.LookSpan
 import com.cuscus.ffmpeggui.core.model.PictureLook
+import com.cuscus.ffmpeggui.core.preview.fadeWithin
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -31,6 +32,9 @@ object LookShaderNames {
     const val STRENGTH = "uStrength"
     const val HUE = "uHue"
     const val AMOUNT = "uAmount"
+
+    /** What makes the brightness the video stores (see core/preview's lumaWeights): its shares of red, green and blue. */
+    const val LUMA = "uLuma"
 }
 
 /** True when the look's filters need frames at a steady rate (its time is counted in frames). */
@@ -53,7 +57,10 @@ fun lookSpanGraph(span: LookSpan, input: String, output: String, prefix: String,
     val strength = span.strength.coerceIn(0f, 1f)
     val turn = ((span.hueDegrees % 360f) + 360f) % 360f
     val turns = turn > 0.5f && turn < 359.5f
-    val fades = span.fadeInSeconds > 0f || span.fadeOutSeconds > 0f
+    // No longer than it lasts, as the preview's (see core/preview's pictureFade).
+    val fadeIn = fadeWithin(span.fadeInSeconds, span.startMs.coerceAtLeast(0L), span.endMs)
+    val fadeOut = fadeWithin(span.fadeOutSeconds, span.startMs.coerceAtLeast(0L), span.endMs)
+    val fades = fadeIn > 0f || fadeOut > 0f
     val whole = strength >= 0.999f && !fades && !turns
     val speed = span.speed.coerceIn(PictureLook.MIN_SPEED, PictureLook.MAX_SPEED).toDouble()
     val amount = span.amount.coerceIn(PictureLook.MIN_AMOUNT, PictureLook.MAX_AMOUNT).toDouble()
@@ -69,11 +76,8 @@ fun lookSpanGraph(span: LookSpan, input: String, output: String, prefix: String,
     if (turns) finish += fmt("hue=h=%.1f:enable='%s'", turn, window)
     finish += "format=yuva420p"
     if (strength < 0.999f) finish += fmt("lut=a='val*%.4f':enable='%s'", strength, window)
-    if (span.fadeInSeconds > 0f) finish += fmt("fade=t=in:st=%.4f:d=%.4f:alpha=1", start, span.fadeInSeconds.toDouble())
-    if (span.fadeOutSeconds > 0f) {
-        val out = (end - span.fadeOutSeconds).coerceAtLeast(start)
-        finish += fmt("fade=t=out:st=%.4f:d=%.4f:alpha=1", out, span.fadeOutSeconds.toDouble())
-    }
+    if (fadeIn > 0f) finish += fmt("fade=t=in:st=%.4f:d=%.4f:alpha=1", start, fadeIn)
+    if (fadeOut > 0f) finish += fmt("fade=t=out:st=%.4f:d=%.4f:alpha=1", end - fadeOut, fadeOut)
     segments += "[$looked]${finish.joinToString(",")}[$mixed]"
     segments += "[$keep][$mixed]overlay=format=auto:eof_action=pass:enable='$window'[$output]"
     return segments
@@ -301,8 +305,7 @@ uniform float uTime;
 uniform float uStrength;
 uniform float uHue;
 uniform float uAmount;
-
-const float3 Y601 = float3(0.299, 0.587, 0.114);
+uniform float3 uLuma;
 
 float h1(float x) { return fract(sin(x * 0.37 + 0.3) * 43.758); }
 
@@ -314,15 +317,18 @@ float grain(float2 p, float f) {
 
 float3 px(float2 p) { return float3(content.eval(clamp(p, float2(0.5), uSize - 0.5)).rgb); }
 
+// hue turns the two colour differences the video stores: blue's and red's from its brightness.
 float3 turnHue(float3 c, float a, float sat) {
-    float y = dot(c, Y601);
-    float u = dot(c, float3(-0.168736, -0.331264, 0.5));
-    float v = dot(c, float3(0.5, -0.418688, -0.081312));
+    float y = dot(c, uLuma);
+    float ku = 2.0 - 2.0 * uLuma.b;
+    float kv = 2.0 - 2.0 * uLuma.r;
+    float u = (c.b - y) / ku;
+    float v = (c.r - y) / kv;
     float cs = cos(a) * sat;
     float sn = sin(a) * sat;
-    float u2 = cs * u - sn * v;
-    float v2 = sn * u + cs * v;
-    return float3(y + 1.402 * v2, y - 0.344136 * u2 - 0.714136 * v2, y + 1.772 * u2);
+    float r = y + kv * (sn * u + cs * v);
+    float b = y + ku * (cs * u - sn * v);
+    return float3(r, (y - uLuma.r * r - uLuma.b * b) / uLuma.g, b);
 }
 
 float3 shifted(float2 p, float r) {
@@ -330,7 +336,7 @@ float3 shifted(float2 p, float r) {
 }
 
 float3 colourful(float3 c, float s) {
-    float y = dot(c, Y601);
+    float y = dot(c, uLuma);
     return y + (c - y) * s;
 }
 
@@ -359,14 +365,15 @@ half4 main(float2 p) {
  * picture as the look shows it (the same numbers as [lookGraph]), mixed with
  * the picture as it is by uStrength and turned by uHue (radians); uTime is the
  * time since the look started, seconds, times its speed; uAmount how much it
- * does (1 as made, see LookSpan.amount).
+ * does (1 as made, see LookSpan.amount); uLuma what makes the brightness of the
+ * video, which some looks are worked out on.
  */
 fun lookShader(look: PictureLook): String = SHADER_HEAD + "\n\n" + lookBody(look) + "\n\n" + SHADER_MAIN
 
 private fun lookBody(look: PictureLook): String = when (look) {
     PictureLook.BLACK_WHITE -> """
         float3 look(float2 p) {
-            float y = dot(px(p), Y601);
+            float y = dot(px(p), uLuma);
             return eq(float3(y), 1.0 + 0.12 * uAmount, 0.0);
         }
     """
@@ -531,13 +538,13 @@ private fun lookBody(look: PictureLook): String = when (look) {
             for (int i = -2; i <= 2; i++) {
                 for (int j = -2; j <= 2; j++) {
                     float w = exp(-0.405 * float(i * i + j * j));
-                    blur += dot(px(p + float2(float(i), float(j)) * g), Y601) * w;
+                    blur += dot(px(p + float2(float(i), float(j)) * g), uLuma) * w;
                     total += w;
                 }
             }
             blur /= total;
             // The screen of the stored brightness (black is 16 of 255).
-            float y = dot(c, Y601);
+            float y = dot(c, uLuma);
             return c + min(1.0, 0.55 * uAmount) * (blur + 0.07306) * (0.93725 - 0.85882 * y);
         }
     """

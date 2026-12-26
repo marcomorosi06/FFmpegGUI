@@ -2868,7 +2868,9 @@
     <string name="effect_choice_hint">Swap it for another effect: it keeps its time, strength and colour.</string>
     <string name="effect_strength">Strength</string>
     <string name="effect_hue">Colour</string>
-    <string name="effect_look_hint">Effects are light on black, added to the video: black disappears, the light shines through.</string>
+    <string name="effect_shade">Darken the video</string>
+    <string name="effect_look_hint">Light does not show on what is already light: the video under the effect gets darker, its light parts most. Texts and pictures laid on it keep their own light.</string>
+    <string name="effect_solid_hint">It hides what is behind it, so it shows on any picture as it is. Darken the video for it to stand out even more.</string>
     <string name="tool_effect">Effect</string>
     <string name="tool_effects_add">Effects</string>
     <string name="tool_effect_look">Look</string>
