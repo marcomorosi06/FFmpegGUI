@@ -646,7 +646,7 @@ tracks makes it again with Bandit.
 2. Pin every file by SHA-256 (and size where it is known) in its Kotlin
    object, and its licence in the object (`LICENCE`, `licence`).
 3. Record it here: what for, who, licence, source, every hash, training data.
-4. Credit it where its licence asks: the README's Credits, About, Licences
+4. Credit it where its licence asks: [CREDITS.md](CREDITS.md), About, Licences
    (`settings/AboutScreen.kt`), `assets/licenses/README.txt` ("Not part of the
    APK"), and its licence text in `assets/licenses/` when the app shows it.
 5. If the project converts it: a lock (`scripts/*-onnx.lock`), an export

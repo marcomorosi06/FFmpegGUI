@@ -1,8 +1,12 @@
-The Obtainium logo inside obtainium-stable.svg and obtainium-prerelease.svg
-is by ImranR98, from https://github.com/ImranR98/Obtainium
+The Obtainium logo inside obtainium-stable.svg is by ImranR98, from https://github.com/ImranR98/Obtainium
 (assets/graphics/icon.svg), and is licensed under the GNU General Public
 License version 3, whose text follows. Only the logo is under this licence;
-the rest of the two badges is part of FFmpeg GUI, under the EUPL v1.2.
+the rest of the badge is part of FFmpeg GUI, under the EUPL v1.2, but for
+its text, outlines of Google Sans Flex (SIL Open Font License 1.1), and the
+shape behind the logo, from Material 3 (AndroidX, Apache License 2.0).
+
+Changed by FFmpeg GUI on 2026-12-26: the logo is in one flat colour instead
+of its gradient, and smaller. Its outline is unchanged.
 
 ----------------------------------------------------------------------
 

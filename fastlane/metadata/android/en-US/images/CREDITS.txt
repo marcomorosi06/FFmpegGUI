@@ -1,20 +1,35 @@
 FFmpeg GUI - credits for the store pictures
 ============================================
 
-The photos and the video shown inside the screenshots of this folder
-(phoneScreenshots/) come from Pexels, under the Pexels licence
-(https://www.pexels.com/license/): free to use, no attribution required.
-They are credited here all the same:
+The photos shown inside the screenshots (phoneScreenshots/) come from
+Pexels, under the Pexels licence (https://www.pexels.com/license/): free to
+use, no attribution required. They are credited here all the same:
 
-- Aerial winter landscape over forest and snow (video)
-  https://www.pexels.com/video/aerial-winter-landscape-over-forest-and-snow-29513356/
-- Elegant woman with pink gerbera flower (photo)
-  https://www.pexels.com/photo/elegant-woman-with-pink-gerbera-flower-39296598/
-- The picturesque Victoria Street of Edinburgh, Scotland (photo)
-  https://www.pexels.com/it-it/foto/la-pittoresca-victoria-street-di-edimburgo-in-scozia-39767336/
-- Adorable puppy running through autumn leaves (photo)
+- Snow covered ground near rocky mountain (1_editor.png)
+  https://www.pexels.com/photo/snow-covered-ground-near-rocky-mountain-5970328/
+- Ocean waves (2_transitions.png)
+  https://www.pexels.com/photo/ocean-waves-9229099/
+- Multi-colored hot air balloons, by Shvets Anna (2_transitions.png)
+  https://www.pexels.com/photo/multi-colored-hot-air-balloons-2563699/
+- Close-up of spaghetti dish with fresh basil (3_subtitles.png)
+  https://www.pexels.com/photo/food-hand-texture-pasta-4057738/
+- Adorable puppy running through autumn leaves (4_cutout.png)
   https://www.pexels.com/photo/adorable-puppy-running-through-autumn-leaves-34928384/
+- The picturesque Victoria Street of Edinburgh, Scotland (5_adjust.png)
+  https://www.pexels.com/it-it/foto/la-pittoresca-victoria-street-di-edimburgo-in-scozia-39767336/
+- Elegant woman with pink gerbera flower, by Mauricio Garcia (6_filters.png)
+  https://www.pexels.com/photo/elegant-woman-with-pink-gerbera-flower-39296598/
 
 They are not part of the app (the APK) nor of its source code licence:
-each stays under the Pexels licence. The rest of the screenshots (the
-app itself) is part of FFmpeg GUI, under its licence.
+each stays under the Pexels licence. The people and the places in them do
+not endorse the app.
+
+The rest is part of FFmpeg GUI, under its licence: the app's interface,
+drawn again from its source code in its own colours or in those that
+dynamic colour would give it, and the pictures with no photo in them
+(7_equalizer.png, 8_command.png and featureGraphic.png).
+
+What was changed in the photos: crops, the app's own filters and
+adjustments, its star transition, a title and captions, the background
+taken out behind the puppy, and the sky around the hot air balloon, drawn
+again without the other balloons.

@@ -3310,8 +3310,8 @@ noise reduction among what is not). `core.provenance`, pure and tested:
   feasible", and the GDPR (data minimisation, Article 5(1)(c); the AI Act
   does not override it, its Article 2(7)) asks for as little as needed: the
   robustness signing would add is what the invisible marks give.
-- **That they carry nothing is not certain**, and the README says so to
-  the user. The design leaves no identifier in them, but: the constant
+- **That they carry nothing is not certain**, and docs/AI_MARKS.md (and,
+  in short, the README) says so to the user. The design leaves no identifier in them, but: the constant
   payloads and the XMP say "made with software that marks this way", and
   with few users that alone narrows down who made a file; the marks come
   from neural models that cannot be fully inspected, so nothing proves a

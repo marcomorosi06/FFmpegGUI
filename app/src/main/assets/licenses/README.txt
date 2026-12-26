@@ -280,7 +280,7 @@ docs/MODELS.md in the source.
 The app reads their files with its own code (SentencePiece models and
 vocabularies of Opus-MT included, and the spectrograms and masks of Bandit
 and Spleeter, written in Kotlin from what their papers and code describe);
-nothing of theirs is copied into it. The photos and the video in the store screenshots (fastlane/) come from
+nothing of theirs is copied into it. The photos in the store screenshots (fastlane/) come from
 Pexels, under the Pexels licence: see fastlane/metadata/android/en-US/
 images/CREDITS.txt in the source. Build tools (Gradle, the
 Android Gradle Plugin, R8, the Nix toolchain, GitHub Actions) and test
